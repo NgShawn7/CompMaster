@@ -8,9 +8,9 @@
 
 CompMaster (`local-computer-use`) is a local-first Windows desktop & browser automation engine exposed as a Universal MCP Server (stdio & Streamable HTTP `2025-03-26`) and Antigravity Plugin.
 
-[![Watch the 55s CompMaster Official Promo Video (with Sound)](assets/promo-thumbnail.png)](https://github.com/unhuconlon-afk/CompMaster/raw/main/assets/compmaster-promo.mp4)
+https://github.com/user-attachments/assets/8f596c41-a35d-4941-9b70-6f03e442cdc8
 
-> **▶ [Watch the 55s Official Promo Video (`assets/compmaster-promo.mp4`)](https://github.com/unhuconlon-afk/CompMaster/raw/main/assets/compmaster-promo.mp4)** — Prompt injection hijack → VHS rewind → Ocean-Blue 4-Edge Aura + L0–L3 Guardrails & `<200ms` Kill Switch → 0-Token Compiled Skill Replay (`55.8 ms/step`) → Real-World Benchmarks (`-85%` tokens, `7.2×` faster).
+> **55s Official Promo Video** — Prompt injection hijack → VHS rewind → Ocean-Blue 4-Edge Aura + L0–L3 Guardrails & `<200ms` Kill Switch → 0-Token Compiled Skill Replay (`55.8 ms/step`) → Real-World Benchmarks (`-85%` tokens, `7.2×` faster).
 
 ![CompMaster Live Demo — Ocean-Blue Aura, OS-Level Kill Switch & 0-Token Skill Replay](assets/demo.gif)
 
