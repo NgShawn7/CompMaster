@@ -27,6 +27,7 @@ from .detector import compute_patch_dhash_from_rgba, read_png_rgba
 
 DEFAULT_GROUNDING_MODEL = "ui-tars-2b"
 DEFAULT_GROUNDING_TIMEOUT_S = 15.0
+MAX_GROUNDING_RESPONSE_BYTES = 1024 * 1024
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 _POINT_TAG_RE = re.compile(r"<point>\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*</point>", re.IGNORECASE)
@@ -101,6 +102,20 @@ def validate_grounding_url(url: str, *, allow_remote: bool = False) -> Tuple[boo
             f"Refusing to send desktop screenshots to non-loopback host '{host}'. Set CU_GROUNDING_ALLOW_REMOTE=1 to opt in.",
         )
     return (True, "OK", cleaned)
+
+
+class _SafeGroundingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-validate redirect targets against loopback-only policy so screenshots cannot leak via 30x."""
+
+    def __init__(self, *, allow_remote: bool) -> None:
+        super().__init__()
+        self._allow_remote = allow_remote
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        ok, err_code, detail = validate_grounding_url(str(newurl or ""), allow_remote=self._allow_remote)
+        if not ok:
+            raise urllib.error.URLError(f"{err_code}: Redirect blocked — {detail}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _scale_pair(
@@ -368,11 +383,24 @@ def ground_target_with_local_vlm(
             headers=headers,
             method="POST",
         )
+        opener = urllib.request.build_opener(_SafeGroundingRedirectHandler(allow_remote=cfg["allowRemote"]))
         try:
-            with urllib.request.urlopen(req, timeout=cfg["timeoutS"]) as resp:
-                resp_obj = json.loads(resp.read().decode("utf-8", errors="replace"))
+            with opener.open(req, timeout=cfg["timeoutS"]) as resp:
+                raw_resp = resp.read(MAX_GROUNDING_RESPONSE_BYTES + 1)
+                if len(raw_resp) > MAX_GROUNDING_RESPONSE_BYTES:
+                    return {
+                        "ok": False,
+                        "status": "GROUNDING_RESPONSE_TOO_LARGE",
+                        "detail": f"Grounding VLM response exceeded {MAX_GROUNDING_RESPONSE_BYTES} bytes limit.",
+                    }
+                resp_obj = json.loads(raw_resp.decode("utf-8", errors="replace"))
         except urllib.error.HTTPError as exc:
             return {"ok": False, "status": "GROUNDING_HTTP_ERROR", "detail": f"Grounding VLM HTTP {exc.code}: {exc.reason}"}
+        except urllib.error.URLError as exc:
+            reason_s = str(exc.reason or exc)
+            if "REMOTE_ENDPOINT_BLOCKED" in reason_s:
+                return {"ok": False, "status": "REMOTE_ENDPOINT_BLOCKED", "detail": reason_s}
+            return {"ok": False, "status": "GROUNDING_UNREACHABLE", "detail": f"Grounding VLM error: {reason_s}"}
         except Exception as exc:
             return {"ok": False, "status": "GROUNDING_UNREACHABLE", "detail": f"Grounding VLM error: {exc}"}
 

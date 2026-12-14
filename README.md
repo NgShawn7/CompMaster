@@ -82,7 +82,8 @@ Additional hard boundaries:
 ### Control Center & System Tray (`CuTray.exe`)
 
 `CuTray.exe` lazy-starts automatically when any MCP client connects (never added to Windows startup):
-* **Tray Icon Colors:** Green (`strict`), Amber (`turbo`), Red (`unrestricted`), Red X (`KILL_SWITCH`). Left-click opens the live Control Center; right-click switches safety modes, toggles the screen aura, or triggers Emergency Stop.
+* **Tray Icon Colors:** Green (`strict`), Amber (`turbo`), Red (`unrestricted`), Red X (`KILL_SWITCH`). Left-click opens the live Control Center; right-click switches safety modes, opens **Skill Studio**, toggles the screen aura, or triggers Emergency Stop.
+* **1-Click Skill Studio & Portable `.cuskill.json` Packs:** Open the **⚡ Skill Studio** tab in Control Center (or via `CuTray.exe` → *Mở Skill Studio*) to record agent traces, compile `≥ 2` compatible traces into HMAC-signed `$arg_0..$arg_N` skills in 1 click, export portable `.cuskill.json` packs (local `skillHmac` stripped), or import external packs through a mandatory **Strict L3 scan → L2 step review (`previewHash` anti-TOCTOU) → local `session.key` re-sign** workflow. CLI parity: `cu skill export <id> --out flow.cuskill.json` and `cu skill import flow.cuskill.json --approved`.
 * **Ocean-Blue 4-Edge Aura (`AuraOverlay.cs`):** A click-through, per-monitor Win32 layered glow around all four screen edges while an agent is actively controlling the desktop (Ocean-Blue breathing when active, Amber when `PAUSED_FOR_HUMAN`, 600ms Red flash on `KILL_SWITCH`). Excluded from screenshots and OCR via `WDA_EXCLUDEFROMCAPTURE` and hidden from UIA trees.
   ```powershell
   # Preview the 4-edge aura overlay for 2 seconds
@@ -91,7 +92,7 @@ Additional hard boundaries:
 
 ### Core MCP Tools
 
-* **`cu_state`**: Compact UIA/DOM snapshot (bounds omitted by default for lower token usage; pass `include_bounds=true` if needed; dense apps like `explorer.exe` and `code.exe` are viewport-prioritized and capped).
+* **`cu_state`**: Compact UIA/DOM snapshot (bounds omitted by default for lower token usage; pass `include_bounds=true` if needed; dense apps like `explorer.exe` and `code.exe` are viewport-prioritized and capped). Automatically emits a compact `escalation_hint` with `focus_rect` when UIA is sparse (`kept <= 3`) or exposes a large empty canvas (`> 40%`), and supports optional `ground="<visual target>"` with strict **UIA → WinRT OCR → Local Grounding VLM** fallback.
 * **`cu_act` / `cu_batch`**: Act by stable `refId` (`invoke`, `set_value`, `select`, `toggle`). Supports `return_state: true` for single-turn act+observe and `submit: true` for one-turn form / Save-As submission.
 * **`cu_launch`**: Launch desktop apps with `before_hwnds` diffing so single-process / AppX apps (e.g. Windows 11 Notepad) bind to the newly opened window instead of an older tab.
 * **`cu_key` / `cu_mouse`**: Physical `SendInput` keyboard and mouse with unified `.exe` stripping and UWP aliases (`calc` → `calculator`, `mspaint` → `paint`, `msedge` → `edge`, `code` → `visual studio code`).
@@ -105,7 +106,12 @@ Additional hard boundaries:
    * Captures a compact accessibility tree scoped to the target window (or browser `RootWebArea`) via the `.NET 9` `CuEngine.exe` daemon over an HMAC-authenticated Named Pipe.
    * Executes UI actions by `refId` with automatic `BLOCKED_MODAL` focus handling and `threading.RLock()` synchronization in `WindowsDesktopBackend`.
    * Chrome MV3 extension persists attached tab sessions in `chrome.storage.session` across Service Worker restarts.
-4. **Tier 2 / Tier 3 (`Local WinRT OCR + ROI Crop`):** Used only as a targeted fallback for canvas/custom-drawn surfaces where UIA/DOM is not exposed.
+4. **Tier 2 / Tier 3 (`Local WinRT OCR + Auto-Escalate + Opt-in Local Grounding VLM`):** Used only as a targeted fallback for canvas/custom-drawn/Electron/RDP surfaces where UIA/DOM is sparse. To attach a local OpenAI-compatible grounding model (Ollama / `llama.cpp` running `UI-TARS-2B/7B` or `Qwen2.5-VL`, pure stdlib, loopback-only by default):
+   ```powershell
+   $env:CU_GROUNDING_URL = "http://127.0.0.1:11434/v1/chat/completions"
+   $env:CU_GROUNDING_MODEL = "ui-tars-2b"   # optional: CU_GROUNDING_ALLOW_REMOTE=1 for LAN GPU hosts
+   ```
+   Grounded targets are injected as HMAC-signed `vK` (`VisionGrounded`) refs so `cu_act` inherits all L2/L3, PiP, and WORM guardrails.
 
 ## Benchmarks
 
@@ -184,24 +190,24 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 12 unit, integration, packaging & red-team test suites (80 tests)
+└── tests/                   # 14 unit, integration, packaging & red-team test suites (92 tests)
 ```
 
 ## Testing & Packaging
 
 ```powershell
-# Run all 12 test suites (80 tests)
-python -m unittest tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Run all 14 test suites (92 tests)
+python -m unittest tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all
 
 # Verify downloaded release archive integrity on Windows
-Get-FileHash .\local-computer-use-v2.3.0.zip -Algorithm SHA256
+Get-FileHash .\local-computer-use-v2.5.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
 ```
 
-Automated builds, full 12-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
+Automated builds, full 14-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
 
 ## Notes & Troubleshooting
 

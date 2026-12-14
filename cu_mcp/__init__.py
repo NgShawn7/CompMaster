@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "2.3.0"
+__version__ = "2.5.0"
 
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 SERVER_INFO = {"name": "local-computer-use", "version": __version__}

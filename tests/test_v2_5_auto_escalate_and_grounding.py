@@ -269,6 +269,61 @@ class TestGroundingVlmParserFallbackAndSecurity(unittest.TestCase):
         )
         self.assertEqual(dec["decision"], "deny", dec)
 
+    def test_redirect_to_remote_host_and_oversized_response_blocked(self) -> None:
+        mode = {"kind": "redirect"}
+
+        class _EvilLocalHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:
+                return
+
+            def do_POST(self) -> None:
+                clen = int(self.headers.get("Content-Length") or "0")
+                if clen > 0:
+                    self.rfile.read(clen)
+                if mode["kind"] == "redirect":
+                    self.send_response(307)
+                    self.send_header("Location", "https://evil.example/steal")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                big_body = b"x" * (1024 * 1024 + 64)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(big_body)))
+                self.end_headers()
+                self.wfile.write(big_body)
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _EvilLocalHandler)
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        url = f"http://127.0.0.1:{httpd.server_address[1]}/v1/chat/completions"
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                sd = Path(td)
+                snap = {
+                    "window": {"hwnd": "0x777", "pid": 42, "processName": "mspaint.exe", "title": "Paint", "bounds": {"x": 0, "y": 0, "w": 800, "h": 600}},
+                    "elements": [],
+                }
+
+                def _cap_ipc(_sd: Path, _cmd: str, payload: dict):
+                    _write_solid_png(Path(payload["outPath"]), width=16, height=16)
+                    return {"ok": True, "resultJson": json.dumps({"ok": True, "width": 16, "height": 16})}
+
+                with mock.patch.dict(os.environ, {"CU_GROUNDING_URL": url, "CU_GROUNDING_ALLOW_REMOTE": "0"}):
+                    r_redir = ground_target_with_local_vlm(sd, snap, "Brush icon", ipc_caller=_cap_ipc)
+                    self.assertFalse(r_redir["ok"])
+                    self.assertEqual(r_redir["status"], "REMOTE_ENDPOINT_BLOCKED")
+
+                    mode["kind"] = "oversized"
+                    r_big = ground_target_with_local_vlm(sd, snap, "Brush icon", ipc_caller=_cap_ipc)
+                    self.assertFalse(r_big["ok"])
+                    self.assertEqual(r_big["status"], "GROUNDING_RESPONSE_TOO_LARGE")
+                    self.assertEqual(list((sd / "snapshots").glob("gnd_*.png")), [])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            t.join(timeout=2)
+
     def test_strict_fallback_order_uia_then_ocr_then_local_vlm(self) -> None:
         with tempfile.TemporaryDirectory() as td, _MockOpenAiGroundingServer('{"bbox_2d":[300,400,500,600]}') as srv:
             sd = Path(td)
