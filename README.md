@@ -125,19 +125,20 @@ Evaluated on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` Release binaries)
 
 ### Cumulative Cost Scaling (`N = 1..10 & 20` Runs): Pure VLM vs. CompMaster 0-Token Skill Replay
 
-In a single run (`n=1`), CompMaster already cuts tokens by `26.22%`. Over repeated workflows (`N >= 2`), Run 1 explores via CompMaster Hybrid and compiles an HMAC-signed skill (`cu_skill`); Runs `2..N` replay locally with **`0` LLM tokens** (measured across `10/10` consecutive live `CuEngine.exe` runs: `mean = 173.27 ms/run`, `p50 = 151.63 ms`, `perStepMean = 57.76 ms/step`, `selfHeals = 0`). Raw data: [`benchmarks/results/replay_scaling_results.json`](benchmarks/results/replay_scaling_results.json).
+In a single run (`n=1`), CompMaster already cuts tokens by `26.22%`. Over repeated workflows, Runs `1–2` explore via CompMaster Hybrid (`>= 2` traces required by `compile_skill_from_traces` to infer parameterized `$arg_0..$arg_N` slots) and compile an HMAC-signed skill (`cu_skill`); Runs `3..N` replay locally with **`0` LLM tokens** (measured across `10/10` consecutive live `CuEngine.exe` runs: `mean = 167.42 ms/run`, `p50 = 150.94 ms`, `perStepMean = 55.81 ms/step`, `selfHeals = 0`). Raw data: [`benchmarks/results/replay_scaling_results.json`](benchmarks/results/replay_scaling_results.json).
 
 ![Cumulative Cost Scaling](assets/bench_replay_scaling.svg)
 
 | Runs (`N`) | Pure VLM Tokens | CompMaster Tokens | Token Savings | Pure VLM Time | CompMaster Time | Speedup | Est. Cost (VLM / CM) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `1` | `96,771` | `72,713` | `24.9%` | `21.80s` | `14.53s` | `1.5×` | `$0.0110` / `$0.0052` |
-| `2` | `193,542` | **`72,713`** | **`62.4%`** | `43.60s` | **`14.70s`** | **`3.0×`** | `$0.0220` / **`$0.0052`** |
-| `5` | `483,855` | **`72,713`** | **`85.0%`** | `109.00s` | **`15.22s`** | **`7.2×`** | `$0.0550` / **`$0.0052`** |
-| `10` | `967,710` | **`72,713`** | **`92.5%`** | `218.00s` | **`16.09s`** | **`13.6×`** | `$0.1101` / **`$0.0052`** |
-| `20` | `1,935,420` | **`72,713`** | **`96.2%`** | `436.00s` | **`17.82s`** | **`24.5×`** | `$0.2201` / **`$0.0052`** |
+| `2` | `193,542` | `145,426` | `24.9%` | `43.60s` | `29.05s` | `1.5×` | `$0.0220` / `$0.0103` |
+| `3` | `290,313` | **`145,426`** | **`49.9%`** | `65.40s` | **`29.22s`** | **`2.2×`** | `$0.0330` / **`$0.0103`** |
+| `5` | `483,855` | **`145,426`** | **`69.9%`** | `109.00s` | **`29.56s`** | **`3.7×`** | `$0.0550` / **`$0.0103`** |
+| `10` | `967,710` | **`145,426`** | **`85.0%`** | `218.00s` | **`30.39s`** | **`7.2×`** | `$0.1101` / **`$0.0103`** |
+| `20` | `1,935,420` | **`145,426`** | **`92.5%`** | `436.00s` | **`32.07s`** | **`13.6×`** | `$0.2201` / **`$0.0103`** |
 
-_Estimated API USD uses DeepSeek reference rates (`$0.28/1M` cache-miss input, `$0.028/1M` cache-hit input, `$0.42/1M` output) anchored to the live E2E A/B baselines (`96,771` tok/run for `baseline_vision`; `72,713` tok Run-1 explore across passed hybrid tasks)._
+_Estimated API USD uses DeepSeek reference rates (`$0.28/1M` cache-miss input, `$0.028/1M` cache-hit input, `$0.42/1M` output) anchored to the live E2E A/B baselines (`96,771` tok/run for `baseline_vision`; `72,713` tok/run × 2 exploration traces = `145,426` tok to compile a parameterized `$arg_0..$arg_N` skill, then `0` tok for Runs `3..N`)._
 
 ### Real-App UIA vs. PNG Tokens (`1920×1080` Fullscreen PNG = `1,105` tok)
 

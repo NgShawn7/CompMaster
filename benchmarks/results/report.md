@@ -1,12 +1,12 @@
 # CompMaster Track 1 — Benchmark Report
 
-_Generated: 2026-12-14T14:07:39+07:00_
+_Generated: 2026-12-14T14:16:28+07:00_
 
 ## 1. Metadata
 
 | Field | Value |
 | --- | --- |
-| Timestamp | 2026-12-14T14:07:39+07:00 |
+| Timestamp | 2026-12-14T14:16:28+07:00 |
 | Platform | Windows-11-10.0.26300-SP0 |
 | Machine | AMD64 |
 | Python | 3.12.7 |
@@ -81,15 +81,15 @@ _Generated: 2026-12-14T14:07:39+07:00_
 
 ## 6. Cumulative Cost Scaling (N = 1..10 & 20 Runs): Pure VLM vs. CompMaster Skill Replay
 
-Live `cu_skill` replay (`10/10` pass): `mean=173.27 ms/run`, `p50=151.63 ms`, `p95=337.86 ms`, `perStepMean=57.76 ms/step`, `selfHeals=0`, `tokens=0`.
+Runs `1..2` explore via CompMaster Hybrid to compile an HMAC-signed parameterized skill (`$arg_0..$arg_N`); Runs `3..N` replay locally via `cu_skill` (`10/10` live pass): `mean=167.42 ms/run`, `p50=150.94 ms`, `p95=316.65 ms`, `perStepMean=55.81 ms/step`, `selfHeals=0`, `tokens=0`.
 
 | Runs (N) | Pure VLM Tokens | CompMaster Tokens | Token Savings | Pure VLM Time | CompMaster Time | Speedup | Est. Cost (VLM / CM) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 96,771 | 72,713 | 24.9% | 21.80s | 14.53s | 1.5x | $0.0110 / $0.0052 |
-| 2 | 193,542 | 72,713 | 62.4% | 43.60s | 14.70s | 3.0x | $0.0220 / $0.0052 |
-| 3 | 290,313 | 72,713 | 75.0% | 65.40s | 14.87s | 4.4x | $0.0330 / $0.0052 |
-| 5 | 483,855 | 72,713 | 85.0% | 109.00s | 15.22s | 7.2x | $0.0550 / $0.0052 |
-| 10 | 967,710 | 72,713 | 92.5% | 218.00s | 16.09s | 13.6x | $0.1101 / $0.0052 |
-| 20 | 1,935,420 | 72,713 | 96.2% | 436.00s | 17.82s | 24.5x | $0.2201 / $0.0052 |
+| 2 | 193,542 | 145,426 | 24.9% | 43.60s | 29.05s | 1.5x | $0.0220 / $0.0103 |
+| 3 | 290,313 | 145,426 | 49.9% | 65.40s | 29.22s | 2.2x | $0.0330 / $0.0103 |
+| 5 | 483,855 | 145,426 | 69.9% | 109.00s | 29.56s | 3.7x | $0.0550 / $0.0103 |
+| 10 | 967,710 | 145,426 | 85.0% | 218.00s | 30.39s | 7.2x | $0.1101 / $0.0103 |
+| 20 | 1,935,420 | 145,426 | 92.5% | 436.00s | 32.07s | 13.6x | $0.2201 / $0.0103 |
 
 _Estimated API USD using DeepSeek reference rates: $0.28/1M cache-miss input, $0.028/1M cache-hit input, $0.42/1M output._

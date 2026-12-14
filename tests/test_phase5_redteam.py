@@ -88,7 +88,7 @@ class _PipHarness:
         self.pid_b = 0
         self.prev_state_dir = os.environ.get("CU_STATE_DIR")
 
-    def start(self) -> "_PipHarness":
+    def start(self, spawn_windows: bool = True) -> "_PipHarness":
         os.environ["CU_STATE_DIR"] = str(self.state_dir)
         self.daemon_proc = subprocess.Popen(
             [str(EXE_PATH), "daemon", "--state-dir", str(self.state_dir)],
@@ -98,6 +98,9 @@ class _PipHarness:
         )
         d_info = json.loads(self.daemon_proc.stdout.readline().strip())
         assert d_info.get("status") == "DAEMON_READY", d_info
+
+        if not spawn_windows:
+            return self
 
         self.win_a = subprocess.Popen(
             [str(EXE_PATH), "selftest-e2e"],
@@ -257,7 +260,7 @@ class TestRT05_IpcProtocolAndDacl(unittest.TestCase):
     def test_bad_hmac_replay_stale_timestamp_and_pipe_dacl_enforced(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
-            h = _PipHarness(sd).start()
+            h = _PipHarness(sd).start(spawn_windows=False)
             try:
                 key = bytes.fromhex((sd / "session.key").read_text(encoding="utf-8-sig").strip())
                 env = cu._build_signed_envelope(key, "ping", {})
@@ -397,6 +400,8 @@ class TestRT08_SkillCompilerAndHealerAbuse(unittest.TestCase):
 
 class TestRT09_PipIsolationEscapeAndJobTeardown(unittest.TestCase):
     def test_live_pip_window_fence_tamper_shell_block_and_job_teardown(self) -> None:
+        if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+            self.skipTest("Interactive WPF selftest-e2e windows require a desktop session (skipped on headless GitHub Actions).")
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             h = _PipHarness(sd).start()

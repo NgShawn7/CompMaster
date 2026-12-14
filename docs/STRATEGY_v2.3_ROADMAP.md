@@ -23,8 +23,8 @@
 
 ### 1.2 Benchmark "Chi phí tích lũy theo N lần chạy" (`N = 1..10` / `N = 20`)
 - WAA-Local hiện mới đo 1 lần chạy đơn lẻ (`n = 1`).
-- Lợi thế quyết định của CompMaster so với agent thuần VLM: **Lần 1** agent tự tìm đường → compile thành skill → **Lần 2..20** chạy bằng `cu_skill` mất `<100 ms/step` và **0 token**.
-- [x] Bổ sung bài đo thực chạy lặp `N = 10` lần bằng `cu_skill` (`benchmarks/bench_replay_scaling.py`: `10/10` pass, `173.27 ms/run`, `57.76 ms/step`, `0` token) và dựng bảng (`N = 1..10, 20`) + biểu đồ SVG (`assets/bench_replay_scaling.svg`) tích hợp vào `benchmarks/results/report.md` & `README.md`.
+- Lợi thế quyết định của CompMaster so với agent thuần VLM: **Lần 1–2** agent tự tìm đường (`>= 2` traces để suy luận `$arg_0..$arg_N`) → compile thành skill → **Lần 3..20** chạy bằng `cu_skill` mất `<100 ms/step` và **0 token**.
+- [x] Bổ sung bài đo thực chạy lặp `N = 10` lần bằng `cu_skill` (`benchmarks/bench_replay_scaling.py`: `10/10` pass, `167.42 ms/run`, `55.81 ms/step`, `0` token; mô hình 2-trace đạt **`85.0%`** tiết kiệm token tại `N=10` và **`92.5%`** tại `N=20`) và dựng bảng + biểu đồ SVG (`assets/bench_replay_scaling.svg`) tích hợp vào `benchmarks/results/report.md` & `README.md`.
 
 ---
 

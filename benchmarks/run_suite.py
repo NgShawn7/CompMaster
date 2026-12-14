@@ -527,8 +527,10 @@ def build_report_md(
     parts.append("## 6. Cumulative Cost Scaling (N = 1..10 & 20 Runs): Pure VLM vs. CompMaster Skill Replay\n")
     if replay and replay.get("available", True) and not replay.get("error"):
         rt = replay.get("replay_trials") or {}
+        ct = int(replay.get("compile_traces_required") or 2)
         parts.append(
-            f"Live `cu_skill` replay (`{rt.get('passedRuns', 0)}/{rt.get('runs', 0)}` pass): "
+            f"Runs `1..{ct}` explore via CompMaster Hybrid to compile an HMAC-signed parameterized skill (`$arg_0..$arg_N`); "
+            f"Runs `{ct + 1}..N` replay locally via `cu_skill` (`{rt.get('passedRuns', 0)}/{rt.get('runs', 0)}` live pass): "
             f"`mean={_fmt_num(rt.get('meanMs'))} ms/run`, `p50={_fmt_num(rt.get('p50Ms'))} ms`, "
             f"`p95={_fmt_num(rt.get('p95Ms'))} ms`, `perStepMean={_fmt_num(rt.get('perStepMeanMs'))} ms/step`, "
             f"`selfHeals={rt.get('selfHealCount', 0)}`, `tokens=0`.\n"

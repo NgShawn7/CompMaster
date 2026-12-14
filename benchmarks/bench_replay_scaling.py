@@ -323,6 +323,7 @@ def compute_cumulative_scaling(
     anchors: Dict[str, Any],
     replay_stats: Dict[str, Any],
     horizons: List[int] | None = None,
+    compile_traces: int = 2,
 ) -> List[Dict[str, Any]]:
     if horizons is None:
         horizons = [1, 2, 3, 5, 10, 20]
@@ -342,6 +343,7 @@ def compute_cumulative_scaling(
     replay_ms = float(replay_stats.get("meanMs") or 220.0)
     vlm_unit_cost = _estimate_cost_usd(vlm_prompt, vlm_cached, vlm_comp)
     exp_unit_cost = _estimate_cost_usd(exp_prompt, exp_cached, exp_comp)
+    min_explore = max(1, int(compile_traces))
 
     rows: List[Dict[str, Any]] = []
     for n in horizons:
@@ -349,9 +351,13 @@ def compute_cumulative_scaling(
         cum_vlm_s = round((n * vlm_ms) / 1000.0, 2)
         cum_vlm_cost = round(n * vlm_unit_cost, 4)
 
-        cum_cm_tok = exp_tok  # Run 1 explores; Runs 2..N execute via cu_skill with 0 LLM tokens.
-        cum_cm_s = round((exp_ms + max(0, n - 1) * replay_ms) / 1000.0, 2)
-        cum_cm_cost = round(exp_unit_cost, 4)
+        # Skill compiler requires >=2 verified traces to infer $arg_0..$arg_N slots;
+        # Runs 1..compile_traces explore via CompMaster Hybrid, Runs (compile_traces+1)..N replay with 0 LLM tokens.
+        explore_runs = min(n, min_explore)
+        replay_runs = max(0, n - explore_runs)
+        cum_cm_tok = explore_runs * exp_tok
+        cum_cm_s = round((explore_runs * exp_ms + replay_runs * replay_ms) / 1000.0, 2)
+        cum_cm_cost = round(explore_runs * exp_unit_cost, 4)
 
         tok_save = round((1.0 - cum_cm_tok / cum_vlm_tok) * 100.0, 2) if cum_vlm_tok > 0 else 0.0
         speedup = round(cum_vlm_s / cum_cm_s, 2) if cum_cm_s > 0 else 0.0
@@ -442,7 +448,7 @@ def render_scaling_svg(
         '  </defs>',
         f'  <rect class="bg" x="1" y="1" width="{w - 2}" height="{h - 2}" rx="12"/>',
         '  <text class="title" x="28" y="30">Pure VLM Agent vs. CompMaster 0-Token Skill Replay (N = 1..10 Runs)</text>',
-        '  <text class="subtitle" x="28" y="49">Run 1 explores with CompMaster Hybrid &amp; compiles an HMAC-signed skill; Runs 2..10 replay locally with 0 LLM tokens</text>',
+        '  <text class="subtitle" x="28" y="49">Runs 1&#x2013;2 explore &amp; compile an HMAC-signed skill ($arg_0..$arg_N); Runs 3..10 replay locally with 0 LLM tokens</text>',
         '  <line x1="650" y1="24" x2="672" y2="24" class="vlm-line"/>',
         '  <circle cx="661" cy="24" r="3.5" class="vlm-dot"/>',
         '  <text class="tick" x="678" y="28">Pure VLM (baseline_vision)</text>',
@@ -519,25 +525,35 @@ def render_scaling_svg(
     svg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _portable_relpath(path: Path) -> str:
+    """Return a POSIX repo-relative path when inside ROOT_DIR to avoid leaking local usernames/paths."""
+    try:
+        return path.resolve().relative_to(ROOT_DIR.resolve()).as_posix()
+    except ValueError:
+        return path.name
+
+
 def run_replay_scaling_benchmark(
     runs: int = 10,
     e2e_path: str | None = None,
     svg_out: str | None = None,
+    compile_traces: int = 2,
 ) -> Dict[str, Any]:
     replay_stats = run_live_replay_trials(runs=runs)
     e2e_file = Path(e2e_path) if e2e_path else DEFAULT_E2E_PATH
     anchors = _extract_e2e_anchors(e2e_file)
-    scaling_rows = compute_cumulative_scaling(anchors, replay_stats)
+    scaling_rows = compute_cumulative_scaling(anchors, replay_stats, compile_traces=compile_traces)
 
     svg_file = Path(svg_out) if svg_out else DEFAULT_SVG_PATH
     render_scaling_svg(scaling_rows, replay_stats, svg_file)
 
     return {
         "available": bool(replay_stats.get("ok")),
+        "compile_traces_required": max(1, int(compile_traces)),
         "replay_trials": replay_stats,
         "e2e_anchors": anchors,
         "scaling": scaling_rows,
-        "svg_path": str(svg_file),
+        "svg_path": _portable_relpath(svg_file),
         "pricing_note": (
             f"Estimated API USD using DeepSeek reference rates: "
             f"${PRICE_INPUT_MISS_PER_1M}/1M cache-miss input, "
