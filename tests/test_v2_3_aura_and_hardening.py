@@ -91,6 +91,12 @@ class TestCodexOceanBlueAuraAndUiaFilter(unittest.TestCase):
         body = src[idx:]
         self.assertIn("__CuAura", body)
 
+    def test_aura_overlay_excludes_capture_by_default_with_opt_in_demo_env(self):
+        src = _read(ROOT / "engine" / "CuTray" / "AuraOverlay.cs")
+        self.assertIn("WDA_EXCLUDEFROMCAPTURE", src)
+        self.assertIn("CU_AURA_ALLOW_CAPTURE", src)
+        self.assertIn("if (!allowCapture)", src)
+
 
 class TestStatefulMcpSessionLifecycle(unittest.TestCase):
     def test_initialize_post_delete_and_revoked_session_404(self):

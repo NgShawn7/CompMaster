@@ -157,10 +157,17 @@ internal sealed class AuraOverlayForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (!AuraNative.SetWindowDisplayAffinity(Handle, AuraNative.WDA_EXCLUDEFROMCAPTURE))
+        bool allowCapture = string.Equals(
+            Environment.GetEnvironmentVariable("CU_AURA_ALLOW_CAPTURE"),
+            "1",
+            StringComparison.Ordinal);
+        if (!allowCapture)
         {
-            // Fallback on pre-2004 Win10 builds
-            AuraNative.SetWindowDisplayAffinity(Handle, AuraNative.WDA_MONITOR);
+            if (!AuraNative.SetWindowDisplayAffinity(Handle, AuraNative.WDA_EXCLUDEFROMCAPTURE))
+            {
+                // Fallback on pre-2004 Win10 builds
+                AuraNative.SetWindowDisplayAffinity(Handle, AuraNative.WDA_MONITOR);
+            }
         }
     }
 

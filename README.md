@@ -1,6 +1,21 @@
 # CompMaster
 
-CompMaster (`local-computer-use`) is a local-first Windows desktop & browser automation engine exposed as a Universal MCP Server (stdio & Streamable HTTP `2025-03-26`) and Antigravity Plugin. It does the following:
+[![Windows CI & Release](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml/badge.svg)](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml)
+[![Release](https://img.shields.io/badge/release-v2.5.0-0284c7.svg)](https://github.com/unhuconlon-afk/CompMaster/releases/latest)
+[![Python 3.10+ Zero Deps](https://img.shields.io/badge/python-3.10%2B%20(zero%20pip%20deps)-22c55e.svg)](#installation)
+[![.NET 9 Native](https://img.shields.io/badge/.NET%209-Windows%20Native-512bd4.svg)](#installation)
+[![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
+
+CompMaster (`local-computer-use`) is a local-first Windows desktop & browser automation engine exposed as a Universal MCP Server (stdio & Streamable HTTP `2025-03-26`) and Antigravity Plugin.
+
+![CompMaster Live Demo — Ocean-Blue Aura, OS-Level Kill Switch & 0-Token Skill Replay](assets/demo.gif)
+
+> **Live 30s Demo on Windows 11** *(reproducible via `python scripts/record_demo.py`)*:
+> 1. **Ocean-Blue 4-Edge Aura + Zero-Screenshot UIA:** CompMaster drives a native WPF app via cached UIA3 patterns (`0` image tokens, `0` cursor hijacking) and compiles an HMAC-signed `$arg_0, $arg_1` skill.
+> 2. **OS-Level Emergency Kill (`Win+Alt+K` / `CuWatchdog.exe`):** Instant out-of-process `TerminateJobObject` kill (~184 ms) with a 600 ms **Red Kill-Switch Flash** and one-way `WATCHDOG_LATCH_LOCKED` safety latch.
+> 3. **0-Token Compiled Skill Replay (`cu_skill`):** Deterministic local playback at `<100 ms/step` and **`0` LLM tokens** (`-85.0%` tokens & `7.2×` speedup over 10 runs).
+
+It does the following:
 
 1. **Observes UI without screenshots by default** using cached Windows UIA3/UIA2 trees and a Chrome MV3 DOM/ARIA bridge, falling back to local WinRT OCR or small ROI crops only when UIA/DOM is unavailable
 2. **Executes through a 4-tier hybrid pipeline** (Compiled Skill Replay → CLI/FS/COM Tier 0 → UIA + `SendInput` + Chrome MV3 Tier 1 → OCR/ROI Crop Tier 2/3)
@@ -48,15 +63,25 @@ python -m cu_mcp install --clients auto
    * **Python 3.10+** (pure standard library — zero `pip` packages required)
    * **.NET 9 SDK** (only needed when building from source; release zips bundle prebuilt `CuEngine.exe`, `CuWatchdog.exe`, and `CuTray.exe`)
 
-2. **Build from Source:**
+2. **Option A — Prebuilt Windows Release Zip (Recommended — No `.NET` SDK required):**
+   * Download `local-computer-use-v2.5.0.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.5.0.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/unhuconlon-afk/CompMaster/releases/latest).
+   * Verify the archive hash in PowerShell before extracting:
+     ```powershell
+     Get-FileHash .\local-computer-use-mcp-v2.5.0.zip -Algorithm SHA256
+     Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
+     ```
+   * Run `python -m cu_mcp install --clients auto` from the extracted folder.
+   * _SmartScreen note:_ Prebuilt `.exe` binaries (`CuEngine.exe`, `CuWatchdog.exe`, `CuTray.exe`) are compiled transparently from this open-source repo on GitHub Actions (`windows-latest`). You can either verify their `SHA256SUMS.txt` digest or build locally from source in 3 commands below.
+
+3. **Option B — Build from Source:**
    Run the three `dotnet build -c Release` commands shown in [Quickstart](#quickstart). `cli/policy_rules.json` is embedded directly into `CuEngine.exe` at compile time (`<EmbeddedResource>`), so no loose policy file is read from disk at runtime by the C# daemon.
 
-3. **Install as Antigravity Plugin:**
+4. **Install as Antigravity Plugin:**
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts/install_plugin.ps1
    ```
 
-4. **Run Local Streamable HTTP MCP Server (for n8n / SDKs):**
+5. **Run Local Streamable HTTP MCP Server (for n8n / SDKs):**
    ```powershell
    python -m cu_mcp serve --transport http --port 38451
    ```

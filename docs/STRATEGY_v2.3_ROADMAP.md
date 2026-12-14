@@ -72,9 +72,10 @@ Giải quyết rào cản SmartScreen / Windows Defender và cảm giác cài đ
 - [x] Ghi rõ trong `README.md` cách tự verify `SHA256SUMS.txt` và tự build từ source; (cân nhắc đăng ký **SignPath.io Foundation** khi đẩy mạnh phân phối).
 
 ### 4.2 Video/GIF Demo 45–60 giây ngay đầu `README.md`
-Quay thực tế đi thẳng vào 3 khoảnh khắc signature mà các repo khác không có:
-1. **Ocean-Blue 4-Edge Aura:** Agent tự thao tác desktop với viền xanh dương bao quanh màn hình.
-2. **OS-Level Emergency Kill (`Win+Alt+K`):** User bấm phím nóng — dừng khẩn cấp tức thì ở tầng OS.
-3. **0-Token Compiled Skill Replay:** Chạy lại đúng tác vụ đó trong chớp mắt với **0 token**.
+- [x] Thêm cờ opt-in `CU_AURA_ALLOW_CAPTURE=1` trong `engine/CuTray/AuraOverlay.cs` (mặc định vẫn bật `WDA_EXCLUDEFROMCAPTURE` khi chạy thường) và tạo `scripts/record_demo.py` (dùng `ffmpeg ddagrab` DXGI) quay thực tế 3 khoảnh khắc signature xuất ra `assets/demo.gif` (<3 MB) & `dist/compmaster-demo-v2.5.0.mp4`:
+  1. **Ocean-Blue 4-Edge Aura:** Agent tự thao tác desktop với viền xanh dương bao quanh màn hình.
+  2. **OS-Level Emergency Kill (`Win+Alt+K`):** Dừng khẩn cấp tức thì (~184 ms) + Red Kill-Switch Flash 600 ms.
+  3. **0-Token Compiled Skill Replay:** Chạy lại đúng tác vụ đó trong chớp mắt với **0 token**.
+- [x] Nhúng `assets/demo.gif`, badges trạng thái CI/`v2.5.0`, và hướng dẫn cài **Prebuilt Release Zip (không cần .NET SDK)** ngay đầu `README.md`.
 
 *(Ghi chú mở rộng: Ý tưởng Live PiP Floating Preview được lưu riêng tại `docs/IDEAS.md` cho các phiên bản v2.4+.)*
