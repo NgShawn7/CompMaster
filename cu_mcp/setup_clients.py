@@ -12,7 +12,11 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from cu_mcp import __version__, lifecycle
-from cu_mcp.paths import ROOT_DIR, get_default_standalone_state_dir, get_state_dir
+from cu_mcp.paths import ROOT_DIR, ensure_sys_paths, get_default_standalone_state_dir, get_state_dir
+
+ensure_sys_paths()
+
+from daemon.tier2_vision import get_grounding_status_public  # noqa: E402
 
 SERVER_KEY = "local-computer-use"
 ALL_CLIENT_NAMES = (
@@ -327,6 +331,7 @@ def run_doctor(root_dir: Path = ROOT_DIR, config_overrides: Optional[Dict[str, P
         "daemonRunning": ping_res is not None,
         "daemonInfo": ping_res,
         "killSwitchActive": (eff_state / "KILL_SWITCH").exists(),
+        "groundingVlm": get_grounding_status_public(),
         "liveClientLeases": lifecycle.list_live_client_leases(eff_state),
         "chromeNativeHost": _check_chrome_native_host(),
         "clients": client_status,

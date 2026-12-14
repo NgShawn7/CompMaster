@@ -29,9 +29,12 @@ from daemon.tier1_browser.human_takeover import (
     set_paused_for_human,
 )
 from daemon.tier2_vision import (
+    analyze_uia_blindspot,
     close_ocr_worker,
     detect_ui_elements,
     fuse_uia_and_vision,
+    get_grounding_config,
+    ground_target_with_local_vlm,
     render_som_overlay,
     run_ocr,
     should_trigger_tier2,
@@ -448,12 +451,29 @@ def format_compact_snapshot(
             vis_meta += f" som={Path(str(snap['somImagePath'])).as_posix()}"
     elif snap.get("visionError"):
         vis_meta = f" vision=0 vision_status={snap.get('visionStatus', 'ERROR')} vision_error={json.dumps(str(snap.get('visionError')), ensure_ascii=False)}"
+    if snap.get("groundingStatus"):
+        vis_meta += f" grounding={snap.get('groundingStatus')}"
+        if snap.get("groundingModel"):
+            vis_meta += f" grounding_model={json.dumps(str(snap['groundingModel']), ensure_ascii=False)}"
+        if snap.get("groundingError"):
+            vis_meta += f" grounding_error={json.dumps(str(snap['groundingError']), ensure_ascii=False)}"
     url_part = f" url={json.dumps(w.get('url'), ensure_ascii=False)}" if w.get("url") else ""
     lines = [
         f"window: hwnd={w.get('hwnd')} pid={w.get('pid')} process={w.get('processName')} title={json.dumps(w.get('title', ''), ensure_ascii=False)}{url_part} dpi={w.get('dpi')}",
         f"snapshot_file: {snap_file.as_posix()} hash={snap.get('treeHash')} raw={snap.get('rawNodeCount')} kept={snap.get('filteredNodeCount')} scan_ms={snap.get('scanMs')}{vis_meta}",
-        "elements:",
     ]
+    esc_hint = snap.get("escalationHint")
+    if isinstance(esc_hint, dict) and esc_hint.get("needed"):
+        frect = esc_hint.get("focusRect")
+        frect_part = (
+            f" focus_rect=({frect['x']},{frect['y']},{frect['w']},{frect['h']})"
+            if isinstance(frect, dict) and all(k in frect for k in ("x", "y", "w", "h"))
+            else ""
+        )
+        lines.append(
+            f"escalation_hint: {esc_hint.get('reason') or esc_hint.get('code')}{frect_part} | next: {esc_hint.get('suggestedAction')}"
+        )
+    lines.append("elements:")
     prev_map = {}
     if diff_only and prev_snap:
         for pe in prev_snap.get("elements", []):
@@ -714,6 +734,39 @@ def _capture_and_fuse_tier2(
                 pass
 
 
+def _find_grounding_match(elements: List[Dict[str, Any]], query: str) -> Optional[Dict[str, Any]]:
+    """Find best UIA or Vision element matching grounding query before invoking a VLM."""
+    q = " ".join(str(query or "").strip().lower().split())
+    if not q:
+        return None
+    tokens = [t for t in q.split() if len(t) >= 2] or [q]
+    best_el: Optional[Dict[str, Any]] = None
+    best_score = -1
+    for el in elements or []:
+        if el.get("l3Redacted"):
+            continue
+        name = str(el.get("name") or "").strip().lower()
+        auto_id = str(el.get("automationId") or "").strip().lower()
+        val = str(el.get("valuePreview") or "").strip().lower()
+        blob = f"{name} {auto_id} {val}".strip()
+        if not blob:
+            continue
+        score = -1
+        if q == name or q == auto_id:
+            score = 4
+        elif q in blob:
+            score = 3
+        elif all(t in blob for t in tokens):
+            score = 2
+        if score > 0:
+            if el.get("patterns"):
+                score += 1
+            if score > best_score:
+                best_score = score
+                best_el = el
+    return best_el
+
+
 def cmd_state(args: argparse.Namespace) -> int:
     state_dir = get_state_dir()
     audit = WormAuditLog(state_dir)
@@ -818,9 +871,69 @@ def cmd_state(args: argparse.Namespace) -> int:
         return 3
 
     force_vision = bool(getattr(args, "vision", False) or getattr(args, "som", False))
+    ground_query = str(getattr(args, "ground", None) or "").strip()
+    grounding_cfg = get_grounding_config()
     trig, trig_reason = should_trigger_tier2(snap, force_vision=force_vision)
-    if trig:
+
+    if ground_query:
+        if _find_grounding_match(snap.get("elements") or [], ground_query) is not None:
+            snap = dict(snap)
+            snap["groundingStatus"] = "MATCHED_UIA"
+        else:
+            if not snap.get("visionTriggered"):
+                snap = _capture_and_fuse_tier2(
+                    state_dir,
+                    snap,
+                    trig_reason if trig else "GROUNDING_TIER2_CHECK",
+                    render_som=bool(getattr(args, "som", False)),
+                )
+            if _find_grounding_match(snap.get("elements") or [], ground_query) is not None:
+                snap = dict(snap)
+                snap["groundingStatus"] = "MATCHED_OCR"
+            else:
+                bs_pre = analyze_uia_blindspot(snap, grounding_configured=bool(grounding_cfg["configured"]))
+                g_res = ground_target_with_local_vlm(
+                    state_dir,
+                    snap,
+                    ground_query,
+                    focus_rect=bs_pre.get("focusRect"),
+                    ipc_caller=_try_ipc,
+                    engine_caller=_run_engine,
+                )
+                if g_res.get("ok") and isinstance(g_res.get("element"), dict):
+                    snap = dict(snap)
+                    new_els = list(snap.get("elements") or [])
+                    new_els.append(g_res["element"])
+                    snap["elements"] = new_els
+                    snap["filteredNodeCount"] = len(new_els)
+                    snap["visionTriggered"] = True
+                    snap["visionCount"] = int(snap.get("visionCount") or 0) + 1
+                    snap["groundingStatus"] = "GROUNDED"
+                    snap["groundingModel"] = g_res.get("model")
+                    include_bounds = True
+                    audit.append(
+                        "L1",
+                        "cu_cli",
+                        snap.get("window", {}).get("processName", "unknown"),
+                        "grounding_vlm",
+                        "GROUNDED",
+                        {"query": ground_query[:60], "model": g_res.get("model"), "elapsedMs": g_res.get("elapsedMs")},
+                    )
+                elif g_res.get("status") == "DENIED_L3":
+                    audit.append("L3", "cu_cli", snap.get("window", {}).get("processName", "unknown"), "grounding_vlm", "DENIED_L3", {"detail": g_res.get("detail")})
+                    print(json.dumps({"ok": False, "status": "DENIED_L3", "detail": g_res.get("detail")}, ensure_ascii=False))
+                    return 4
+                else:
+                    snap = dict(snap)
+                    snap["groundingStatus"] = str(g_res.get("status") or "GROUNDING_FAILED")
+                    snap["groundingError"] = str(g_res.get("detail") or "")
+    elif trig:
         snap = _capture_and_fuse_tier2(state_dir, snap, trig_reason, render_som=bool(getattr(args, "som", False)))
+
+    blindspot = analyze_uia_blindspot(snap, grounding_configured=bool(grounding_cfg["configured"]))
+    if blindspot.get("needed") and snap.get("groundingStatus") not in {"GROUNDED", "MATCHED_UIA", "MATCHED_OCR"}:
+        snap = dict(snap)
+        snap["escalationHint"] = blindspot
 
     rendered = save_snapshot_and_render(
         state_dir, snap, diff_only=args.diff, max_inline=max_inline, query=query, interactive_only=interactive_only, include_bounds=include_bounds
@@ -908,6 +1021,10 @@ def capture_post_action_state(
             and any(_is_interactive_element(el) for el in (snap.get("elements") or []))
         ):
             eff_interactive = True
+        blindspot = analyze_uia_blindspot(snap, grounding_configured=bool(get_grounding_config()["configured"]))
+        if blindspot.get("needed"):
+            snap = dict(snap)
+            snap["escalationHint"] = blindspot
         return save_snapshot_and_render(
             state_dir,
             snap,
@@ -2119,6 +2236,7 @@ def main() -> int:
     p_state.add_argument("--interactive-only", action="store_true")
     p_state.add_argument("--include-bounds", action="store_true")
     p_state.add_argument("--max-inline", type=int, default=None)
+    p_state.add_argument("--ground", default=None)
     p_state.set_defaults(func=cmd_state)
 
     p_crop = sub.add_parser("crop")

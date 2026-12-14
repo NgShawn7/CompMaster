@@ -51,11 +51,11 @@ Hiện `daemon/skill_compiler/` đã có đủ `trace_recorder`, `compiler`, `se
 Khắc phục điểm yếu tự nhiên của semantic-first trên app Electron tắt accessibility, canvas, game, Remote Desktop/Citrix.
 
 ### 3.1 Auto-Escalate trong `cu_state`
-- [ ] Khi quét UIA thấy cây quá thưa (`kept <= 3` hoặc toàn `Pane` rỗng trên cửa sổ kích thước lớn), `cu_state` tự động gắn kèm gợi ý nâng cấp sang `vision=true` / ảnh SoM crop vùng trọng tâm ngay trong phản hồi (tránh việc LLM tốn 2–3 lượt gọi tool đoán mò, đặc biệt giúp các tác vụ canvas như `WAA-12`).
+- [x] Khi quét UIA thấy cây quá thưa (`kept <= 3` hoặc `interactive < 3`) hay `Pane`/`Custom`/`Document` rỗng `> 40%` (`EMPTY_CANVAS_CONTAINER`) hay `visionCount == 0`, `analyze_uia_blindspot` (`daemon/tier2_vision/router.py`) tự gắn `escalation_hint` + `focus_rect` + gợi ý `cu_state(vision=true, som=true)` / `cu_crop` / `ground` ngay trong `cu_state` và `capture_post_action_state` (0 token thừa cho cửa sổ UIA bình thường).
 
 ### 3.2 Tùy chọn cắm Local Grounding VLM (Opt-in)
-- [ ] Hỗ trợ cấu hình endpoint OpenAI-compatible cục bộ (Ollama / `llama.cpp` chạy model grounding nhỏ như `UI-TARS-2B/7B`) qua env/config (vd `CU_GROUNDING_URL`, `CU_GROUNDING_MODEL`), dùng `urllib.request` chuẩn để giữ nguyên **zero external dependencies**.
-- [ ] Chuỗi fallback nghiêm ngặt:  
+- [x] Hỗ trợ cấu hình endpoint OpenAI-compatible cục bộ (`CU_GROUNDING_URL`, `CU_GROUNDING_MODEL`, `CU_GROUNDING_API_KEY`, `CU_GROUNDING_COORD_MODE`) qua `daemon/tier2_vision/grounding_vlm.py` bằng `urllib.request` chuẩn (**0 thư viện ngoài**), hỗ trợ UI-TARS (`<point>`, `start_box`), Qwen2.5-VL (`bbox_2d`, `point`), JSON/pixel, khóa loopback mặc định (`REMOTE_ENDPOINT_BLOCKED`) và chặn L3 trước khi chụp.
+- [x] Chuỗi fallback nghiêm ngặt trong `cu_state(ground=...)`:  
   `Compiled Skill → Tier 0 (CLI/FS) → Tier 1 (UIA/DOM) → Tier 2 (WinRT OCR) → Local Grounding VLM (10% ca bó tay)`.
 
 ---

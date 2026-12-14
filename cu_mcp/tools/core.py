@@ -47,6 +47,7 @@ def register(registry: McpRegistry) -> None:
                     "interactive_only": {"type": "boolean", "description": "Show only actionable/interactive elements."},
                     "include_bounds": {"type": "boolean", "default": False, "description": "Include pixel bounding boxes (x,y,w,h) on every UIA node (default false to save tokens; cu_act uses ref IDs directly)."},
                     "max_inline": {"type": "integer", "description": "Maximum elements rendered inline (default 80, or 45 for dense Explorer/VS Code trees)."},
+                    "ground": {"type": "string", "description": "Optional visual target description. Checks Tier 1 UIA -> Tier 2 WinRT OCR first, then falls back to opt-in Local Grounding VLM (CU_GROUNDING_URL) and injects a clickable vK ref."},
                 },
             },
             handler=lambda backend, args: backend.state(args),

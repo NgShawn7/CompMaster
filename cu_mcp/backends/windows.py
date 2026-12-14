@@ -35,6 +35,7 @@ from daemon.skill_compiler import (  # noqa: E402
     validate_skill_id,
 )
 from daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
+from daemon.tier2_vision import get_grounding_status_public  # noqa: E402
 from policy_profile import load_policy_profile, write_local_policy_profile  # noqa: E402
 from token_telemetry import (  # noqa: E402
     compact_summary,
@@ -296,6 +297,7 @@ class WindowsDesktopBackend:
             "killSwitchActive": kf.exists(),
             "killSwitch": kill_info,
             "pausedForHuman": get_paused_for_human(state_dir),
+            "groundingVlm": get_grounding_status_public(),
             "tokenSummary": compact_summary(state_dir),
         }
         if boot_err:
@@ -329,6 +331,7 @@ class WindowsDesktopBackend:
             interactive_only=bool(args.get("interactive_only", False)),
             include_bounds=bool(args.get("include_bounds", False)),
             max_inline=int(req_max_inline) if req_max_inline is not None else None,
+            ground=args.get("ground"),
         )
         res = _run_captured(cu.cmd_state, ns)
         self._touch_aura(state_dir, "cu_state")
