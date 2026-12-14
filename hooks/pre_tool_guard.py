@@ -671,6 +671,82 @@ def _extract_subshell_commands(seg: List[str], has_direct_cu: bool) -> List[str]
     return cmds
 
 
+_FILE_ACCESS_TOOLS = {
+    "read_file",
+    "view_file",
+    "view_file_outline",
+    "view_code_item",
+    "write_file",
+    "write_to_file",
+    "edit_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+    "delete_file",
+    "list_dir",
+    "grep_search",
+    "find_by_name",
+    "read",
+    "write",
+    "edit",
+    "multiedit",
+    "glob",
+    "grep",
+}
+_FILE_PATH_KEYS = {
+    "Path",
+    "path",
+    "file_path",
+    "AbsolutePath",
+    "TargetFile",
+    "DirectoryPath",
+    "SearchPath",
+    "TargetDir",
+}
+_STRICT_PROTECTED_FILE_RE = re.compile(
+    r"(?:^|[\\/])(?:control_center\.json|mcp_http\.token|session\.key|policy_profile\.json|"
+    r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|"
+    r"KILL_SWITCH|PAUSED_FOR_HUMAN|pip_session\.json|watchdog\.pid|"
+    r"\.env(?:\.[^\\/\s]+)?|id_rsa|id_ed25519)$|"
+    r"(?:^|[\\/])\.(?:ssh|gnupg|aws|azure|kube)(?:[\\/]|$)|"
+    r"\.(?:pem|kdbx|p12|pfx)$",
+    re.IGNORECASE,
+)
+
+
+def _get_protected_loopback_ports(state_dir: Path) -> set[int]:
+    ports: set[int] = {38451, 38452}
+    for env_key in ("CU_MCP_PORT", "CU_CONTROL_CENTER_PORT"):
+        raw = os.environ.get(env_key, "").strip()
+        if raw.isdigit():
+            val = int(raw)
+            if 1 <= val <= 65535:
+                ports.add(val)
+    cc_path = state_dir / "control_center.json"
+    if cc_path.exists():
+        try:
+            meta = json.loads(cc_path.read_text(encoding="utf-8-sig"))
+            p_val = int(meta.get("port") or 0)
+            if 1 <= p_val <= 65535:
+                ports.add(p_val)
+        except Exception:
+            pass
+    return ports
+
+
+def _iter_path_candidates(args: Any) -> List[str]:
+    found: List[str] = []
+    if isinstance(args, dict):
+        for k, v in args.items():
+            if k in _FILE_PATH_KEYS:
+                if isinstance(v, str) and v.strip():
+                    found.append(v.strip())
+                elif isinstance(v, list):
+                    for item in v:
+                        if isinstance(item, str) and item.strip():
+                            found.append(item.strip())
+    return found
+
+
 def _evaluate_cmd_line(cmd_line: str, payload: Dict[str, Any], depth: int = 0) -> Dict[str, Any]:
     if not cmd_line or depth > _MAX_SUBSHELL_DEPTH:
         return {"decision": "allow"}
@@ -686,6 +762,12 @@ def _evaluate_cmd_line(cmd_line: str, payload: Dict[str, Any], depth: int = 0) -
     # Block direct bypass vectors (reading/using session.key, direct ipc/requests, CuEngine act, internal cu imports, copying/renaming binaries)
     if _DIRECT_BYPASS_RE.search(cmd_line):
         return {"decision": "deny", "reason": "HOOK_BYPASS_BLOCKED: Direct engine/IPC/key/internal access is prohibited."}
+    state_dir = _get_state_dir(payload.get("cwd"))
+    ports = _get_protected_loopback_ports(state_dir)
+    if ports:
+        port_pat = "|".join(str(p) for p in sorted(ports))
+        if re.search(rf"(?:127\.0\.0\.1|localhost|\[::1\]):(?:{port_pat})\b", cmd_line, re.IGNORECASE):
+            return {"decision": "deny", "reason": "HOOK_BYPASS_BLOCKED: Direct HTTP access to local CompMaster ports is prohibited."}
     if (
         not _DOTNET_SAFE_RE.search(cmd_line)
         and _BINARY_COPY_RENAME_RE.search(cmd_line)
@@ -719,10 +801,19 @@ def _evaluate_cmd_line(cmd_line: str, payload: Dict[str, Any], depth: int = 0) -
 def evaluate_pre_tool_use(payload: Dict[str, Any]) -> Dict[str, Any]:
     try:
         tool_call = payload.get("toolCall", {})
-        if tool_call.get("name") != "run_command":
+        tool_name = str(tool_call.get("name") or "")
+        args = tool_call.get("args", {})
+        if tool_name.lower() in _FILE_ACCESS_TOOLS:
+            for cand in _iter_path_candidates(args):
+                if _STRICT_PROTECTED_FILE_RE.search(cand):
+                    return {
+                        "decision": "deny",
+                        "reason": f"L3_PROTECTED_FILE_ACCESS: Accessing protected file '{cand}' via {tool_name} is prohibited.",
+                    }
+            return {"decision": "allow"}
+        if tool_name != "run_command":
             return {"decision": "allow"}
 
-        args = tool_call.get("args", {})
         cmd_line = str(args.get("CommandLine") or "")
         return _evaluate_cmd_line(cmd_line, payload, depth=0)
     except Exception as exc:

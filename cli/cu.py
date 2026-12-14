@@ -401,14 +401,42 @@ def _is_interactive_element(el: Dict[str, Any]) -> bool:
     return role in {"Edit", "Button", "Hyperlink", "ComboBox", "CheckBox", "RadioButton", "TabItem", "MenuItem", "ListItem"}
 
 
+_DENSE_APP_PROCESSES = {"explorer", "explorer.exe", "code", "code.exe"}
+_DENSE_APP_INLINE_CAP = 45
+_INLINE_TEXT_MAX_CHARS = 96
+
+
+def _truncate_inline_text(s: str, limit: int = _INLINE_TEXT_MAX_CHARS) -> str:
+    if len(s) <= limit:
+        return s
+    return s[: limit - 1] + "…"
+
+
+def _is_in_window_viewport(el: Dict[str, Any], win_bounds: Dict[str, Any]) -> bool:
+    try:
+        ww = float(win_bounds.get("w", 0) or 0)
+        wh = float(win_bounds.get("h", 0) or 0)
+        if ww <= 0 or wh <= 0:
+            return True
+        wx = float(win_bounds.get("x", 0) or 0)
+        wy = float(win_bounds.get("y", 0) or 0)
+        bx, by, bw, bh = _extract_bounds(el)
+        if bw <= 0 and bh <= 0:
+            return True
+        return not (bx + max(1, bw) <= wx or bx >= wx + ww or by + max(1, bh) <= wy or by >= wy + wh)
+    except Exception:
+        return True
+
+
 def format_compact_snapshot(
     snap: Dict[str, Any],
     snap_file: Path,
     prev_snap: Optional[Dict[str, Any]] = None,
     diff_only: bool = False,
-    max_inline: int = 80,
+    max_inline: Optional[int] = 80,
     query: Optional[str] = None,
     interactive_only: bool = False,
+    include_bounds: bool = False,
 ) -> str:
     w = snap.get("window", {})
     vis_meta = ""
@@ -431,7 +459,11 @@ def format_compact_snapshot(
             prev_map[key] = pe
 
     q_low = query.strip().lower() if isinstance(query, str) and query.strip() else ""
-    inline_cap = max(1, int(max_inline or 80))
+    proc_low = str(w.get("processName") or "").strip().lower()
+    if max_inline is not None and int(max_inline) > 0:
+        inline_cap = max(1, int(max_inline))
+    else:
+        inline_cap = _DENSE_APP_INLINE_CAP if proc_low in _DENSE_APP_PROCESSES else 80
 
     matched: List[Dict[str, Any]] = []
     for el in snap.get("elements", []):
@@ -451,16 +483,30 @@ def format_compact_snapshot(
                 continue
         matched.append(el)
 
+    win_bounds = w.get("bounds") if isinstance(w.get("bounds"), dict) else None
+    if win_bounds and not q_low:
+        visible_els = [el for el in matched if _is_in_window_viewport(el, win_bounds)]
+        off_els = [el for el in matched if not _is_in_window_viewport(el, win_bounds)]
+        if visible_els and off_els:
+            matched = visible_els + off_els
+
+    show_bounds = bool(include_bounds) or bool(snap.get("visionTriggered"))
     count = 0
     for el in matched:
-        bx, by, bw, bh = _extract_bounds(el)
         disp_pats = [str(p) for p in (el.get("patterns") or []) if str(p) != "scroll_item"]
         pats_str = f" [{','.join(disp_pats)}]" if disp_pats else ""
-        val = f" val={json.dumps(el.get('valuePreview'), ensure_ascii=False)}" if el.get("valuePreview") else ""
+        val_raw = el.get("valuePreview")
+        val = f" val={json.dumps(_truncate_inline_text(str(val_raw)), ensure_ascii=False)}" if val_raw else ""
         dis = " [DISABLED]" if not el.get("isEnabled", True) else ""
-        auto = f" id={el.get('automationId')}" if el.get("automationId") else ""
+        auto = f" id={el.get('automationId')}" if el.get('automationId') else ""
+        ref_id = str(el.get("refId") or "")
+        bounds_str = ""
+        if show_bounds or ref_id.startswith("v"):
+            bx, by, bw, bh = _extract_bounds(el)
+            bounds_str = f" ({bx},{by},{bw},{bh})"
+        el_name = _truncate_inline_text(str(el.get("name", "") or ""))
         lines.append(
-            f"  - {el.get('refId')}: {el.get('controlType')} {json.dumps(el.get('name', ''), ensure_ascii=False)}{auto}{pats_str}{dis}{val} ({bx},{by},{bw},{bh})"
+            f"  - {ref_id}: {el.get('controlType')} {json.dumps(el_name, ensure_ascii=False)}{auto}{pats_str}{dis}{val}{bounds_str}"
         )
         count += 1
         if count >= inline_cap:
@@ -512,9 +558,10 @@ def save_snapshot_and_render(
     state_dir: Path,
     snap: Dict[str, Any],
     diff_only: bool = False,
-    max_inline: int = 80,
+    max_inline: Optional[int] = 80,
     query: Optional[str] = None,
     interactive_only: bool = False,
+    include_bounds: bool = False,
 ) -> str:
     snap_dir = state_dir / "snapshots"
     snap_dir.mkdir(parents=True, exist_ok=True)
@@ -563,6 +610,7 @@ def save_snapshot_and_render(
         max_inline=max_inline,
         query=query,
         interactive_only=interactive_only,
+        include_bounds=include_bounds,
     )
     return wrap_untrusted_ui(compact, nonce)
 
@@ -668,9 +716,11 @@ def cmd_state(args: argparse.Namespace) -> int:
     state_dir = get_state_dir()
     audit = WormAuditLog(state_dir)
 
-    max_inline = int(getattr(args, "max_inline", 80) or 80)
+    req_max = getattr(args, "max_inline", None)
+    max_inline = int(req_max) if req_max is not None else None
     query = getattr(args, "query", None)
     interactive_only = bool(getattr(args, "interactive_only", False))
+    include_bounds = bool(getattr(args, "include_bounds", False))
     scope = str(getattr(args, "scope", None) or "content")
 
     if getattr(args, "browser", False):
@@ -695,7 +745,7 @@ def cmd_state(args: argparse.Namespace) -> int:
         win = snap.get("window", {})
         if is_l3_window(win):
             rendered = save_snapshot_and_render(
-                state_dir, snap, diff_only=args.diff, max_inline=max_inline, query=query, interactive_only=interactive_only
+                state_dir, snap, diff_only=args.diff, max_inline=max_inline, query=query, interactive_only=interactive_only, include_bounds=include_bounds
             )
             audit.append("L3", "cu_cli", win.get("origin") or "chrome.exe", "browser_state", "REDACTED_L3", {})
             print(rendered)
@@ -709,7 +759,7 @@ def cmd_state(args: argparse.Namespace) -> int:
             return 5
 
         rendered = save_snapshot_and_render(
-            state_dir, snap, diff_only=args.diff, max_inline=max_inline, query=query, interactive_only=interactive_only
+            state_dir, snap, diff_only=args.diff, max_inline=max_inline, query=query, interactive_only=interactive_only, include_bounds=include_bounds
         )
         audit.append("L0", "cu_cli", win.get("origin") or "chrome.exe", "browser_state", "OK", {"hash": snap.get("treeHash")})
         print(rendered)
@@ -771,7 +821,7 @@ def cmd_state(args: argparse.Namespace) -> int:
         snap = _capture_and_fuse_tier2(state_dir, snap, trig_reason, render_som=bool(getattr(args, "som", False)))
 
     rendered = save_snapshot_and_render(
-        state_dir, snap, diff_only=args.diff, max_inline=max_inline, query=query, interactive_only=interactive_only
+        state_dir, snap, diff_only=args.diff, max_inline=max_inline, query=query, interactive_only=interactive_only, include_bounds=include_bounds
     )
     audit.append(
         "L0",
@@ -791,12 +841,13 @@ def capture_post_action_state(
     app: Optional[str] = None,
     diff_only: bool = False,
     scope: str = "content",
-    max_inline: int = 80,
+    max_inline: Optional[int] = 80,
     query: Optional[str] = None,
     interactive_only: bool = False,
     browser_tab_id: Optional[int] = None,
     use_latest_if_missing: bool = True,
     auto_interactive_threshold: int = 0,
+    include_bounds: bool = False,
 ) -> Optional[str]:
     """Capture and render compact post-action snapshot for single-turn act+observe flows."""
     try:
@@ -833,6 +884,7 @@ def capture_post_action_state(
                     max_inline=max_inline,
                     query=query,
                     interactive_only=interactive_only,
+                    include_bounds=include_bounds,
                 )
 
         ipc = _try_ipc(state_dir, "snapshot", {"app": app, "hwnd": hwnd, "scope": scope or "content"})
@@ -861,6 +913,7 @@ def capture_post_action_state(
             max_inline=max_inline,
             query=query,
             interactive_only=eff_interactive,
+            include_bounds=include_bounds,
         )
     except Exception:
         return None
@@ -1032,6 +1085,38 @@ def _execute_single_action(state_dir: Path, audit: WormAuditLog, ref: str, actio
     return res
 
 
+_UWP_APP_ALIASES: Dict[str, tuple[str, ...]] = {
+    "calc": ("calculator",),
+    "mspaint": ("paint",),
+    "msedge": ("edge",),
+    "code": ("visual studio code",),
+}
+
+
+def app_match_terms(app_or_target: str) -> List[str]:
+    """Normalize app/target name (strip .exe and expand UWP title aliases)."""
+    raw = (app_or_target or "").strip().strip('"\'')
+    if not raw or raw.lower().startswith(("http://", "https://", "ms-settings:")):
+        return []
+    stem = Path(raw).stem.lower()
+    terms: List[str] = []
+    for cand in (stem, raw.lower()):
+        if cand and cand not in terms:
+            terms.append(cand)
+    for alias in _UWP_APP_ALIASES.get(stem, ()):
+        if alias not in terms:
+            terms.append(alias)
+    return terms
+
+
+def window_matches_app(win: Dict[str, Any], app_or_target: str) -> bool:
+    terms = app_match_terms(app_or_target)
+    if not terms:
+        return False
+    hay = f"{win.get('processName') or ''} {win.get('title') or ''}".lower()
+    return any(t in hay for t in terms)
+
+
 def _resolve_key_target_window(
     state_dir: Path,
     hwnd: Optional[str],
@@ -1068,9 +1153,8 @@ def _resolve_key_target_window(
             if matched_win is None:
                 matched_win = {"hwnd": hwnd, "pid": 0, "processName": "", "title": ""}
         elif app:
-            filt = app.strip().lower()
             for w in wins:
-                if filt in str(w.get("processName") or "").lower() or filt in str(w.get("title") or "").lower():
+                if window_matches_app(w, app):
                     matched_win = w
                     break
             if matched_win is None:
@@ -1967,7 +2051,8 @@ def main() -> int:
     p_state.add_argument("--scope", choices=["content", "window"], default="content")
     p_state.add_argument("--query", default=None)
     p_state.add_argument("--interactive-only", action="store_true")
-    p_state.add_argument("--max-inline", type=int, default=80)
+    p_state.add_argument("--include-bounds", action="store_true")
+    p_state.add_argument("--max-inline", type=int, default=None)
     p_state.set_defaults(func=cmd_state)
 
     p_crop = sub.add_parser("crop")

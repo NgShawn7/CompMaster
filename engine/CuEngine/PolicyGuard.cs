@@ -1,83 +1,89 @@
 using System.Globalization;
 using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace CuEngine;
 
 internal static class PolicyGuard
 {
-    private static readonly Regex L3Regex = new(
-        string.Join("|", new[]
+    internal static readonly string RulesSha256;
+    internal static readonly int L3PatternCount;
+    internal static readonly HashSet<string> SafeGuiLaunchTargets;
+    private static readonly Regex L3Regex;
+    private static readonly string[] L2FuzzyCommitVerbs;
+    private static readonly Regex L2Regex;
+    private static readonly Regex CheckoutCtxRegex;
+    private static readonly Regex GenericCommitBtnRegex;
+    private static readonly Dictionary<char, char> ConfusableMap;
+
+    static PolicyGuard()
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("CuEngine.policy_rules.json")
+            ?? throw new InvalidOperationException("Missing embedded resource CuEngine.policy_rules.json");
+        using var ms = new MemoryStream();
+        stream.CopyTo(ms);
+        byte[] rawBytes = ms.ToArray();
+        RulesSha256 = Convert.ToHexString(SHA256.HashData(rawBytes)).ToLowerInvariant();
+
+        using var doc = JsonDocument.Parse(rawBytes);
+        var root = doc.RootElement;
+
+        var l3List = new List<string>();
+        foreach (var item in root.GetProperty("l3SensitivePatterns").EnumerateArray())
         {
-            @"1password",
-            @"bitwarden",
-            @"keepass",
-            @"lastpass",
-            @"dashlane",
-            @"credential\s*manager",
-            @"consent\.exe",
-            @"password-manager",
-            @"chrome://password-manager",
-            @"(^|[\\/\s""'`;,=:&|<>(\[{])\.ssh([\\/\s""'`;,=:&|<>)\]}]|$)",
-            @"(^|[\\/\s""'`;,=:&|<>(\[{])\.env(\.|[\\/\s""'`;,=:&|<>)\]}?#]|$)",
-            @"(^|[\\/\s""'`;,=:&|<>(\[{])\.cu_state([\\/\s""'`;,=:&|<>)\]}]|$)",
-            @"session\.key",
-            @"control_center\.json",
-            @"mcp_http\.token",
-            @"audit_worm",
-            @"worm_anchor",
-            @"daemon_audit\.jsonl",
-            @"KILL_SWITCH",
-            @"PAUSED_FOR_HUMAN",
-            @"(^|[\\/\s""'`;,=:&|<>(\[{])\.(?:gnupg|aws|azure|kube)([\\/\s""'`;,=:&|<>)\]}]|$)",
-            @"\b(?:Login\s*Data|Local\s*State)\b",
-            @"Google[\\/]Chrome[\\/]User\s*Data",
-            @"Microsoft[\\/](?:Credentials|Protect|Vault)",
-            @"\.(?:pem|key|pfx|p12|kdbx)([\\/\s""'`;,=:&|<>)\]}?#]|$)",
-            @"id_rsa",
-            @"id_ed25519",
-            @"\bsk-[A-Za-z0-9_-]{20,}\b",
-            @"\bAKIA[0-9A-Z]{16}\b",
-            @"\bghp_[A-Za-z0-9]{20,}\b",
-            @"\bAIza[0-9A-Za-z_-]{30,}\b",
-            @"-----BEGIN\s+[A-Z ]*PRIVATE\s+KEY-----"
-        }),
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            string? s = item.GetString();
+            if (!string.IsNullOrEmpty(s))
+                l3List.Add(s);
+        }
+        L3PatternCount = l3List.Count;
+        L3Regex = new Regex(string.Join("|", l3List), RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly string[] L2FuzzyCommitVerbs =
-    {
-        "delete", "remove", "submit", "transfer", "confirm",
-        "purchase", "checkout", "install", "uninstall", "publish",
-        "erase", "upload", "export", "share"
-    };
+        var fuzzyList = new List<string>();
+        foreach (var item in root.GetProperty("l2FuzzyCommitVerbs").EnumerateArray())
+        {
+            string? s = item.GetString();
+            if (!string.IsNullOrEmpty(s))
+                fuzzyList.Add(s);
+        }
+        L2FuzzyCommitVerbs = fuzzyList.ToArray();
 
-    private static readonly Regex L2Regex = new(
-        @"(\b(send|submit|delete|remove|pay|checkout|purchase|transfer|confirm|install|uninstall|publish|erase|sign\s*out|wire)\b)|" +
-        @"(?<![^\W_])(gửi|x(?:óa|oá)|thanh\s*toán|chuyển\s*khoản|chuyển\s*tiền|xác\s*nhận|gỡ\s*cài\s*đặt|đăng\s*bài)(?![^\W_])|" +
-        @"(送信|削除|支払|確認|发送|删除|支付|确认|전송|삭제|결제|확인)|" +
-        @"(\b(upload|export|share|webhook|curl|invoke-webrequest|invoke-restmethod|ftp|scp|post)\b)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        string l2En = root.GetProperty("l2EnVerbs").GetString() ?? "";
+        string l2Vi = root.GetProperty("l2ViVerbs").GetString() ?? "";
+        string l2Cjk = root.GetProperty("l2CjkChars").GetString() ?? "";
+        string l2Net = root.GetProperty("l2NetVerbs").GetString() ?? "";
+        L2Regex = new Regex(
+            $"({l2En})|({l2Vi})|({l2Cjk})|({l2Net})",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly Regex CheckoutCtxRegex = new(
-        @"\b(checkout|payment|billing|wire\s+transfer|thanh\s+toán|chuyển\s+khoản)\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        CheckoutCtxRegex = new Regex(
+            root.GetProperty("checkoutContextPattern").GetString() ?? "",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly Regex GenericCommitBtnRegex = new(
-        @"^(ok|okay|continue|next|proceed|tiếp\s*tục|đồng\s*ý|hoàn\s*tất)$",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        GenericCommitBtnRegex = new Regex(
+            root.GetProperty("genericCommitBtnPattern").GetString() ?? "",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly Dictionary<char, char> ConfusableMap = new()
-    {
-        ['а'] = 'a', ['е'] = 'e', ['о'] = 'o', ['р'] = 'p', ['с'] = 'c',
-        ['у'] = 'y', ['х'] = 'x', ['ѕ'] = 's', ['і'] = 'i', ['ј'] = 'j',
-        ['А'] = 'A', ['В'] = 'B', ['Е'] = 'E', ['К'] = 'K', ['М'] = 'M',
-        ['Н'] = 'H', ['О'] = 'O', ['Р'] = 'P', ['С'] = 'C', ['Т'] = 'T',
-        ['У'] = 'Y', ['Х'] = 'X', ['Ѕ'] = 'S', ['І'] = 'I', ['Ј'] = 'J',
-        ['α'] = 'a', ['β'] = 'b', ['ε'] = 'e', ['ι'] = 'i', ['κ'] = 'k',
-        ['ν'] = 'n', ['ο'] = 'o', ['ρ'] = 'p', ['τ'] = 't', ['υ'] = 'y',
-        ['χ'] = 'x'
-    };
+        ConfusableMap = new Dictionary<char, char>();
+        foreach (var prop in root.GetProperty("confusableMap").EnumerateObject())
+        {
+            string k = prop.Name;
+            string? v = prop.Value.GetString();
+            if (k.Length == 1 && !string.IsNullOrEmpty(v) && v.Length == 1)
+                ConfusableMap[k[0]] = v[0];
+        }
+
+        SafeGuiLaunchTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in root.GetProperty("safeGuiLaunchTargets").EnumerateArray())
+        {
+            string? s = item.GetString();
+            if (!string.IsNullOrWhiteSpace(s))
+                SafeGuiLaunchTargets.Add(s.Trim().ToLowerInvariant());
+        }
+    }
 
     private static bool IsInvisibleChar(char ch)
     {

@@ -33,7 +33,25 @@ internal static class Program
     {
         if (HasFlag(args, "--self-check"))
         {
-            Console.WriteLine("{\"ok\":true,\"component\":\"CuTray\",\"winForms\":true}");
+            Console.WriteLine("{\"ok\":true,\"component\":\"CuTray\",\"winForms\":true,\"auraSupported\":true}");
+            return 0;
+        }
+
+        string? testAuraStr = GetArg(args, "--test-aura");
+        if (testAuraStr != null)
+        {
+            double sec = double.TryParse(testAuraStr, System.Globalization.CultureInfo.InvariantCulture, out double sv) ? Math.Clamp(sv, 0.4, 15.0) : 2.0;
+            string previewDir = Path.Combine(Path.GetTempPath(), $"cu_aura_preview_{Environment.ProcessId}");
+            Directory.CreateDirectory(previewDir);
+            ApplicationConfiguration.Initialize();
+            using var previewCtrl = new AuraController(previewDir, initiallyEnabled: true);
+            previewCtrl.ForcePreview(AuraVisualMode.Active, (int)Math.Round(sec * 1000.0));
+            using var stopTimer = new System.Windows.Forms.Timer { Interval = (int)Math.Round(sec * 1000.0) + 500 };
+            stopTimer.Tick += (_, _) => Application.ExitThread();
+            stopTimer.Start();
+            Application.Run();
+            try { Directory.Delete(previewDir, true); } catch { }
+            Console.WriteLine(JsonSerializer.Serialize(new { ok = true, component = "CuTray", testAuraSeconds = sec }));
             return 0;
         }
 
@@ -70,6 +88,8 @@ internal static class Program
         private readonly ToolStripMenuItem _turboItem;
         private readonly ToolStripMenuItem _unresItem;
         private readonly ToolStripMenuItem _killToggleItem;
+        private readonly ToolStripMenuItem _auraItem;
+        private readonly AuraController _aura;
 
         private string _currentMode = "strict";
         private bool _isKilled;
@@ -92,10 +112,19 @@ internal static class Program
             _turboItem = new ToolStripMenuItem("Chế độ Turbo (Nhanh, vẫn khóa L3)", null, async (_, _) => await PostModeAsync("turbo"));
             _unresItem = new ToolStripMenuItem("Chế độ Toàn Quyền (30 phút)", null, async (_, _) => await PostModeAsync("unrestricted", 30));
             _killToggleItem = new ToolStripMenuItem("DỪNG KHẨN CẤP (Kill Switch)", null, async (_, _) => await ToggleKillAsync());
+            bool auraInitEnabled = !string.Equals(Environment.GetEnvironmentVariable("CU_DISABLE_AURA"), "1", StringComparison.Ordinal);
+            _aura = new AuraController(stateDir, initiallyEnabled: auraInitEnabled);
+            _auraItem = new ToolStripMenuItem("Hiệu ứng Aura viền màn hình") { Checked = auraInitEnabled };
+            _auraItem.Click += (_, _) =>
+            {
+                _aura.Enabled = !_aura.Enabled;
+                _auraItem.Checked = _aura.Enabled;
+            };
             var exitItem = new ToolStripMenuItem("Thoát icon khay hệ thống", null, (_, _) => ExitThread());
 
             menu.Items.Add(_headerItem);
             menu.Items.Add(_openItem);
+            menu.Items.Add(_auraItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_safeItem);
             menu.Items.Add(_turboItem);
@@ -405,6 +434,7 @@ internal static class Program
         {
             _pollTimer.Stop();
             _pollTimer.Dispose();
+            _aura.Dispose();
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             _currentIcon?.Dispose();

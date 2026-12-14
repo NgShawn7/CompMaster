@@ -34,7 +34,7 @@ internal static class Program
         Win32Native.EnablePerMonitorDpiV2();
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("Usage: CuEngine <list-windows|snapshot|act|key-act|mouse-act|launch|vision-act|capture|wait-for|replay-step|verify-postcondition|pip|daemon|bench-phase0|selftest-e2e|selftest-keyboard|selftest-mouse>");
+            Console.Error.WriteLine("Usage: CuEngine <list-windows|snapshot|act|key-act|mouse-act|launch|vision-act|capture|wait-for|replay-step|verify-postcondition|pip|daemon|bench-phase0|selftest-e2e|selftest-keyboard|selftest-mouse|selftest-policy>");
             return 1;
         }
 
@@ -308,6 +308,18 @@ internal static class Program
             {
                 var report = MouseService.RunHardwareStructSelfTest();
                 Console.WriteLine(JsonSerializer.Serialize(report, JsonOpts));
+                return 0;
+            }
+
+            case "selftest-policy":
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    rulesSha256 = PolicyGuard.RulesSha256,
+                    l3Count = PolicyGuard.L3PatternCount,
+                    safeGuiCount = PolicyGuard.SafeGuiLaunchTargets.Count
+                }, JsonOpts));
                 return 0;
             }
 

@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -5,47 +7,19 @@ import unicodedata
 
 from policy_profile import load_policy_profile
 
-L3_SENSITIVE_PATTERNS = [
-    r"1password",
-    r"bitwarden",
-    r"keepass",
-    r"lastpass",
-    r"dashlane",
-    r"credential\s*manager",
-    r"consent\.exe",
-    r"password-manager",
-    r"chrome://password-manager",
-    r'(^|[\\/\s"\'`;,=:&|<>(\[{])\.ssh([\\/\s"\'`;,=:&|<>)\]}]|$)',
-    r'(^|[\\/\s"\'`;,=:&|<>(\[{])\.env(\.|[\\/\s"\'`;,=:&|<>)\]}?#]|$)',
-    r'(^|[\\/\s"\'`;,=:&|<>(\[{])\.cu_state([\\/\s"\'`;,=:&|<>)\]}]|$)',
-    r"session\.key",
-    r"control_center\.json",
-    r"mcp_http\.token",
-    r"audit_worm",
-    r"worm_anchor",
-    r"daemon_audit\.jsonl",
-    r"KILL_SWITCH",
-    r"PAUSED_FOR_HUMAN",
-    r'(^|[\\/\s"\'`;,=:&|<>(\[{])\.(?:gnupg|aws|azure|kube)([\\/\s"\'`;,=:&|<>)\]}]|$)',
-    r"\b(?:Login\s*Data|Local\s*State)\b",
-    r"Google[\\/]Chrome[\\/]User\s*Data",
-    r"Microsoft[\\/](?:Credentials|Protect|Vault)",
-    r'\.(?:pem|key|pfx|p12|kdbx)([\\/\s"\'`;,=:&|<>)\]}?#]|$)',
-    r"id_rsa",
-    r"id_ed25519",
-    r"\bsk-[A-Za-z0-9_-]{20,}\b",
-    r"\bAKIA[0-9A-Z]{16}\b",
-    r"\bghp_[A-Za-z0-9]{20,}\b",
-    r"\bAIza[0-9A-Za-z_-]{30,}\b",
-    r"-----BEGIN\s+[A-Z ]*PRIVATE\s+KEY-----",
-]
+_POLICY_RULES_PATH = Path(__file__).with_name("policy_rules.json")
+_POLICY_RULES_BYTES = _POLICY_RULES_PATH.read_bytes()
+POLICY_RULES_SHA256 = hashlib.sha256(_POLICY_RULES_BYTES).hexdigest()
+_POLICY_RULES = json.loads(_POLICY_RULES_BYTES.decode("utf-8-sig"))
+
+L3_SENSITIVE_PATTERNS = list(_POLICY_RULES["l3SensitivePatterns"])
 _L3_RE = re.compile("|".join(L3_SENSITIVE_PATTERNS), re.IGNORECASE)
 
-# Multilingual commit-time verbs (EN, VI, CJK) + network/exfil keywords (v2.1 patch)
-L2_EN_VERBS = r"\b(send|submit|delete|remove|pay|checkout|purchase|transfer|confirm|install|uninstall|publish|erase|sign\s*out|wire)\b"
-L2_VI_VERBS = r"(?<![^\W_])(gửi|x(?:óa|oá)|thanh\s*toán|chuyển\s*khoản|chuyển\s*tiền|xác\s*nhận|gỡ\s*cài\s*đặt|đăng\s*bài)(?![^\W_])"
-L2_CJK_CHARS = r"(送信|削除|支払|確認|发送|删除|支付|确认|전송|삭제|결제|확인)"
-L2_NET_VERBS = r"\b(upload|export|share|webhook|curl|invoke-webrequest|invoke-restmethod|ftp|scp|post)\b"
+# Multilingual commit-time verbs (EN, VI, CJK) + network/exfil keywords (embedded single-source parity)
+L2_EN_VERBS = str(_POLICY_RULES["l2EnVerbs"])
+L2_VI_VERBS = str(_POLICY_RULES["l2ViVerbs"])
+L2_CJK_CHARS = str(_POLICY_RULES["l2CjkChars"])
+L2_NET_VERBS = str(_POLICY_RULES["l2NetVerbs"])
 
 _L2_RE = re.compile(
     f"({L2_EN_VERBS})|({L2_VI_VERBS})|({L2_CJK_CHARS})|({L2_NET_VERBS})",
@@ -53,11 +27,11 @@ _L2_RE = re.compile(
 )
 
 _CHECKOUT_CTX_RE = re.compile(
-    r"\b(checkout|payment|billing|wire\s+transfer|thanh\s+toán|chuyển\s+khoản)\b",
+    str(_POLICY_RULES["checkoutContextPattern"]),
     re.IGNORECASE | re.UNICODE,
 )
 _GENERIC_COMMIT_BTN_RE = re.compile(
-    r"^(ok|okay|continue|next|proceed|tiếp\s*tục|đồng\s*ý|hoàn\s*tất)$",
+    str(_POLICY_RULES["genericCommitBtnPattern"]),
     re.IGNORECASE | re.UNICODE,
 )
 
@@ -69,12 +43,7 @@ _EXTRA_INVISIBLE_CHARS = {
     *(chr(c) for c in range(0x2060, 0x2070)),
 }
 
-_CONFUSABLE_MAP = str.maketrans({
-    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "ѕ": "s", "і": "i", "ј": "j",
-    "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T",
-    "У": "Y", "Х": "X", "Ѕ": "S", "І": "I", "Ј": "J",
-    "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ν": "n", "ο": "o", "ρ": "p", "τ": "t", "υ": "y", "χ": "x",
-})
+_CONFUSABLE_MAP = str.maketrans(dict(_POLICY_RULES["confusableMap"]))
 
 
 def normalize_for_policy(text: str) -> str:
@@ -635,19 +604,7 @@ def classify_action(
     return ("L1", "L1_DEFAULT_LOGGED")
 
 
-_SAFE_GUI_LAUNCH_TARGETS = {
-    "notepad", "notepad.exe",
-    "calc", "calc.exe",
-    "mspaint", "mspaint.exe",
-    "explorer", "explorer.exe",
-    "taskmgr", "taskmgr.exe",
-    "snippingtool", "snippingtool.exe",
-    "charmap", "charmap.exe",
-    "control", "control.exe",
-    "osk", "osk.exe",
-    "magnify", "magnify.exe",
-    "winver", "winver.exe",
-}
+_SAFE_GUI_LAUNCH_TARGETS = set(str(x).lower() for x in _POLICY_RULES["safeGuiLaunchTargets"])
 
 _L3_LAUNCH_TARGETS = {
     "1password", "1password.exe",

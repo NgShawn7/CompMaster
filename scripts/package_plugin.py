@@ -33,7 +33,7 @@ FORBIDDEN_PATH_PARTS = {
 }
 
 FORBIDDEN_SUFFIXES = (".pyc", ".pyo", ".sqlite", ".sqlite-wal", ".sqlite-shm", ".tmp")
-FORBIDDEN_FILENAMES = {"session.key", ".env", "worm_anchor.sha256", "daemon_audit.jsonl", "pip_session.json", "policy_profile.json", "watchdog.pid", "daemon.heartbeat", "token_metrics.jsonl", "token_dashboard.html", "control_center.json", "mcp_http.token"}
+FORBIDDEN_FILENAMES = {"session.key", ".env", "worm_anchor.sha256", "daemon_audit.jsonl", "pip_session.json", "policy_profile.json", "watchdog.pid", "daemon.heartbeat", "token_metrics.jsonl", "token_dashboard.html", "control_center.json", "mcp_http.token", "aura_state.json"}
 
 
 def _is_forbidden(rel: Path) -> bool:

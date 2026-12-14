@@ -266,7 +266,12 @@ class TestV21ControlCenterServer(unittest.TestCase):
         )
         WormAuditLog(self.sd).append("L2", "policy", "chrome", "click", "DENIED", {"reason": "strict"})
 
-        code, body = _http_request(f"{self.url}/api/state")
+        # Unauthenticated GET /api/state must be rejected (401)
+        code_unauth_state, _ = _http_request(f"{self.url}/api/state")
+        self.assertEqual(code_unauth_state, 401)
+
+        # Authenticated GET /api/state succeeds with session cookie or X-CU-TRAY-AUTH
+        code, body = _http_request(f"{self.url}/api/state", opener=opener)
         self.assertEqual(code, 200)
         state = json.loads(body.decode("utf-8"))
         self.assertTrue(state["ok"])
@@ -276,6 +281,12 @@ class TestV21ControlCenterServer(unittest.TestCase):
         kinds = {item["kind"] for item in state["unifiedLog"]}
         self.assertIn("tool", kinds)
         self.assertIn("policy", kinds)
+
+        code_tray_state, _ = _http_request(
+            f"{self.url}/api/state",
+            headers={"X-CU-TRAY-AUTH": self.csrf},
+        )
+        self.assertEqual(code_tray_state, 200)
 
         # 4. POST /api/mode rejected without cookie/CSRF or with bad Origin
         code_no_csrf, _ = _http_request(

@@ -211,6 +211,10 @@ internal static class UiaService
                     if (bounds.W <= 0 || bounds.H <= 0) continue;
 
                     int pid = c.ProcessId;
+                    string titleStr = c.Name ?? string.Empty;
+                    string procStr = Win32Native.SafeGetProcessName(pid);
+                    if (titleStr.StartsWith("__CuAura", StringComparison.Ordinal))
+                        continue;
                     uint dpi = Win32Native.GetDpiForWindow(new IntPtr(hwndInt));
                     if (dpi == 0) dpi = Win32Native.GetDpiForSystem();
                     int rid = Win32Native.GetProcessIntegrityRid(pid);
@@ -219,8 +223,8 @@ internal static class UiaService
                     result.Add(new WindowDto(
                         $"0x{hwndInt:X8}",
                         pid,
-                        Win32Native.SafeGetProcessName(pid),
-                        c.Name ?? string.Empty,
+                        procStr,
+                        titleStr,
                         dpi,
                         Win32Native.IntegrityRidToName(rid),
                         bounds
@@ -250,12 +254,15 @@ internal static class UiaService
                     uint dpi = Win32Native.GetDpiForWindow(h);
                     if (dpi == 0) dpi = Win32Native.GetDpiForSystem();
                     int rid = Win32Native.GetProcessIntegrityRid(pid);
+                    string titleStr = Win32Native.SafeGetWindowText(h);
+                    if (titleStr.StartsWith("__CuAura", StringComparison.Ordinal))
+                        return true;
                     seenHwnds.Add(h.ToInt64());
                     result.Add(new WindowDto(
                         $"0x{h.ToInt64():X8}",
                         pid,
                         Win32Native.SafeGetProcessName(pid),
-                        Win32Native.SafeGetWindowText(h),
+                        titleStr,
                         dpi,
                         Win32Native.IntegrityRidToName(rid),
                         new RectDto(r.Left, r.Top, w, hh)
@@ -288,10 +295,23 @@ internal static class UiaService
 
         if (!string.IsNullOrWhiteSpace(appFilter))
         {
+            string raw = appFilter.Trim().Trim('"', '\'');
+            string stem = raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? raw[..^4]
+                : raw;
+            var terms = new List<string>();
+            if (!string.IsNullOrWhiteSpace(stem)) terms.Add(stem);
+            if (!string.Equals(raw, stem, StringComparison.OrdinalIgnoreCase)) terms.Add(raw);
+            if (stem.Equals("calc", StringComparison.OrdinalIgnoreCase)) terms.Add("calculator");
+            else if (stem.Equals("mspaint", StringComparison.OrdinalIgnoreCase)) terms.Add("paint");
+            else if (stem.Equals("msedge", StringComparison.OrdinalIgnoreCase)) terms.Add("edge");
+            else if (stem.Equals("code", StringComparison.OrdinalIgnoreCase)) terms.Add("visual studio code");
+
             var windows = ListTopWindows();
             var match = windows.FirstOrDefault(w =>
-                w.ProcessName.Contains(appFilter, StringComparison.OrdinalIgnoreCase) ||
-                w.Title.Contains(appFilter, StringComparison.OrdinalIgnoreCase));
+                terms.Any(t =>
+                    w.ProcessName.Contains(t, StringComparison.OrdinalIgnoreCase) ||
+                    w.Title.Contains(t, StringComparison.OrdinalIgnoreCase)));
             if (match != null)
                 return AutomationElement.FromHandle(ParseHwnd(match.Hwnd));
         }

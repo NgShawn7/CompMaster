@@ -684,9 +684,12 @@ def create_control_center_server(
                 return False
             return True
 
-        def _check_csrf(self) -> bool:
+        def _has_valid_tray_auth(self) -> bool:
             tray_hdr = (self.headers.get("X-CU-TRAY-AUTH") or "").strip()
-            if tray_hdr and hmac.compare_digest(tray_hdr, token):
+            return bool(tray_hdr) and hmac.compare_digest(tray_hdr, token)
+
+        def _check_csrf(self) -> bool:
+            if self._has_valid_tray_auth():
                 return True
             hdr = (self.headers.get("X-CU-CSRF") or "").strip()
             if self._has_valid_session_cookie() and hmac.compare_digest(hdr, token):
@@ -757,6 +760,9 @@ def create_control_center_server(
                 self._send_json(200, {"ok": True, "version": __version__, "pid": os.getpid(), "stateDir": str(sd)})
                 return
             if path == "/api/state":
+                if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
+                    self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
+                    return
                 self._send_json(200, collect_control_center_state(sd))
                 return
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})

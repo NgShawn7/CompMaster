@@ -25,21 +25,6 @@ internal static class DaemonServer
     private static string s_lastAuditHash = new('0', 64);
     private static bool s_supervisedByWatchdog = false;
 
-    private static readonly HashSet<string> SafeGuiLaunchTargets = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "notepad", "notepad.exe",
-        "calc", "calc.exe",
-        "mspaint", "mspaint.exe",
-        "explorer", "explorer.exe",
-        "taskmgr", "taskmgr.exe",
-        "snippingtool", "snippingtool.exe",
-        "charmap", "charmap.exe",
-        "control", "control.exe",
-        "osk", "osk.exe",
-        "magnify", "magnify.exe",
-        "winver", "winver.exe"
-    };
-
     private static readonly HashSet<string> L3LaunchTargets = new(StringComparer.OrdinalIgnoreCase)
     {
         "1password", "1password.exe",
@@ -117,7 +102,7 @@ internal static class DaemonServer
                     "L2_LAUNCH_EXPLORER_ARGS: Launching explorer.exe with non-directory arguments requires explicit approval.",
                     Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
-            if (!SafeGuiLaunchTargets.Contains(baseName) && !isSettingsUri && !isHttpUri)
+            if (!PolicyGuard.SafeGuiLaunchTargets.Contains(baseName) && !isSettingsUri && !isHttpUri)
             {
                 return new LaunchResult(false, "HALTED_L2_CONFIRM_REQUIRED", 0,
                     $"L2_LAUNCH_CONFIRM: Launching '{target}' outside the safe GUI allowlist in strict mode requires explicit approval.",

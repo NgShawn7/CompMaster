@@ -385,10 +385,10 @@ def _bench_app(
         raw_count, filt_count = _extract_counts(last_snap)
         noise_pct = _noise_reduction(raw_count, filt_count)
 
-        # Render compact snapshot text
+        # Render compact snapshot text (using default dense-app cap & compact ref format)
         rendered = ""
         try:
-            rendered = cu.format_compact_snapshot(last_snap, tmp_dir / "dummy.yml")
+            rendered = cu.format_compact_snapshot(last_snap, tmp_dir / "dummy.yml", max_inline=None)
         except Exception:
             try:
                 rendered = json.dumps(last_snap, ensure_ascii=False)
@@ -405,7 +405,7 @@ def _bench_app(
         rendered_interactive = ""
         try:
             rendered_interactive = cu.format_compact_snapshot(
-                last_snap, tmp_dir / "dummy.yml", interactive_only=True
+                last_snap, tmp_dir / "dummy.yml", max_inline=None, interactive_only=True
             )
         except Exception:
             rendered_interactive = rendered

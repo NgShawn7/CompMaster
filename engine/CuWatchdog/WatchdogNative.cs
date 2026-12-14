@@ -11,6 +11,9 @@ internal static class WatchdogNative
     public const uint VK_K = 0x4B;
     public const uint VK_PAUSE = 0x13;
     public const int VK_ESCAPE = 0x1B;
+    public const int VK_LBUTTON = 0x01;
+    public const int VK_RBUTTON = 0x02;
+    public const int VK_MBUTTON = 0x04;
     public const uint WM_HOTKEY = 0x0312;
 
     public const uint INPUT_MOUSE = 0;
@@ -185,6 +188,8 @@ internal static class WatchdogNative
         var inputs = new List<INPUT>(vks.Length + 3);
         foreach (ushort vk in vks)
         {
+            if ((GetAsyncKeyState(vk) & 0x8000) == 0)
+                continue;
             inputs.Add(new INPUT
             {
                 type = INPUT_KEYBOARD,
@@ -202,8 +207,16 @@ internal static class WatchdogNative
             });
         }
 
-        foreach (uint mflag in new[] { MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_MIDDLEUP })
+        (int vk, uint flag)[] mouseButtons =
         {
+            (VK_LBUTTON, MOUSEEVENTF_LEFTUP),
+            (VK_RBUTTON, MOUSEEVENTF_RIGHTUP),
+            (VK_MBUTTON, MOUSEEVENTF_MIDDLEUP)
+        };
+        foreach (var (mvk, mflag) in mouseButtons)
+        {
+            if ((GetAsyncKeyState(mvk) & 0x8000) == 0)
+                continue;
             inputs.Add(new INPUT
             {
                 type = INPUT_MOUSE,
@@ -217,6 +230,9 @@ internal static class WatchdogNative
                 }
             });
         }
+
+        if (inputs.Count == 0)
+            return;
 
         try
         {

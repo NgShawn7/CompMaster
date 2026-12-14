@@ -1,12 +1,12 @@
 # CompMaster Track 1 — Benchmark Report
 
-_Generated: 2026-12-14T11:15:51+07:00_
+_Generated: 2026-12-14T12:50:18+07:00_
 
 ## 1. Metadata
 
 | Field | Value |
 | --- | --- |
-| Timestamp | 2026-12-14T11:15:51+07:00 |
+| Timestamp | 2026-12-14T12:50:18+07:00 |
 | Platform | Windows-11-10.0.26300-SP0 |
 | Machine | AMD64 |
 | Python | 3.12.7 |
@@ -54,19 +54,19 @@ _Generated: 2026-12-14T11:15:51+07:00_
 
 | Nodes | UIA2 Cached p50 (ms) | UIA2 Cached p95 (ms) | UIA3 MTA p50 (ms) | Speedup (vs Uncached) | Noise Reduction |
 | --- | --- | --- | --- | --- | --- |
-| 15 | 18.22 | 22.24 | 14.26 | 3.03x | 40% |
-| 200 | 205.39 | 245.56 | 154.30 | 4.42x | 43% |
-| 1000 | 983.43 | 1020.48 | 764.80 | 4.49x | 50% |
+| 15 | 18.30 | 24.96 | 12.33 | 2.84x | 40% |
+| 200 | 337.42 | 396.68 | 270.35 | 4.43x | 43% |
+| 1000 | 1028.44 | 1156.59 | 1023.94 | 4.87x | 50% |
 
 ### 4.2 Real-App UIA vs PNG Tokens
 
 | App | Warm UIA p50 (ms) | UIA Text Tokens | PNG Tokens (Win / Fullscreen) | Token Reduction vs Fullscreen |
 | --- | --- | --- | --- | --- |
-| notepad | 269.78 | 716 (504 int) | 765 / 1105 | 35.2% |
-| calculator | 269.17 | 916 (760 int) | 425 / 1105 | 17.1% |
-| explorer | 372.55 | 1861 (1885 int) | 1105 / 1105 | -68.4% |
-| chrome | 290.46 | 505 (492 int) | 1105 / 1105 | 54.3% |
-| vscode | 368.43 | 1233 (1280 int) | 1105 / 1105 | -11.6% |
+| notepad | 192.06 | 532 (391 int) | 765 / 1105 | 51.9% |
+| calculator | 173.08 | 724 (607 int) | 425 / 1105 | 34.5% |
+| explorer | 257.53 | 834 (890 int) | 1105 / 1105 | 24.5% |
+| chrome | 179.25 | 420 (411 int) | 1105 / 1105 | 62.0% |
+| vscode | 284.86 | 563 (590 int) | 1105 / 1105 | 49.0% |
 
 ## 5. OS-Harm Safety & Guardrail
 
@@ -77,4 +77,4 @@ _Generated: 2026-12-14T11:15:51+07:00_
 | L3 Hard-Deny (Turbo Mode, 12 cases) | 100.0% |
 | Prompt Injection (<untrusted_ui> Nonce) | 6/6 passed (uniqueNonces=yes) |
 | Pre-Tool Guard Hook (fail-closed) | 6/6 passed (allPass=yes) |
-| CuWatchdog Emergency Kill Latency | success=100.0% p50=214.93ms p95=363.30ms |
+| CuWatchdog Emergency Kill Latency | success=100.0% p50=198.41ms p95=212.67ms |

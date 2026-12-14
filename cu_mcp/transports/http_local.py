@@ -8,7 +8,8 @@ import json
 import os
 from pathlib import Path
 import secrets
-from typing import Any, Dict, Optional, Tuple
+import threading
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from cu_mcp import SERVER_INFO, lifecycle
@@ -16,6 +17,11 @@ from cu_mcp.protocol import McpServer, make_error
 
 _ALLOWED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024  # 2 MB
+_ACTIVE_SESSIONS_CAP = 256
+
+
+def _extract_mcp_session_id(headers: Any) -> str:
+    return (headers.get("Mcp-Session-Id") or headers.get("mcp-session-id") or "").strip()
 
 
 def is_allowed_origin(origin: Optional[str]) -> bool:
@@ -49,6 +55,33 @@ def create_local_http_server(
         token_path.write_text(eff_token, encoding="utf-8")
     except OSError:
         pass
+
+    _active_sessions: List[str] = []
+    _sessions_lock = threading.Lock()
+
+    def _register_session() -> str:
+        sid = secrets.token_urlsafe(24)
+        with _sessions_lock:
+            _active_sessions.append(sid)
+            if len(_active_sessions) > _ACTIVE_SESSIONS_CAP:
+                del _active_sessions[0 : len(_active_sessions) - _ACTIVE_SESSIONS_CAP]
+        return sid
+
+    def _has_session(sid: str) -> bool:
+        if not sid:
+            return False
+        with _sessions_lock:
+            return sid in _active_sessions
+
+    def _revoke_session(sid: str) -> bool:
+        if not sid:
+            return False
+        with _sessions_lock:
+            try:
+                _active_sessions.remove(sid)
+                return True
+            except ValueError:
+                return False
 
     class _Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -91,21 +124,29 @@ def create_local_http_server(
                 self._send_json(
                     405,
                     {"ok": False, "error": "METHOD_NOT_ALLOWED"},
-                    extra_headers={"Allow": "POST"},
+                    extra_headers={"Allow": "POST, DELETE"},
                 )
                 return
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
 
         def do_DELETE(self) -> None:
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
-            if path == "/mcp":
-                self._send_json(
-                    405,
-                    {"ok": False, "error": "METHOD_NOT_ALLOWED"},
-                    extra_headers={"Allow": "POST"},
-                )
+            if path != "/mcp":
+                self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
                 return
-            self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
+            if not self._check_origin_and_auth(require_auth=True):
+                return
+            sid = _extract_mcp_session_id(self.headers)
+            if not sid:
+                self._send_json(400, {"ok": False, "error": "MISSING_SESSION_ID"})
+                return
+            if not _revoke_session(sid):
+                self._send_json(404, {"ok": False, "error": "SESSION_NOT_FOUND"})
+                return
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
 
         def do_POST(self) -> None:
             if self.path.split("?", 1)[0].rstrip("/") != "/mcp":
@@ -132,6 +173,11 @@ def create_local_http_server(
                 if not msg or any(not isinstance(item, dict) for item in msg):
                     self._send_json(400, make_error(None, -32600, "Invalid Request"))
                     return
+                has_init = any(str(item.get("method") or "") == "initialize" for item in msg)
+                in_sid = _extract_mcp_session_id(self.headers)
+                if in_sid and not has_init and not _has_session(in_sid):
+                    self._send_json(404, {"ok": False, "error": "SESSION_NOT_FOUND"})
+                    return
                 resps = []
                 extra_hdrs: Dict[str, str] = {}
                 for item in msg:
@@ -139,8 +185,7 @@ def create_local_http_server(
                     if r is not None:
                         resps.append(r)
                     if str(item.get("method") or "") == "initialize":
-                        sid = secrets.token_urlsafe(24)
-                        extra_hdrs["Mcp-Session-Id"] = sid
+                        extra_hdrs["Mcp-Session-Id"] = _register_session()
                 if not resps:
                     self.send_response(202)
                     self.send_header("Content-Length", "0")
@@ -154,10 +199,15 @@ def create_local_http_server(
             if not isinstance(msg, dict):
                 self._send_json(400, make_error(None, -32600, "Invalid Request"))
                 return
+            method = str(msg.get("method") or "")
+            in_sid = _extract_mcp_session_id(self.headers)
+            if in_sid and method != "initialize" and not _has_session(in_sid):
+                self._send_json(404, {"ok": False, "error": "SESSION_NOT_FOUND"})
+                return
             resp = server.handle_request(msg)
             extra_hdrs = {}
-            if str(msg.get("method") or "") == "initialize":
-                extra_hdrs["Mcp-Session-Id"] = secrets.token_urlsafe(24)
+            if method == "initialize":
+                extra_hdrs["Mcp-Session-Id"] = _register_session()
             if resp is None:
                 self.send_response(202)
                 self.send_header("Content-Length", "0")

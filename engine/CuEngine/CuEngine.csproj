@@ -9,4 +9,7 @@
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <ApplicationManifest Condition="'$(EnableUiAccessManifest)' == 'true'">CuEngine.uiaccess.manifest</ApplicationManifest>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\cli\policy_rules.json" LogicalName="CuEngine.policy_rules.json" />
+  </ItemGroup>
 </Project>

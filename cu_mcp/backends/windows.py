@@ -100,6 +100,27 @@ class WindowsDesktopBackend:
         return resolved, None
 
     @staticmethod
+    def _touch_aura(state_dir: Optional[Path], tool_name: str, ttl_ms: int = 2400) -> None:
+        if state_dir is None or os.environ.get("CU_DISABLE_AURA") == "1":
+            return
+        try:
+            sd = Path(state_dir)
+            sd.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "active": True,
+                "state": "active",
+                "tool": tool_name,
+                "expiresAtMs": int(time.time() * 1000) + max(400, int(ttl_ms)),
+                "pid": os.getpid(),
+            }
+            target = sd / "aura_state.json"
+            tmp = sd / f".aura_state.{os.getpid()}.tmp"
+            tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, target)
+        except OSError:
+            pass
+
+    @staticmethod
     def _get_foreground_hwnd_hex() -> Optional[str]:
         try:
             import ctypes
@@ -109,22 +130,48 @@ class WindowsDesktopBackend:
             return None
 
     @staticmethod
+    def _list_window_hwnds(state_dir: Path) -> set[str]:
+        try:
+            ipc = cu._try_ipc(state_dir, "list-windows", {})
+            if ipc and ipc.get("ok") and ipc.get("resultJson"):
+                wins = json.loads(ipc["resultJson"])
+                if isinstance(wins, list):
+                    return {
+                        str(w.get("hwnd") or "").strip().lower()
+                        for w in wins
+                        if w.get("hwnd")
+                    }
+        except Exception:
+            pass
+        return set()
+
+    @staticmethod
     def _resolve_launched_window(
         state_dir: Path,
         pid: int,
         target: str,
         wait_ms: int,
+        before_hwnds: Optional[set[str]] = None,
     ) -> Tuple[Optional[str], Optional[str]]:
-        """Poll briefly for a newly launched window matching pid or target stem."""
+        """Poll briefly for a newly launched window.
+
+        Priority:
+          1. Exact PID match
+          2. Newly appeared HWND (not in before_hwnds) matching app/alias
+          3. (After poll deadline) Current foreground HWND if matching app/alias
+          4. (After poll deadline) Fallback to existing window matching app/alias
+        """
         t_clean = target.strip().strip('"\'')
         is_uri = t_clean.lower().startswith(("http://", "https://", "ms-settings:"))
         stem = "" if is_uri else Path(t_clean).stem.lower()
-        match_terms = [stem] if stem else []
-        if stem == "calc":
-            match_terms.append("calculator")
+        match_terms = cu.app_match_terms(t_clean)
+        before_set = {h.strip().lower() for h in (before_hwnds or set()) if h}
 
         total_s = max(0.0, min(float(wait_ms or 600), 3000.0)) / 1000.0
         deadline = time.time() + total_s
+        last_fg_match: Optional[str] = None
+        last_existing_match: Optional[str] = None
+
         while True:
             try:
                 ipc = cu._try_ipc(state_dir, "list-windows", {})
@@ -136,15 +183,32 @@ class WindowsDesktopBackend:
                                 if int(w.get("pid") or 0) == pid and w.get("hwnd"):
                                     return str(w["hwnd"]), None
                         if match_terms:
+                            fg_hex = (WindowsDesktopBackend._get_foreground_hwnd_hex() or "").strip().lower()
+                            last_fg_match = None
+                            last_existing_match = None
                             for w in wins:
-                                hay = f"{w.get('processName', '')} {w.get('title', '')}".lower()
-                                if any(m in hay for m in match_terms) and w.get("hwnd"):
-                                    return str(w["hwnd"]), None
+                                raw_hwnd = str(w.get("hwnd") or "").strip()
+                                if not raw_hwnd:
+                                    continue
+                                if not cu.window_matches_app(w, t_clean):
+                                    continue
+                                norm_hwnd = raw_hwnd.lower()
+                                if norm_hwnd not in before_set:
+                                    return raw_hwnd, None
+                                if fg_hex and norm_hwnd == fg_hex:
+                                    last_fg_match = raw_hwnd
+                                if last_existing_match is None:
+                                    last_existing_match = raw_hwnd
             except Exception:
                 pass
             if time.time() >= deadline:
                 break
             time.sleep(0.15)
+
+        if last_fg_match:
+            return last_fg_match, None
+        if last_existing_match:
+            return last_existing_match, None
         if stem:
             return None, stem
         return WindowsDesktopBackend._get_foreground_hwnd_hex(), None
@@ -192,6 +256,7 @@ class WindowsDesktopBackend:
             browser_tab_id=browser_tab_id,
             use_latest_if_missing=use_latest_if_missing,
             auto_interactive_threshold=50,
+            include_bounds=bool(res.get("visionTriggered", False)),
         )
         if not snap_text:
             return res
@@ -247,6 +312,8 @@ class WindowsDesktopBackend:
             state_dir, _ = self.ensure_ready(False)
             os.environ["CU_STATE_DIR"] = str(state_dir)
 
+        self._touch_aura(state_dir, "cu_state")
+        req_max_inline = args.get("max_inline")
         ns = argparse.Namespace(
             app=args.get("app"),
             hwnd=args.get("hwnd"),
@@ -259,9 +326,11 @@ class WindowsDesktopBackend:
             scope=str(args.get("scope") or "content"),
             query=args.get("query"),
             interactive_only=bool(args.get("interactive_only", False)),
-            max_inline=int(args.get("max_inline", 80) or 80),
+            include_bounds=bool(args.get("include_bounds", False)),
+            max_inline=int(req_max_inline) if req_max_inline is not None else None,
         )
         res = _run_captured(cu.cmd_state, ns)
+        self._touch_aura(state_dir, "cu_state")
         if "text" in res:
             return res["text"], not res.get("ok", True)
         return res, not res.get("ok", True)
@@ -272,6 +341,7 @@ class WindowsDesktopBackend:
         if boot_err is not None:
             return boot_err, True
         audit = WormAuditLog(state_dir)
+        self._touch_aura(state_dir, "cu_act")
         act_name = str(args.get("action") or "")
         if act_name.lower() == "value":
             act_name = "set_value"
@@ -288,12 +358,15 @@ class WindowsDesktopBackend:
             )
         ok = bool(res.get("ok", False))
         if ok and bool(args.get("submit", False)) and act_name == "set_value":
+            submit_hwnd = str(args.get("hwnd") or "").strip() or self._get_foreground_hwnd_hex()
+            time.sleep(0.10)
             with redirect_stdout(io.StringIO()):
                 submit_res = cu._execute_key_action(
                     state_dir=state_dir,
                     audit=audit,
                     keys_or_text="Enter",
                     mode="press_key",
+                    hwnd=submit_hwnd,
                     allow_activate=True,
                     approved=bool(args.get("approved", False)),
                 )
@@ -301,8 +374,9 @@ class WindowsDesktopBackend:
             res["submitEnter"] = {
                 "ok": bool(submit_res.get("ok", False)),
                 "status": submit_res.get("status"),
+                "hwnd": submit_hwnd,
             }
-            if submit_res.get("status"):
+            if not res.get("status") and submit_res.get("status"):
                 res["status"] = submit_res.get("status")
             ok = ok and bool(submit_res.get("ok", False))
         payload = self._attach_post_state(
@@ -311,6 +385,7 @@ class WindowsDesktopBackend:
             return_state=bool(args.get("return_state", True)),
             state_diff=bool(args.get("state_diff", False)),
         )
+        self._touch_aura(state_dir, "cu_act")
         return payload, not ok
 
     @_serialized_io
@@ -319,6 +394,7 @@ class WindowsDesktopBackend:
         if boot_err is not None:
             return boot_err, True
         audit = WormAuditLog(state_dir)
+        self._touch_aura(state_dir, "cu_mouse")
         buf = io.StringIO()
         with redirect_stdout(buf):
             res = cu._execute_mouse_action(
@@ -344,6 +420,7 @@ class WindowsDesktopBackend:
             state_diff=bool(args.get("state_diff", False)),
             hwnd=args.get("hwnd"),
         )
+        self._touch_aura(state_dir, "cu_mouse")
         return payload, not ok
 
     @_serialized_io
@@ -358,6 +435,7 @@ class WindowsDesktopBackend:
             os.environ["CU_STATE_DIR"] = str(state_dir)
 
         audit = WormAuditLog(state_dir)
+        self._touch_aura(state_dir, "cu_key")
         buf = io.StringIO()
         with redirect_stdout(buf):
             res = cu._execute_key_action(
@@ -386,6 +464,7 @@ class WindowsDesktopBackend:
             app=args.get("app"),
             browser_tab_id=args.get("tab_id") if is_browser else None,
         )
+        self._touch_aura(state_dir, "cu_key")
         return payload, not ok
 
     @_serialized_io
@@ -394,7 +473,10 @@ class WindowsDesktopBackend:
         if boot_err is not None:
             return boot_err, True
         audit = WormAuditLog(state_dir)
+        self._touch_aura(state_dir, "cu_launch")
         target = str(args.get("target") or "")
+        return_state = bool(args.get("return_state", True))
+        before_hwnds = self._list_window_hwnds(state_dir) if return_state else set()
         buf = io.StringIO()
         with redirect_stdout(buf):
             res = cu._execute_launch_action(
@@ -407,7 +489,6 @@ class WindowsDesktopBackend:
             )
         ok = bool(res.get("ok", False))
         wait_ms = int(args.get("wait_ms", 600) if "wait_ms" in args else 600)
-        return_state = bool(args.get("return_state", True))
         resolved_hwnd: Optional[str] = None
         resolved_app: Optional[str] = None
         if ok and return_state:
@@ -416,6 +497,7 @@ class WindowsDesktopBackend:
                 pid=int(res.get("pid") or 0),
                 target=target,
                 wait_ms=wait_ms,
+                before_hwnds=before_hwnds,
             )
         payload = self._attach_post_state(
             res,
@@ -427,6 +509,7 @@ class WindowsDesktopBackend:
             wait_ms=0,
             use_latest_if_missing=False,
         )
+        self._touch_aura(state_dir, "cu_launch")
         return payload, not ok
 
     @_serialized_io
@@ -434,6 +517,7 @@ class WindowsDesktopBackend:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
             return boot_err, True
+        self._touch_aura(state_dir, "cu_batch")
         actions = args.get("actions")
         if not isinstance(actions, list) or not actions:
             return {"ok": False, "status": "INVALID_BATCH", "detail": "'actions' must be a non-empty list."}, True
@@ -450,6 +534,7 @@ class WindowsDesktopBackend:
                 return_state=bool(args.get("return_state", True)),
                 state_diff=bool(args.get("state_diff", False)),
             )
+            self._touch_aura(state_dir, "cu_batch")
             return payload, not ok
         finally:
             try:
@@ -459,9 +544,10 @@ class WindowsDesktopBackend:
 
     @_serialized_io
     def crop(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
-        _, boot_err = self.ensure_ready(True)
+        state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
             return boot_err, True
+        self._touch_aura(state_dir, "cu_crop")
         ns = argparse.Namespace(
             ref=args.get("ref"),
             rect=args.get("rect"),
@@ -518,6 +604,7 @@ class WindowsDesktopBackend:
                 return {"ok": False, "status": "COMPILE_FAILED", "detail": str(exc)}, True
 
         if sub == "run":
+            self._touch_aura(state_dir, "cu_skill")
             sid = str(args.get("skill_id") or "")
             parsed_args = args.get("args") if args.get("args") is not None else []
             buf = io.StringIO()

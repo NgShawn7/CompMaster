@@ -264,7 +264,7 @@ class TestPoC4McpStreamableHttpCompliance(unittest.TestCase):
         self.assertIn("POST", allow)
 
         status, _headers, _raw = _request(self.url + "/mcp", method="DELETE", headers=auth)
-        self.assertEqual(status, 405)
+        self.assertEqual(status, 400)
 
         batch = [
             {
@@ -344,27 +344,91 @@ class TestP1P2ConcurrencyPipeSubmitAndMv3(unittest.TestCase):
                  mock.patch.object(
                      cu,
                      "_execute_single_action",
-                     return_value={"ok": True, "status": "OK", "action": "set_value"},
+                     return_value={"ok": True, "status": "CHANGED", "action": "set_value"},
                  ), \
                  mock.patch.object(
-                     cu, "_execute_key_action", return_value={"ok": True, "status": "OK"}
+                     cu, "_execute_key_action", return_value={"ok": True, "status": "NO_EFFECT"}
                  ) as key_mock, \
+                 mock.patch.object(
+                     WindowsDesktopBackend, "_get_foreground_hwnd_hex", return_value="0x00AA0001"
+                 ), \
                  mock.patch.object(cu, "capture_post_action_state", return_value={}):
                 result, is_error = backend.act(
                     {
-                        "hwnd": "0x1",
-                        "element_id": "e1",
+                        "ref": "e74",
                         "action": "set_value",
-                        "value": "report.txt",
+                        "val": "report.txt",
                         "submit": True,
                     }
                 )
                 self.assertFalse(is_error)
                 self.assertTrue(result.get("ok", True))
+                # Must preserve set_value status ('CHANGED') rather than overwriting with Enter's NO_EFFECT
+                self.assertEqual(result.get("status"), "CHANGED")
+                self.assertEqual(result.get("submitEnter", {}).get("hwnd"), "0x00AA0001")
                 self.assertEqual(key_mock.call_count, 1)
                 _args, kwargs = key_mock.call_args
                 self.assertEqual(kwargs.get("keys_or_text"), "Enter")
                 self.assertEqual(kwargs.get("mode"), "press_key")
+                self.assertEqual(kwargs.get("hwnd"), "0x00AA0001")
+
+    def test_launch_prefers_new_hwnd_over_stale_single_process_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp)
+            wins_after = [
+                {"hwnd": "0x00111111", "pid": 29000, "processName": "Notepad", "title": "old_note.txt - Notepad"},
+                {"hwnd": "0x00222222", "pid": 29000, "processName": "Notepad", "title": "Untitled - Notepad"},
+            ]
+            with mock.patch.object(
+                cu,
+                "_try_ipc",
+                return_value={"ok": True, "resultJson": json.dumps(wins_after)},
+            ):
+                resolved_hwnd, _ = WindowsDesktopBackend._resolve_launched_window(
+                    state_dir=sd,
+                    pid=99999,  # stub PID that exited on Win11 Notepad
+                    target="notepad.exe",
+                    wait_ms=200,
+                    before_hwnds={"0x00111111"},
+                )
+                self.assertEqual(resolved_hwnd, "0x00222222")
+
+    def test_cu_key_app_alias_matches_uwp_calculator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp)
+            wins = [
+                {"hwnd": "0x00333333", "pid": 4000, "processName": "ApplicationFrameHost", "title": "Calculator"},
+            ]
+            with mock.patch.object(
+                cu,
+                "_try_ipc",
+                return_value={"ok": True, "resultJson": json.dumps(wins)},
+            ):
+                win, _pre, err = cu._resolve_key_target_window(sd, hwnd=None, app="calc.exe")
+                self.assertIsNone(err)
+                self.assertIsNotNone(win)
+                self.assertEqual(win["hwnd"], "0x00333333")
+
+    def test_api_state_requires_auth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp)
+            httpd, meta = create_control_center_server(sd, port=0)
+            t = _start_server(httpd)
+            try:
+                status_unauth, _hdrs, _raw = _request(meta["url"] + "/api/state")
+                self.assertEqual(status_unauth, 401)
+                status_tray, _hdrs, raw = _request(
+                    meta["url"] + "/api/state",
+                    headers={"X-CU-TRAY-AUTH": meta["csrfToken"]},
+                )
+                self.assertEqual(status_tray, 200)
+                self.assertTrue(json.loads(raw.decode("utf-8")).get("ok"))
+            finally:
+                try:
+                    httpd.shutdown()
+                finally:
+                    httpd.server_close()
+                t.join(timeout=5)
 
     def test_backend_io_lock_reentrant(self):
         self.assertIsInstance(_BACKEND_IO_LOCK, type(threading.RLock()))
