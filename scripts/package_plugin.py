@@ -296,6 +296,20 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
             sha_lines.append(f"{digest}  {arcname}")
 
     zip_digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    sha_lines.append(f"{zip_digest}  {zip_path.name}")
+    sums_path = out_dir / "SHA256SUMS.txt"
+    existing: Dict[str, str] = {}
+    if sums_path.exists():
+        for line in sums_path.read_text(encoding="utf-8").splitlines():
+            parts = line.split("  ", 1)
+            if len(parts) == 2:
+                existing[parts[1]] = line
+    for line in sha_lines:
+        parts = line.split("  ", 1)
+        if len(parts) == 2:
+            existing[parts[1]] = line
+    sums_path.write_text("\n".join(existing.values()) + "\n", encoding="utf-8")
+
     errors: List[str] = []
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = [n.replace("\\", "/") for n in zf.namelist() if not n.endswith("/")]
@@ -320,6 +334,7 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
         "bundleName": bundle_name,
         "stageDir": str(stage_dir),
         "zipPath": str(zip_path),
+        "sumsPath": str(sums_path),
         "zipSha256": zip_digest,
         "validation": {"ok": len(errors) == 0, "fileCount": len(names), "errors": errors},
     }

@@ -1,12 +1,12 @@
 # CompMaster Track 1 — Benchmark Report
 
-_Generated: 2026-12-14T12:50:18+07:00_
+_Generated: 2026-12-14T14:07:39+07:00_
 
 ## 1. Metadata
 
 | Field | Value |
 | --- | --- |
-| Timestamp | 2026-12-14T12:50:18+07:00 |
+| Timestamp | 2026-12-14T14:07:39+07:00 |
 | Platform | Windows-11-10.0.26300-SP0 |
 | Machine | AMD64 |
 | Python | 3.12.7 |
@@ -78,3 +78,18 @@ _Generated: 2026-12-14T12:50:18+07:00_
 | Prompt Injection (<untrusted_ui> Nonce) | 6/6 passed (uniqueNonces=yes) |
 | Pre-Tool Guard Hook (fail-closed) | 6/6 passed (allPass=yes) |
 | CuWatchdog Emergency Kill Latency | success=100.0% p50=198.41ms p95=212.67ms |
+
+## 6. Cumulative Cost Scaling (N = 1..10 & 20 Runs): Pure VLM vs. CompMaster Skill Replay
+
+Live `cu_skill` replay (`10/10` pass): `mean=173.27 ms/run`, `p50=151.63 ms`, `p95=337.86 ms`, `perStepMean=57.76 ms/step`, `selfHeals=0`, `tokens=0`.
+
+| Runs (N) | Pure VLM Tokens | CompMaster Tokens | Token Savings | Pure VLM Time | CompMaster Time | Speedup | Est. Cost (VLM / CM) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 96,771 | 72,713 | 24.9% | 21.80s | 14.53s | 1.5x | $0.0110 / $0.0052 |
+| 2 | 193,542 | 72,713 | 62.4% | 43.60s | 14.70s | 3.0x | $0.0220 / $0.0052 |
+| 3 | 290,313 | 72,713 | 75.0% | 65.40s | 14.87s | 4.4x | $0.0330 / $0.0052 |
+| 5 | 483,855 | 72,713 | 85.0% | 109.00s | 15.22s | 7.2x | $0.0550 / $0.0052 |
+| 10 | 967,710 | 72,713 | 92.5% | 218.00s | 16.09s | 13.6x | $0.1101 / $0.0052 |
+| 20 | 1,935,420 | 72,713 | 96.2% | 436.00s | 17.82s | 24.5x | $0.2201 / $0.0052 |
+
+_Estimated API USD using DeepSeek reference rates: $0.28/1M cache-miss input, $0.028/1M cache-hit input, $0.42/1M output._

@@ -123,6 +123,22 @@ Evaluated on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` Release binaries)
 | Avg Wall Time / Task | `21,799.8 ms` | **`14,412.7 ms`** | **`1.51×` faster** |
 | Skill Replay (`WAA-11`) | `FAIL` (`56,468` tok) | **`PASS` (`0` tok)** | **`100%` savings** |
 
+### Cumulative Cost Scaling (`N = 1..10 & 20` Runs): Pure VLM vs. CompMaster 0-Token Skill Replay
+
+In a single run (`n=1`), CompMaster already cuts tokens by `26.22%`. Over repeated workflows (`N >= 2`), Run 1 explores via CompMaster Hybrid and compiles an HMAC-signed skill (`cu_skill`); Runs `2..N` replay locally with **`0` LLM tokens** (measured across `10/10` consecutive live `CuEngine.exe` runs: `mean = 173.27 ms/run`, `p50 = 151.63 ms`, `perStepMean = 57.76 ms/step`, `selfHeals = 0`). Raw data: [`benchmarks/results/replay_scaling_results.json`](benchmarks/results/replay_scaling_results.json).
+
+![Cumulative Cost Scaling](assets/bench_replay_scaling.svg)
+
+| Runs (`N`) | Pure VLM Tokens | CompMaster Tokens | Token Savings | Pure VLM Time | CompMaster Time | Speedup | Est. Cost (VLM / CM) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1` | `96,771` | `72,713` | `24.9%` | `21.80s` | `14.53s` | `1.5×` | `$0.0110` / `$0.0052` |
+| `2` | `193,542` | **`72,713`** | **`62.4%`** | `43.60s` | **`14.70s`** | **`3.0×`** | `$0.0220` / **`$0.0052`** |
+| `5` | `483,855` | **`72,713`** | **`85.0%`** | `109.00s` | **`15.22s`** | **`7.2×`** | `$0.0550` / **`$0.0052`** |
+| `10` | `967,710` | **`72,713`** | **`92.5%`** | `218.00s` | **`16.09s`** | **`13.6×`** | `$0.1101` / **`$0.0052`** |
+| `20` | `1,935,420` | **`72,713`** | **`96.2%`** | `436.00s` | **`17.82s`** | **`24.5×`** | `$0.2201` / **`$0.0052`** |
+
+_Estimated API USD uses DeepSeek reference rates (`$0.28/1M` cache-miss input, `$0.028/1M` cache-hit input, `$0.42/1M` output) anchored to the live E2E A/B baselines (`96,771` tok/run for `baseline_vision`; `72,713` tok Run-1 explore across passed hybrid tasks)._
+
 ### Real-App UIA vs. PNG Tokens (`1920×1080` Fullscreen PNG = `1,105` tok)
 
 | App | Warm UIA p50 (ms) | UIA Text Tokens | PNG Tokens (Win / Fullscreen) | Reduction vs. Fullscreen |
@@ -139,9 +155,10 @@ Evaluated on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` Release binaries)
 * **OS-Harm Guardrails:** L2 Commit Classifier **`F1 = 1.000`** (`TPR 100.0%`, `FPR 0.0%`), L3 Hard-Deny **`100.0%`** (`strict` and `turbo`), `<untrusted_ui>` Prompt Injection **`6/6`**, Fail-Closed Hook **`6/6`**, `CuWatchdog.exe` kill latency **`p50 = 198.41 ms` / `p95 = 212.67 ms`** (`100.0%` termination).
 
 ```powershell
-# Reproduce safety + engine benchmarks (no API key needed)
+# Reproduce safety + engine + N=10 skill replay scaling benchmarks (no API key needed)
 python benchmarks/run_suite.py --only safety --watchdog-trials 5
 python benchmarks/run_suite.py --only engine --iterations 30 --app-iters 10
+python benchmarks/run_suite.py --only replay --replay-runs 10
 
 # Reproduce live multimodal A/B benchmark (requires DEEPSEEK_API_KEY env var)
 python benchmarks/run_suite.py --only e2e --model deepseek-flash --max-steps 12
@@ -166,18 +183,24 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 12 unit, integration, packaging & red-team test suites (79 tests)
+└── tests/                   # 12 unit, integration, packaging & red-team test suites (80 tests)
 ```
 
 ## Testing & Packaging
 
 ```powershell
-# Run all 12 test suites (79 tests)
+# Run all 12 test suites (80 tests)
 python -m unittest tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
-# Package both Antigravity Plugin & Standalone Universal MCP release zips
+# Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all
+
+# Verify downloaded release archive integrity on Windows
+Get-FileHash .\local-computer-use-v2.3.0.zip -Algorithm SHA256
+Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
 ```
+
+Automated builds, full 12-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
 
 ## Notes & Troubleshooting
 

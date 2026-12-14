@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 380" width="920" height="380" role="img" aria-label="CompMaster 0-Token Skill Replay vs Pure VLM Scaling">
+  <defs>
+    <style>
+      .bg { fill: #ffffff; stroke: #e2e8f0; stroke-width: 1; }
+      .title { font: 700 16px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #0f172a; }
+      .subtitle { font: 400 12px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #475569; }
+      .ptitle { font: 600 13px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #1e293b; }
+      .axis { stroke: #cbd5e1; stroke-width: 1; }
+      .grid { stroke: #f1f5f9; stroke-width: 1; }
+      .tick { font: 400 10.5px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #64748b; }
+      .vlm-line { fill: none; stroke: #e11d48; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+      .cm-line { fill: none; stroke: #0284c7; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+      .vlm-dot { fill: #e11d48; stroke: #ffffff; stroke-width: 1.5; }
+      .cm-dot { fill: #0284c7; stroke: #ffffff; stroke-width: 1.5; }
+      .vlm-lbl { font: 600 11px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #be123c; }
+      .cm-lbl { font: 600 11px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #0369a1; }
+      .badge { fill: #f0f9ff; stroke: #bae6fd; stroke-width: 1; }
+      .badge-txt { font: 600 11px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #0369a1; }
+    </style>
+  </defs>
+  <rect class="bg" x="1" y="1" width="918" height="378" rx="12"/>
+  <text class="title" x="28" y="30">Pure VLM Agent vs. CompMaster 0-Token Skill Replay (N = 1..10 Runs)</text>
+  <text class="subtitle" x="28" y="49">Run 1 explores with CompMaster Hybrid &amp; compiles an HMAC-signed skill; Runs 2..10 replay locally with 0 LLM tokens</text>
+  <line x1="650" y1="24" x2="672" y2="24" class="vlm-line"/>
+  <circle cx="661" cy="24" r="3.5" class="vlm-dot"/>
+  <text class="tick" x="678" y="28">Pure VLM (baseline_vision)</text>
+  <line x1="650" y1="43" x2="672" y2="43" class="cm-line"/>
+  <circle cx="661" cy="43" r="3.5" class="cm-dot"/>
+  <text class="tick" x="678" y="47">CompMaster + cu_skill Replay</text>
+  <text class="ptitle" x="72" y="62">Cumulative API Tokens (N = 1..10 Runs)</text>
+  <line class="grid" x1="72" y1="287.0" x2="427" y2="287.0"/>
+  <text class="tick" x="64" y="290.5" text-anchor="end">0</text>
+  <line class="grid" x1="72" y1="233.2" x2="427" y2="233.2"/>
+  <text class="tick" x="64" y="236.8" text-anchor="end">278k</text>
+  <line class="grid" x1="72" y1="179.5" x2="427" y2="179.5"/>
+  <text class="tick" x="64" y="183.0" text-anchor="end">556k</text>
+  <line class="grid" x1="72" y1="125.8" x2="427" y2="125.8"/>
+  <text class="tick" x="64" y="129.2" text-anchor="end">835k</text>
+  <line class="grid" x1="72" y1="72.0" x2="427" y2="72.0"/>
+  <text class="tick" x="64" y="75.5" text-anchor="end">1.11M</text>
+  <line class="axis" x1="72" y1="72" x2="72" y2="287"/>
+  <line class="axis" x1="72" y1="287" x2="427" y2="287"/>
+  <line class="axis" x1="72.0" y1="287" x2="72.0" y2="291"/>
+  <text class="tick" x="72.0" y="304" text-anchor="middle">N=1</text>
+  <line class="axis" x1="111.4" y1="287" x2="111.4" y2="291"/>
+  <text class="tick" x="111.4" y="304" text-anchor="middle">N=2</text>
+  <line class="axis" x1="150.9" y1="287" x2="150.9" y2="291"/>
+  <text class="tick" x="150.9" y="304" text-anchor="middle">N=3</text>
+  <line class="axis" x1="229.8" y1="287" x2="229.8" y2="291"/>
+  <text class="tick" x="229.8" y="304" text-anchor="middle">N=5</text>
+  <line class="axis" x1="427.0" y1="287" x2="427.0" y2="291"/>
+  <text class="tick" x="427.0" y="304" text-anchor="middle">N=10</text>
+  <polyline class="vlm-line" points="72.0,268.3 111.4,249.6 150.9,230.9 229.8,193.5 427.0,100.0"/>
+  <polyline class="cm-line" points="72.0,273.0 111.4,273.0 150.9,273.0 229.8,273.0 427.0,273.0"/>
+  <circle class="vlm-dot" cx="72.0" cy="268.3" r="4"/>
+  <circle class="cm-dot" cx="72.0" cy="273.0" r="4"/>
+  <circle class="vlm-dot" cx="111.4" cy="249.6" r="4"/>
+  <circle class="cm-dot" cx="111.4" cy="273.0" r="4"/>
+  <circle class="vlm-dot" cx="150.9" cy="230.9" r="4"/>
+  <circle class="cm-dot" cx="150.9" cy="273.0" r="4"/>
+  <circle class="vlm-dot" cx="229.8" cy="193.5" r="4"/>
+  <circle class="cm-dot" cx="229.8" cy="273.0" r="4"/>
+  <circle class="vlm-dot" cx="427.0" cy="100.0" r="4"/>
+  <circle class="cm-dot" cx="427.0" cy="273.0" r="4"/>
+  <text class="vlm-lbl" x="423.0" y="90.0" text-anchor="end">968k</text>
+  <text class="cm-lbl" x="423.0" y="263.0" text-anchor="end">73k</text>
+  <text class="ptitle" x="522" y="62">Cumulative Wall Time (N = 1..10 Runs)</text>
+  <line class="grid" x1="522" y1="287.0" x2="877" y2="287.0"/>
+  <text class="tick" x="514" y="290.5" text-anchor="end">0.0s</text>
+  <line class="grid" x1="522" y1="233.2" x2="877" y2="233.2"/>
+  <text class="tick" x="514" y="236.8" text-anchor="end">62.7s</text>
+  <line class="grid" x1="522" y1="179.5" x2="877" y2="179.5"/>
+  <text class="tick" x="514" y="183.0" text-anchor="end">125.3s</text>
+  <line class="grid" x1="522" y1="125.8" x2="877" y2="125.8"/>
+  <text class="tick" x="514" y="129.2" text-anchor="end">188.0s</text>
+  <line class="grid" x1="522" y1="72.0" x2="877" y2="72.0"/>
+  <text class="tick" x="514" y="75.5" text-anchor="end">250.7s</text>
+  <line class="axis" x1="522" y1="72" x2="522" y2="287"/>
+  <line class="axis" x1="522" y1="287" x2="877" y2="287"/>
+  <line class="axis" x1="522.0" y1="287" x2="522.0" y2="291"/>
+  <text class="tick" x="522.0" y="304" text-anchor="middle">N=1</text>
+  <line class="axis" x1="561.4" y1="287" x2="561.4" y2="291"/>
+  <text class="tick" x="561.4" y="304" text-anchor="middle">N=2</text>
+  <line class="axis" x1="600.9" y1="287" x2="600.9" y2="291"/>
+  <text class="tick" x="600.9" y="304" text-anchor="middle">N=3</text>
+  <line class="axis" x1="679.8" y1="287" x2="679.8" y2="291"/>
+  <text class="tick" x="679.8" y="304" text-anchor="middle">N=5</text>
+  <line class="axis" x1="877.0" y1="287" x2="877.0" y2="291"/>
+  <text class="tick" x="877.0" y="304" text-anchor="middle">N=10</text>
+  <polyline class="vlm-line" points="522.0,268.3 561.4,249.6 600.9,230.9 679.8,193.5 877.0,100.0"/>
+  <polyline class="cm-line" points="522.0,274.5 561.4,274.4 600.9,274.2 679.8,273.9 877.0,273.2"/>
+  <circle class="vlm-dot" cx="522.0" cy="268.3" r="4"/>
+  <circle class="cm-dot" cx="522.0" cy="274.5" r="4"/>
+  <circle class="vlm-dot" cx="561.4" cy="249.6" r="4"/>
+  <circle class="cm-dot" cx="561.4" cy="274.4" r="4"/>
+  <circle class="vlm-dot" cx="600.9" cy="230.9" r="4"/>
+  <circle class="cm-dot" cx="600.9" cy="274.2" r="4"/>
+  <circle class="vlm-dot" cx="679.8" cy="193.5" r="4"/>
+  <circle class="cm-dot" cx="679.8" cy="273.9" r="4"/>
+  <circle class="vlm-dot" cx="877.0" cy="100.0" r="4"/>
+  <circle class="cm-dot" cx="877.0" cy="273.2" r="4"/>
+  <text class="vlm-lbl" x="873.0" y="90.0" text-anchor="end">218.0s</text>
+  <text class="cm-lbl" x="873.0" y="263.2" text-anchor="end">16.1s</text>
+  <rect class="badge" x="28" y="324" width="864" height="38" rx="8"/>
+  <text class="badge-txt" x="44" y="347">Live CuEngine Replay (10/10 pass): 173.3 ms/run (57.8 ms/step, 0 tokens)  |  At N=10: 92.5% fewer tokens  &amp;  13.6x faster wall-clock time</text>
+</svg>

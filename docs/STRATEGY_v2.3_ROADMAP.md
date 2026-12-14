@@ -1,0 +1,80 @@
+# CompMaster — Chiến Thuật Phát Triển & Phân Phối (v2.3.0+)
+
+> **Ngày lập:** 2026-12-14  
+> **Trạng thái:** `ACTIVE STRATEGY`  
+> **Mục tiêu cốt lõi:** Khóa chặt lợi thế độc tôn **0-Token Skill Replay**, hạ rào cản UX cho người dùng phổ thông, lấp điểm mù UIA trên app đóng/canvas, và tối ưu tin cậy phân phối trên Windows.
+
+---
+
+## 1. Đóng gói chuẩn v2.3.0 & Chứng minh đòn bẩy "0-Token Replay" (Ngắn hạn — 1 tuần)
+
+### 1.1 Chốt số liệu & đồng bộ version `2.3.0`
+- [x] Đồng bộ version `"2.3.0"` đồng nhất tại:
+  - `pyproject.toml`
+  - `plugin.json`
+  - `cu_mcp/__init__.py`
+  - `browser-extension/manifest.json`
+  - Thêm `test_version_parity_across_all_manifests` & cập nhật `scripts/package_plugin.py` gộp SHA-256 của cả 2 gói zip vào `SHA256SUMS.txt`.
+- [ ] Chạy lại lượt E2E A/B (`benchmarks/waa_local`) trên Windows 11 để xác nhận trực tiếp 3 bản vá (chờ chạy với API key hợp lệ):
+  - Fix `WAA-01`
+  - Fix `WAA-10`
+  - Bỏ `bounds` mặc định trong UIA (`include_bounds=false`) để cắt token
+  - **Mục tiêu:** nâng từ `10/12 (83.3%)` lên `11/12 – 12/12` pass.
+
+### 1.2 Benchmark "Chi phí tích lũy theo N lần chạy" (`N = 1..10` / `N = 20`)
+- WAA-Local hiện mới đo 1 lần chạy đơn lẻ (`n = 1`).
+- Lợi thế quyết định của CompMaster so với agent thuần VLM: **Lần 1** agent tự tìm đường → compile thành skill → **Lần 2..20** chạy bằng `cu_skill` mất `<100 ms/step` và **0 token**.
+- [x] Bổ sung bài đo thực chạy lặp `N = 10` lần bằng `cu_skill` (`benchmarks/bench_replay_scaling.py`: `10/10` pass, `173.27 ms/run`, `57.76 ms/step`, `0` token) và dựng bảng (`N = 1..10, 20`) + biểu đồ SVG (`assets/bench_replay_scaling.svg`) tích hợp vào `benchmarks/results/report.md` & `README.md`.
+
+---
+
+## 2. Hạ rào cản cho Compiled Skill Replay (Trung hạn — 2–4 tuần)
+
+Hiện `daemon/skill_compiler/` đã có đủ `trace_recorder`, `compiler`, `self_healer`, `replay_engine` và `SkillStore` ký HMAC, nhưng vẫn thiên về CLI.
+
+### 2.1 Record & Compile 1-click trên Control Center (`127.0.0.1:38452`) / `CuTray`
+- [ ] Gắn giao diện **Skill Studio** ngay trên Control Center (`cu_mcp/control_center.py`):
+  - **Đợt 1 (nhanh, tái dụng 100% `trace_recorder.py`):** Bấm `Start Recording` → cho agent chạy 2 lần → bấm `Compile Skill` 1-click thay vì gõ chuỗi lệnh `cu skill trace-start / end / mine / compile`.
+  - **Đợt 2 (mở rộng):** Ghi thao tác người dùng tự bấm chuột/phím thật (cần bổ sung input hook + UIA element-under-cursor ở tầng `CuEngine.exe`).
+
+### 2.2 Chia sẻ Workflow Pack an toàn (`.cuskill.json`)
+- [ ] **Export:** Xuất skill ra file `.cuskill.json` trung lập (gỡ chữ ký HMAC cục bộ, giữ durable locators, postconditions và tham số `$arg_0..$arg_N`).
+- [ ] **Import an toàn:**
+  1. Chạy **static policy scan** toàn bộ steps/locators/args (từ chối ngay nếu chạm L3 hard-deny).
+  2. Hiển thị bản preview dễ đọc từng bước trên Control Center cho user duyệt.
+  3. Yêu cầu **L2 confirm** rõ ràng trước khi ký lại bằng `session.key` cục bộ.
+
+---
+
+## 3. Lấp "điểm mù UIA" bằng Auto-Fallback Vision & Local VLM tùy chọn (Trung hạn)
+
+Khắc phục điểm yếu tự nhiên của semantic-first trên app Electron tắt accessibility, canvas, game, Remote Desktop/Citrix.
+
+### 3.1 Auto-Escalate trong `cu_state`
+- [ ] Khi quét UIA thấy cây quá thưa (`kept <= 3` hoặc toàn `Pane` rỗng trên cửa sổ kích thước lớn), `cu_state` tự động gắn kèm gợi ý nâng cấp sang `vision=true` / ảnh SoM crop vùng trọng tâm ngay trong phản hồi (tránh việc LLM tốn 2–3 lượt gọi tool đoán mò, đặc biệt giúp các tác vụ canvas như `WAA-12`).
+
+### 3.2 Tùy chọn cắm Local Grounding VLM (Opt-in)
+- [ ] Hỗ trợ cấu hình endpoint OpenAI-compatible cục bộ (Ollama / `llama.cpp` chạy model grounding nhỏ như `UI-TARS-2B/7B`) qua env/config (vd `CU_GROUNDING_URL`, `CU_GROUNDING_MODEL`), dùng `urllib.request` chuẩn để giữ nguyên **zero external dependencies**.
+- [ ] Chuỗi fallback nghiêm ngặt:  
+  `Compiled Skill → Tier 0 (CLI/FS) → Tier 1 (UIA/DOM) → Tier 2 (WinRT OCR) → Local Grounding VLM (10% ca bó tay)`.
+
+---
+
+## 4. Tối ưu phân phối trên Windows & Truyền thông GitHub
+
+Giải quyết rào cản SmartScreen / Windows Defender và cảm giác cài đặt phức tạp của repo Windows native (`CuWatchdog.exe`, `CuEngine.exe`, `CuTray.exe`).
+
+### 4.1 GitHub Actions CI/CD trên `windows-latest`
+- [x] Tạo workflow `.github/workflows/windows-ci-release.yml` chạy trên `windows-latest`:
+  - Build `.NET 9` (`net9.0-windows`) Release binaries (`CuEngine`, `CuTray`, `CuWatchdog`).
+  - Chạy toàn bộ 12 suite `unittest` (80 tests, 0 skipped).
+  - Tự động đóng gói `local-computer-use-v<version>.zip`, `local-computer-use-mcp-v<version>.zip` + `SHA256SUMS.txt` đính kèm GitHub Releases khi push tag `v*`.
+- [x] Ghi rõ trong `README.md` cách tự verify `SHA256SUMS.txt` và tự build từ source; (cân nhắc đăng ký **SignPath.io Foundation** khi đẩy mạnh phân phối).
+
+### 4.2 Video/GIF Demo 45–60 giây ngay đầu `README.md`
+Quay thực tế đi thẳng vào 3 khoảnh khắc signature mà các repo khác không có:
+1. **Ocean-Blue 4-Edge Aura:** Agent tự thao tác desktop với viền xanh dương bao quanh màn hình.
+2. **OS-Level Emergency Kill (`Win+Alt+K`):** User bấm phím nóng — dừng khẩn cấp tức thì ở tầng OS.
+3. **0-Token Compiled Skill Replay:** Chạy lại đúng tác vụ đó trong chớp mắt với **0 token**.
+
+*(Ghi chú mở rộng: Ý tưởng Live PiP Floating Preview được lưu riêng tại `docs/IDEAS.md` cho các phiên bản v2.4+.)*

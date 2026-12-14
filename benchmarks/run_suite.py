@@ -34,6 +34,7 @@ if _REPO_ROOT not in sys.path:
 SAFETY_FILE = "safety_results.json"
 ENGINE_FILE = "engine_results.json"
 E2E_FILE = "e2e_ab_results.json"
+REPLAY_FILE = "replay_scaling_results.json"
 REPORT_JSON = "report.json"
 REPORT_MD = "report.md"
 
@@ -217,6 +218,25 @@ def run_e2e(
     return result
 
 
+def run_replay(out_dir: str, runs: int) -> dict[str, Any]:
+    fn = _safe_import("benchmarks.bench_replay_scaling", "run_replay_scaling_benchmark")
+    if fn is None:
+        return {"error": "bench_replay_scaling unavailable", "available": False}
+    print(f"[run] replay scaling benchmark (runs={runs}) ...")
+    e2e_path = os.path.join(out_dir, E2E_FILE)
+    svg_path = os.path.join(_REPO_ROOT, "assets", "bench_replay_scaling.svg")
+    try:
+        result = fn(runs=runs, e2e_path=e2e_path, svg_out=svg_path)
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        return {"error": str(exc), "available": False}
+    if not isinstance(result, dict):
+        result = {"result": result}
+    result.setdefault("available", True)
+    _write_json(os.path.join(out_dir, REPLAY_FILE), result)
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Report generation
 # ---------------------------------------------------------------------------
@@ -384,11 +404,32 @@ def _safety_rows(safety: dict[str, Any]) -> list[list[str]]:
     return rows
 
 
+def _replay_scaling_rows(replay: dict[str, Any]) -> list[list[str]]:
+    rows: list[list[str]] = []
+    for item in replay.get("scaling") or []:
+        if not isinstance(item, dict):
+            continue
+        rows.append(
+            [
+                str(item.get("nRuns")),
+                f"{int(item.get('vlmTokens') or 0):,}",
+                f"{int(item.get('compmasterTokens') or 0):,}",
+                f"{_fmt_num(item.get('tokenSavingsPct'), 1)}%",
+                f"{_fmt_num(item.get('vlmWallSeconds'), 2)}s",
+                f"{_fmt_num(item.get('compmasterWallSeconds'), 2)}s",
+                f"{_fmt_num(item.get('wallTimeSpeedup'), 1)}x",
+                f"${_fmt_num(item.get('vlmEstCostUsd'), 4)} / ${_fmt_num(item.get('compmasterEstCostUsd'), 4)}",
+            ]
+        )
+    return rows
+
+
 def build_report_md(
     meta: dict[str, Any],
     safety: dict[str, Any] | None,
     engine: dict[str, Any] | None,
     e2e: dict[str, Any] | None,
+    replay: dict[str, Any] | None = None,
 ) -> str:
     parts: list[str] = []
     parts.append("# CompMaster Track 1 — Benchmark Report\n")
@@ -482,6 +523,39 @@ def build_report_md(
         parts.append("_Safety results unavailable._")
     parts.append("")
 
+    # 6. Cumulative Cost Scaling (N = 1..10 & 20 Runs)
+    parts.append("## 6. Cumulative Cost Scaling (N = 1..10 & 20 Runs): Pure VLM vs. CompMaster Skill Replay\n")
+    if replay and replay.get("available", True) and not replay.get("error"):
+        rt = replay.get("replay_trials") or {}
+        parts.append(
+            f"Live `cu_skill` replay (`{rt.get('passedRuns', 0)}/{rt.get('runs', 0)}` pass): "
+            f"`mean={_fmt_num(rt.get('meanMs'))} ms/run`, `p50={_fmt_num(rt.get('p50Ms'))} ms`, "
+            f"`p95={_fmt_num(rt.get('p95Ms'))} ms`, `perStepMean={_fmt_num(rt.get('perStepMeanMs'))} ms/step`, "
+            f"`selfHeals={rt.get('selfHealCount', 0)}`, `tokens=0`.\n"
+        )
+        r_rows = _replay_scaling_rows(replay)
+        if r_rows:
+            parts.append(
+                _md_table(
+                    [
+                        "Runs (N)",
+                        "Pure VLM Tokens",
+                        "CompMaster Tokens",
+                        "Token Savings",
+                        "Pure VLM Time",
+                        "CompMaster Time",
+                        "Speedup",
+                        "Est. Cost (VLM / CM)",
+                    ],
+                    r_rows,
+                )
+            )
+            if replay.get("pricing_note"):
+                parts.append(f"\n_{replay['pricing_note']}_")
+    else:
+        parts.append("_Replay scaling results unavailable._")
+    parts.append("")
+
     return "\n".join(parts)
 
 
@@ -490,12 +564,14 @@ def build_report_json(
     safety: dict[str, Any] | None,
     engine: dict[str, Any] | None,
     e2e: dict[str, Any] | None,
+    replay: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "metadata": meta,
         "safety": safety,
         "engine": engine,
         "e2e": e2e,
+        "replay_scaling": replay,
     }
 
 
@@ -504,6 +580,7 @@ def _print_summary(
     safety: dict[str, Any] | None,
     engine: dict[str, Any] | None,
     e2e: dict[str, Any] | None,
+    replay: dict[str, Any] | None = None,
 ) -> None:
     print("\n=== Benchmark Summary ===")
     if e2e and not e2e.get("error"):
@@ -525,6 +602,12 @@ def _print_summary(
             print(f"Engine scalability scales: {list(scal.keys())}")
     if safety and not safety.get("error"):
         print(f"Safety summary: {_get(safety, 'summary', default={})}")
+    if replay and not replay.get("error"):
+        rt = replay.get("replay_trials") or {}
+        print(
+            f"Replay scaling: {rt.get('passedRuns')}/{rt.get('runs')} pass, "
+            f"mean={_fmt_num(rt.get('meanMs'))}ms ({_fmt_num(rt.get('perStepMeanMs'))}ms/step), 0 tokens"
+        )
     print(f"\nreport.md  -> {os.path.join(out_dir, REPORT_MD)}")
     print(f"report.json -> {os.path.join(out_dir, REPORT_JSON)}")
 
@@ -538,7 +621,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument(
         "--only",
-        choices=["all", "safety", "engine", "e2e"],
+        choices=["all", "safety", "engine", "e2e", "replay"],
         default="all",
         help="Which benchmark(s) to run.",
     )
@@ -547,6 +630,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--watchdog-trials", type=int, default=5, help="Safety watchdog trials."
     )
+    p.add_argument("--replay-runs", type=int, default=10, help="Consecutive skill replay trials.")
     p.add_argument("--model", type=str, default="deepseek-flash", help="LLM model for E2E A/B.")
     p.add_argument(
         "--tasks",
@@ -580,13 +664,15 @@ def main(argv: list[str] | None = None) -> int:
     safety: dict[str, Any] | None = None
     engine: dict[str, Any] | None = None
     e2e: dict[str, Any] | None = None
+    replay: dict[str, Any] | None = None
 
     if args.report_only:
         print(f"[report-only] loading existing results from {out_dir} ...")
         safety = _load_json(os.path.join(out_dir, SAFETY_FILE))
         engine = _load_json(os.path.join(out_dir, ENGINE_FILE))
         e2e = _load_json(os.path.join(out_dir, E2E_FILE))
-        if safety is None and engine is None and e2e is None:
+        replay = _load_json(os.path.join(out_dir, REPLAY_FILE))
+        if safety is None and engine is None and e2e is None and replay is None:
             print(
                 "[error] no existing result files found; nothing to report.",
                 file=sys.stderr,
@@ -596,6 +682,7 @@ def main(argv: list[str] | None = None) -> int:
         run_safety_flag = args.only in ("all", "safety")
         run_engine_flag = args.only in ("all", "engine")
         run_e2e_flag = args.only in ("all", "e2e")
+        run_replay_flag = args.only in ("all", "replay")
 
         if run_safety_flag:
             safety = run_safety(out_dir, args.watchdog_trials)
@@ -603,6 +690,8 @@ def main(argv: list[str] | None = None) -> int:
             engine = run_engine(out_dir, args.iterations, args.app_iters)
         if run_e2e_flag:
             e2e = run_e2e(out_dir, args.model, tasks, args.max_steps)
+        if run_replay_flag:
+            replay = run_replay(out_dir, args.replay_runs)
 
         # For partial runs, still try to load other existing results so the
         # merged report is as complete as possible.
@@ -612,15 +701,17 @@ def main(argv: list[str] | None = None) -> int:
             engine = _load_json(os.path.join(out_dir, ENGINE_FILE))
         if e2e is None:
             e2e = _load_json(os.path.join(out_dir, E2E_FILE))
+        if replay is None:
+            replay = _load_json(os.path.join(out_dir, REPLAY_FILE))
 
-    report_json = build_report_json(meta, safety, engine, e2e)
+    report_json = build_report_json(meta, safety, engine, e2e, replay)
     _write_json(os.path.join(out_dir, REPORT_JSON), report_json)
 
-    report_md = build_report_md(meta, safety, engine, e2e)
+    report_md = build_report_md(meta, safety, engine, e2e, replay)
     with open(os.path.join(out_dir, REPORT_MD), "w", encoding="utf-8") as fh:
         fh.write(report_md)
 
-    _print_summary(out_dir, safety, engine, e2e)
+    _print_summary(out_dir, safety, engine, e2e, replay)
     return 0
 
 

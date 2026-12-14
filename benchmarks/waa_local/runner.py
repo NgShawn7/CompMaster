@@ -505,6 +505,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
                     "scope": {"type": "string", "enum": ["content", "window"]},
                     "query": {"type": "string"},
                     "interactive_only": {"type": "boolean"},
+                    "include_bounds": {"type": "boolean"},
                     "max_inline": {"type": "integer"},
                 },
             },

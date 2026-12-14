@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "timestamp": "2026-12-14T12:50:18+07:00",
+    "timestamp": "2026-12-14T14:07:39+07:00",
     "platform": "Windows-11-10.0.26300-SP0",
     "system": "Windows",
     "machine": "AMD64",
@@ -4268,5 +4268,135 @@
     ],
     "generated_at": "2026-12-14T11:15:46",
     "available": true
+  },
+  "replay_scaling": {
+    "available": true,
+    "replay_trials": {
+      "ok": true,
+      "runs": 10,
+      "passedRuns": 10,
+      "passRate": 1.0,
+      "stepCount": 3,
+      "compileMs": 3.73,
+      "latenciesMs": [
+        337.86,
+        153.05,
+        151.63,
+        178.29,
+        190.04,
+        160.47,
+        143.66,
+        139.7,
+        141.68,
+        136.31
+      ],
+      "minMs": 136.31,
+      "p50Ms": 151.63,
+      "p95Ms": 337.86,
+      "maxMs": 337.86,
+      "meanMs": 173.27,
+      "perStepMeanMs": 57.76,
+      "selfHealCount": 0,
+      "tokens": 0
+    },
+    "e2e_anchors": {
+      "sourceFile": "benchmarks\\results\\e2e_ab_results.json",
+      "available": true,
+      "vlmTokensPerRun": 96771,
+      "vlmPromptTokensPerRun": 95403,
+      "vlmCachedTokensPerRun": 64608,
+      "vlmCompletionTokensPerRun": 1369,
+      "vlmWallMsPerRun": 21799.77,
+      "exploreTokensRun1": 72713,
+      "explorePromptTokensRun1": 71398,
+      "exploreCachedTokensRun1": 61084,
+      "exploreCompletionTokensRun1": 1315,
+      "exploreWallMsRun1": 14526.55,
+      "exploreSampleSize": 9,
+      "waa11Matched": {
+        "baselineTokens": 56468,
+        "baselineWallMs": 18626.18,
+        "baselinePassed": false,
+        "compmasterTokens": 0,
+        "compmasterWallMs": 2116.61,
+        "compmasterPassed": true
+      }
+    },
+    "scaling": [
+      {
+        "nRuns": 1,
+        "vlmTokens": 96771,
+        "compmasterTokens": 72713,
+        "tokenSavingsPct": 24.86,
+        "vlmWallSeconds": 21.8,
+        "compmasterWallSeconds": 14.53,
+        "wallTimeSpeedup": 1.5,
+        "vlmEstCostUsd": 0.011,
+        "compmasterEstCostUsd": 0.0052,
+        "costSavingsPct": 52.73
+      },
+      {
+        "nRuns": 2,
+        "vlmTokens": 193542,
+        "compmasterTokens": 72713,
+        "tokenSavingsPct": 62.43,
+        "vlmWallSeconds": 43.6,
+        "compmasterWallSeconds": 14.7,
+        "wallTimeSpeedup": 2.97,
+        "vlmEstCostUsd": 0.022,
+        "compmasterEstCostUsd": 0.0052,
+        "costSavingsPct": 76.36
+      },
+      {
+        "nRuns": 3,
+        "vlmTokens": 290313,
+        "compmasterTokens": 72713,
+        "tokenSavingsPct": 74.95,
+        "vlmWallSeconds": 65.4,
+        "compmasterWallSeconds": 14.87,
+        "wallTimeSpeedup": 4.4,
+        "vlmEstCostUsd": 0.033,
+        "compmasterEstCostUsd": 0.0052,
+        "costSavingsPct": 84.24
+      },
+      {
+        "nRuns": 5,
+        "vlmTokens": 483855,
+        "compmasterTokens": 72713,
+        "tokenSavingsPct": 84.97,
+        "vlmWallSeconds": 109.0,
+        "compmasterWallSeconds": 15.22,
+        "wallTimeSpeedup": 7.16,
+        "vlmEstCostUsd": 0.055,
+        "compmasterEstCostUsd": 0.0052,
+        "costSavingsPct": 90.55
+      },
+      {
+        "nRuns": 10,
+        "vlmTokens": 967710,
+        "compmasterTokens": 72713,
+        "tokenSavingsPct": 92.49,
+        "vlmWallSeconds": 218.0,
+        "compmasterWallSeconds": 16.09,
+        "wallTimeSpeedup": 13.55,
+        "vlmEstCostUsd": 0.1101,
+        "compmasterEstCostUsd": 0.0052,
+        "costSavingsPct": 95.28
+      },
+      {
+        "nRuns": 20,
+        "vlmTokens": 1935420,
+        "compmasterTokens": 72713,
+        "tokenSavingsPct": 96.24,
+        "vlmWallSeconds": 436.0,
+        "compmasterWallSeconds": 17.82,
+        "wallTimeSpeedup": 24.47,
+        "vlmEstCostUsd": 0.2201,
+        "compmasterEstCostUsd": 0.0052,
+        "costSavingsPct": 97.64
+      }
+    ],
+    "svg_path": "C:\\Users\\ADMIN\\Desktop\\CompMaster\\assets\\bench_replay_scaling.svg",
+    "pricing_note": "Estimated API USD using DeepSeek reference rates: $0.28/1M cache-miss input, $0.028/1M cache-hit input, $0.42/1M output."
   }
 }

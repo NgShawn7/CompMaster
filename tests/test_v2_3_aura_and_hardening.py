@@ -323,6 +323,24 @@ class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
         self.assertIs(res.get("ok"), True)
         self.assertEqual(res.get("rulesSha256"), policy.POLICY_RULES_SHA256)
 
+    def test_version_parity_across_all_manifests(self):
+        import re
+        import cu_mcp
+
+        expected = "2.3.0"
+        pyproject_txt = _read(ROOT / "pyproject.toml")
+        m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyproject_txt)
+        self.assertIsNotNone(m, "version missing in pyproject.toml")
+        self.assertEqual(m.group(1), expected)
+
+        pj = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(pj.get("version"), expected)
+
+        self.assertEqual(cu_mcp.__version__, expected)
+
+        ext = json.loads((ROOT / "browser-extension" / "manifest.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(ext.get("version"), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
