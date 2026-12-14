@@ -44,7 +44,7 @@ Always **prefer calling the bundled MCP tools directly** (server `desktop`, auto
 ## Fast Execution Recipes
 
 - **Zero extra `cu_state` after launch:** `cu_launch(..., return_state=true)` automatically resolves and returns the newly opened window's `<untrusted_ui>` snapshot.
-- **Instant Save As / Modal handling:** When an action returns `BLOCKED_MODAL` (e.g., `Ctrl+S` opening `Save as`), the attached `<untrusted_ui>` snapshot automatically switches to the foreground modal dialog — fill `File name` and invoke `Save` / `Enter` directly.
+- **Instant Save As / Modal handling:** When an action returns `BLOCKED_MODAL` (e.g., `Ctrl+S` opening `Save as`), the attached `<untrusted_ui>` snapshot automatically switches to the foreground modal dialog — use `cu_act(file_name_ref, "set_value", val=path, submit=True)` to fill the filename and press `Enter` in 1 turn.
 - **HTML `<select>` dropdowns:** Use `cu_act(ref, "expand")` followed by `cu_act(option_ref, "select")`.
 - **Dense windows (Explorer, VS Code, large tables):** Pass `interactive_only: true` or `query: "..."` to keep snapshots compact and avoid truncating actionable buttons behind static labels.
 - **Batch multi-step input:** Combine up to 5 UIA (`{"ref","action","val"}`), keyboard (`{"key","mode"}`), or mouse (`{"type":"mouse","action","x","y"}`) steps in a single `cu_batch` call.

@@ -19,6 +19,7 @@ def register(registry: McpRegistry) -> None:
                         "enum": ["invoke", "click", "right_click", "double_click", "hover", "set_value", "toggle", "select", "expand", "scroll_item", "press_key", "hotkey", "type_text"],
                     },
                     "val": {"type": "string", "description": "Value or key spec for set_value/hotkey/type_text."},
+                    "submit": {"type": "boolean", "default": False, "description": "When action is 'set_value', press Enter immediately after setting the value (1-turn Save As / form submit)."},
                     "approved": {"type": "boolean", "description": "Set true ONLY after explicit user approval for L2 commit actions."},
                     "require_foreground": {"type": "boolean"},
                     "return_state": {"type": "boolean", "default": True, "description": "Append compact post-action <untrusted_ui> snapshot in the same response (default true)."},

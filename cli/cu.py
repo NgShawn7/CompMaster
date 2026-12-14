@@ -115,10 +115,17 @@ def _get_windows_username() -> str:
     return os.environ.get("USERNAME") or getpass.getuser()
 
 
+def _pipe_name_for_state_dir(state_dir: Path) -> str:
+    norm = str(Path(state_dir).resolve()).rstrip("\\/").lower()
+    digest = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:8]
+    return f"cu_daemon_{_get_windows_username()}_{digest}"
+
+
 def _try_named_pipe_ipc(
     env: Dict[str, Any],
     timeout_s: float = 5.0,
     expected_pid: Optional[int] = None,
+    state_dir: Optional[Path] = None,
 ) -> Optional[Dict[str, Any]]:
     if os.name != "nt":
         return None
@@ -170,7 +177,8 @@ def _try_named_pipe_ipc(
     except Exception:
         return None
 
-    pipe_path = rf"\\.\pipe\cu_daemon_{_get_windows_username()}"
+    pipe_name = _pipe_name_for_state_dir(state_dir) if state_dir is not None else f"cu_daemon_{_get_windows_username()}"
+    pipe_path = rf"\\.\pipe\{pipe_name}"
     handle = INVALID_HANDLE_VALUE
     deadline = time.time() + min(timeout_s, 1.5)
     while True:
@@ -303,7 +311,7 @@ def _try_ipc(state_dir: Path, command: str, payload: Dict[str, Any], timeout_s: 
 
     env = _build_signed_envelope(key, command, payload)
 
-    pipe_resp = _try_named_pipe_ipc(env, timeout_s=timeout_s, expected_pid=expected_pid)
+    pipe_resp = _try_named_pipe_ipc(env, timeout_s=timeout_s, expected_pid=expected_pid, state_dir=state_dir)
     if pipe_resp is not None:
         return pipe_resp
 

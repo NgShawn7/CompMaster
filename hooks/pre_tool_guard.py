@@ -17,7 +17,7 @@ from policy_profile import load_policy_profile
 _VALUE_FLAGS = {"--val", "--app", "--hwnd", "--limit", "--state-dir", "--rect", "--pad", "--max-dim", "--out", "--args", "--name", "--trace-ids", "--min-runs", "--desc", "--mode", "--exe", "--repeat", "--interval-ms", "--tab-id", "--x", "--y", "--end-x", "--end-y", "--delta", "--steps", "--working-dir", "--since-hours"}
 _BOOL_FLAGS = {"--approved", "--require-foreground", "--diff", "--verify", "--vision", "--som", "--kill-apps", "--browser", "--no-activate", "--reset-kill", "--horizontal", "--global", "--include-shell", "--dashboard", "--open", "-h", "--help"}
 _PROTECTED_STATE_RE = re.compile(
-    r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|KILL_SWITCH|PAUSED_FOR_HUMAN|latest\.json|pip_session\.json|policy_profile\.json|watchdog\.pid|snapshots[\\/]|skills[\\/]|traces[\\/]",
+    r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|KILL_SWITCH|PAUSED_FOR_HUMAN|latest\.json|pip_session\.json|policy_profile\.json|watchdog\.pid|control_center\.json|mcp_http\.token|snapshots[\\/]|skills[\\/]|traces[\\/]",
     re.IGNORECASE,
 )
 _WATCHDOG_TAMPER_RE = re.compile(
@@ -26,7 +26,9 @@ _WATCHDOG_TAMPER_RE = re.compile(
     re.IGNORECASE,
 )
 _DIRECT_BYPASS_RE = re.compile(
-    r"(session\.key|(?:^|[\\/\s\"'])((?:browser_)?ipc[\\/](?:requests|responses))|"
+    r"(session\.key|control_center\.json|mcp_http\.token|"
+    r"(?:127\.0\.0\.1|localhost|\[::1\]):(?:38451|38452)\b|"
+    r"(?:^|[\\/\s\"'])((?:browser_)?ipc[\\/](?:requests|responses))|"
     r"(?:^|[\\/\s\"'])CuEngine(?:\.exe)?[\"']?\s+(?:act|key-act|vision-act|capture|replay-step|verify-postcondition|pip)\b|"
     r"\b(?:_execute_single_action|clear_paused_for_human|set_paused_for_human)\b|"
     r"\b(?:import\s+cu|from\s+cu\s+import)\b|"

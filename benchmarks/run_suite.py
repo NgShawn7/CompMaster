@@ -327,11 +327,14 @@ def _real_app_rows(engine: dict[str, Any]) -> list[list[str]]:
         if not entry.get("ok"):
             rows.append([app_name, f"ERR: {entry.get('error', 'failed')}", "—", "—", "—"])
             continue
+        uia_tok_str = _fmt_num(entry.get("uiaEstTokens"))
+        if entry.get("uiaInteractiveTokens") is not None:
+            uia_tok_str = f"{uia_tok_str} ({_fmt_num(entry.get('uiaInteractiveTokens'))} int)"
         rows.append(
             [
                 app_name,
                 _fmt_num(entry.get("warmP50Ms")),
-                _fmt_num(entry.get("uiaEstTokens")),
+                uia_tok_str,
                 f"{_fmt_num(entry.get('windowImageTokens'))} / {_fmt_num(fs_tok)}",
                 f"{_fmt_num(entry.get('tokenReductionVsFullscreenPct'), 1)}%",
             ]

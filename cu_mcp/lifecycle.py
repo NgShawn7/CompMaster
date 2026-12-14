@@ -92,11 +92,12 @@ def ensure_control_center_and_tray(
                 pass
 
     opened = False
-    if open_browser and meta and meta.get("url"):
+    target_open = str(meta.get("authUrl") or meta.get("url") or "") if meta else ""
+    if open_browser and target_open:
         try:
             import webbrowser
 
-            opened = bool(webbrowser.open(str(meta["url"])))
+            opened = bool(webbrowser.open(target_open))
         except Exception:
             opened = False
 

@@ -541,6 +541,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
                     "ref": {"type": "string"},
                     "action": {"type": "string"},
                     "val": {"type": "string"},
+                    "submit": {"type": "boolean"},
                     "approved": {"type": "boolean"},
                     "require_foreground": {"type": "boolean"},
                     "return_state": {"type": "boolean"},
@@ -1309,7 +1310,7 @@ def _system_prompt(condition: str, task: TaskSpec, ctx: TaskContext) -> str:
             "For Chrome/desktop windows, use app=... with scope='content' and interactive_only=true (do not pass browser=true). "
             "Pass return_state=true on cu_launch/cu_act/cu_key/cu_batch to combine act+observe in one step; "
             "cu_launch already returns the opened window snapshot and BLOCKED_MODAL auto-switches to the modal dialog snapshot. "
-            "For HTML <select> dropdowns use expand then select."
+            "For HTML <select> dropdowns use expand then select. For Save As dialogs, use cu_act(ref, 'set_value', val=path, submit=True)."
         )
     return base
 

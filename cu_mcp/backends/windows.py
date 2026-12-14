@@ -9,8 +9,10 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import time
 import webbrowser
+from functools import wraps
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from cu_mcp import lifecycle
@@ -41,10 +43,22 @@ from token_telemetry import (  # noqa: E402
 )
 
 
+_BACKEND_IO_LOCK = threading.RLock()
+
+
+def _serialized_io(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(fn)
+    def _wrapper(*args: Any, **kwargs: Any) -> Any:
+        with _BACKEND_IO_LOCK:
+            return fn(*args, **kwargs)
+    return _wrapper
+
+
 def _run_captured(fn: Callable[..., int], ns: argparse.Namespace) -> Dict[str, Any]:
     buf = io.StringIO()
-    with redirect_stdout(buf):
-        rc = fn(ns)
+    with _BACKEND_IO_LOCK:
+        with redirect_stdout(buf):
+            rc = fn(ns)
     out = buf.getvalue().strip()
     if out.startswith("<untrusted_ui"):
         return {"ok": rc == 0, "text": out}
@@ -185,6 +199,7 @@ class WindowsDesktopBackend:
         compact_res.pop("postSnapshot", None)
         return json.dumps(compact_res, ensure_ascii=False) + "\n" + snap_text
 
+    @_serialized_io
     def status(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         auto_start = bool(args.get("auto_start", False))
         state_dir, boot_err = self.ensure_ready(auto_start)
@@ -221,6 +236,7 @@ class WindowsDesktopBackend:
             out["bootstrapError"] = boot_err
         return out, not out["ok"]
 
+    @_serialized_io
     def state(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         is_browser = bool(args.get("browser", False))
         if not is_browser:
@@ -250,6 +266,7 @@ class WindowsDesktopBackend:
             return res["text"], not res.get("ok", True)
         return res, not res.get("ok", True)
 
+    @_serialized_io
     def act(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
@@ -270,6 +287,24 @@ class WindowsDesktopBackend:
                 require_fg=bool(args.get("require_foreground", False)),
             )
         ok = bool(res.get("ok", False))
+        if ok and bool(args.get("submit", False)) and act_name == "set_value":
+            with redirect_stdout(io.StringIO()):
+                submit_res = cu._execute_key_action(
+                    state_dir=state_dir,
+                    audit=audit,
+                    keys_or_text="Enter",
+                    mode="press_key",
+                    allow_activate=True,
+                    approved=bool(args.get("approved", False)),
+                )
+            res = dict(res)
+            res["submitEnter"] = {
+                "ok": bool(submit_res.get("ok", False)),
+                "status": submit_res.get("status"),
+            }
+            if submit_res.get("status"):
+                res["status"] = submit_res.get("status")
+            ok = ok and bool(submit_res.get("ok", False))
         payload = self._attach_post_state(
             res,
             state_dir=state_dir,
@@ -278,6 +313,7 @@ class WindowsDesktopBackend:
         )
         return payload, not ok
 
+    @_serialized_io
     def mouse(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
@@ -310,6 +346,7 @@ class WindowsDesktopBackend:
         )
         return payload, not ok
 
+    @_serialized_io
     def key(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         is_browser = bool(args.get("browser", False))
         if not is_browser:
@@ -351,6 +388,7 @@ class WindowsDesktopBackend:
         )
         return payload, not ok
 
+    @_serialized_io
     def launch(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
@@ -391,6 +429,7 @@ class WindowsDesktopBackend:
         )
         return payload, not ok
 
+    @_serialized_io
     def batch(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
@@ -418,6 +457,7 @@ class WindowsDesktopBackend:
             except OSError:
                 pass
 
+    @_serialized_io
     def crop(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         _, boot_err = self.ensure_ready(True)
         if boot_err is not None:
@@ -434,6 +474,7 @@ class WindowsDesktopBackend:
         res = _run_captured(cu.cmd_crop, ns)
         return res, not res.get("ok", False)
 
+    @_serialized_io
     def skill(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         sub = str(args.get("action") or "list").strip().lower()
         if sub == "run":
@@ -519,6 +560,7 @@ class WindowsDesktopBackend:
 
         return {"ok": False, "status": "UNKNOWN_SKILL_CMD", "detail": sub}, True
 
+    @_serialized_io
     def pip(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
@@ -542,6 +584,7 @@ class WindowsDesktopBackend:
         audit.append("L1", "cu_mcp", "pip", f"pip_{sub}", res.get("status", "UNKNOWN"), {"detail": res.get("detail")})
         return res, not res.get("ok", False)
 
+    @_serialized_io
     def control(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, _ = self.ensure_ready(False)
         audit = WormAuditLog(state_dir)
@@ -627,6 +670,7 @@ class WindowsDesktopBackend:
 
         return {"ok": False, "status": "UNKNOWN_CONTROL_ACTION", "detail": act}, True
 
+    @_serialized_io
     def metrics(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, _ = self.ensure_ready(False)
         action = str(args.get("action") or "summary").strip().lower()

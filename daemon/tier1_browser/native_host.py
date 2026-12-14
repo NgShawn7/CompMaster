@@ -83,12 +83,10 @@ def write_message(stream: Any, obj: Dict[str, Any]) -> None:
 
 
 def verify_envelope_detailed(env: Dict[str, Any], key: bytes) -> Tuple[bool, str]:
-    """Verify HMAC-SHA256 signature and optional timestamp window of an IPC envelope.
+    """Verify HMAC-SHA256 signature and mandatory ±30s timestamp window of an IPC envelope.
 
-    Supports both:
-      - 5-field signed envelope with `tsMs`: f"{id}|{command}|{payloadJson}|{nonce}|{tsMs}" (±30s skew)
-      - Legacy 4-field signed envelope: f"{id}|{command}|{payloadJson}|{nonce}"
-    Returns (ok, error_code) where error_code is "OK", "STALE_TIMESTAMP", or "HMAC_VERIFICATION_FAILED".
+    Requires 5-field signed envelope with `tsMs`: f"{id}|{command}|{payloadJson}|{nonce}|{tsMs}".
+    Returns (ok, error_code) where error_code is "OK", "MISSING_TIMESTAMP", "STALE_TIMESTAMP", or "HMAC_VERIFICATION_FAILED".
     """
     try:
         req_id = env.get("id")
@@ -100,24 +98,19 @@ def verify_envelope_detailed(env: Dict[str, Any], key: bytes) -> Tuple[bool, str
         if not all(isinstance(x, str) and x for x in [req_id, command, nonce, sig]) or not isinstance(payload_json, str):
             return (False, "HMAC_VERIFICATION_FAILED")
 
-        if ts_ms is not None:
-            if isinstance(ts_ms, bool) or not isinstance(ts_ms, (int, float)):
-                return (False, "HMAC_VERIFICATION_FAILED")
-            ts_int = int(ts_ms)
-            canonical = f"{req_id}|{command}|{payload_json}|{nonce}|{ts_int}"
-            expected_sig = hmac.new(key, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
-            if not hmac.compare_digest(sig.strip().lower(), expected_sig):
-                return (False, "HMAC_VERIFICATION_FAILED")
-            now_ms = int(time.time() * 1000)
-            if abs(now_ms - ts_int) > MAX_TS_SKEW_MS:
-                return (False, "STALE_TIMESTAMP")
-            return (True, "OK")
-
-        canonical = f"{req_id}|{command}|{payload_json}|{nonce}"
+        if ts_ms is None:
+            return (False, "MISSING_TIMESTAMP")
+        if isinstance(ts_ms, bool) or not isinstance(ts_ms, (int, float)):
+            return (False, "HMAC_VERIFICATION_FAILED")
+        ts_int = int(ts_ms)
+        canonical = f"{req_id}|{command}|{payload_json}|{nonce}|{ts_int}"
         expected_sig = hmac.new(key, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
-        if hmac.compare_digest(sig.strip().lower(), expected_sig):
-            return (True, "OK")
-        return (False, "HMAC_VERIFICATION_FAILED")
+        if not hmac.compare_digest(sig.strip().lower(), expected_sig):
+            return (False, "HMAC_VERIFICATION_FAILED")
+        now_ms = int(time.time() * 1000)
+        if abs(now_ms - ts_int) > MAX_TS_SKEW_MS:
+            return (False, "STALE_TIMESTAMP")
+        return (True, "OK")
     except Exception:
         return (False, "HMAC_VERIFICATION_FAILED")
 

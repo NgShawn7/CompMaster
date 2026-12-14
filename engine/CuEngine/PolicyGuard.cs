@@ -23,6 +23,8 @@ internal static class PolicyGuard
             @"(^|[\\/\s""'`;,=:&|<>(\[{])\.env(\.|[\\/\s""'`;,=:&|<>)\]}?#]|$)",
             @"(^|[\\/\s""'`;,=:&|<>(\[{])\.cu_state([\\/\s""'`;,=:&|<>)\]}]|$)",
             @"session\.key",
+            @"control_center\.json",
+            @"mcp_http\.token",
             @"audit_worm",
             @"worm_anchor",
             @"daemon_audit\.jsonl",

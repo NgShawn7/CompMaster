@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import http.cookiejar
 import json
 from pathlib import Path
 import subprocess
@@ -20,6 +21,7 @@ if str(ROOT / "cli") not in sys.path:
     sys.path.insert(0, str(ROOT / "cli"))
 
 from audit_worm import WormAuditLog  # noqa: E402
+import cu_mcp  # noqa: E402
 from cu_mcp import lifecycle  # noqa: E402
 from cu_mcp.control_center import create_control_center_server  # noqa: E402
 from cu_mcp.tools.core import register as register_core_tools  # noqa: E402
@@ -43,14 +45,16 @@ def _http_request(
     method: str = "GET",
     headers: dict[str, str] | None = None,
     payload: dict | None = None,
+    opener: urllib.request.OpenerDirector | None = None,
 ) -> tuple[int, bytes]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     hdrs = dict(headers or {})
     if data is not None and "Content-Type" not in hdrs:
         hdrs["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    fn = opener.open if opener is not None else urllib.request.urlopen
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with fn(req, timeout=5) as resp:
             return resp.status, resp.read()
     except urllib.error.HTTPError as err:
         return err.code, err.read()
@@ -221,20 +225,32 @@ class TestV21ControlCenterServer(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_html_health_state_and_csrf_guards(self) -> None:
-        # 1. GET / serves single-page dark UI with embedded CSRF
-        code, body = _http_request(f"{self.url}/")
+        # 1a. Unauthenticated GET / serves locked landing page with NO embedded CSRF token
+        code_unauth, body_unauth = _http_request(f"{self.url}/")
+        self.assertEqual(code_unauth, 200)
+        self.assertNotIn(self.csrf, body_unauth.decode("utf-8"))
+
+        # 1b. Bootstrap session via one-time authUrl -> sets HttpOnly SameSite=Strict cookie & serves UI
+        cj = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        code, body = _http_request(self.meta["authUrl"], opener=opener)
         self.assertEqual(code, 200)
         html = body.decode("utf-8")
         self.assertIn("Local-First Computer Use", html)
         self.assertIn("CHẾ ĐỘ TURBO ĐANG BẬT", html)
         self.assertIn(self.csrf, html)
+        self.assertTrue(any(c.name == "cu_cc_session" for c in cj))
+
+        # Replaying consumed one-time bootstrap URL is rejected
+        code_replay, _ = _http_request(self.meta["authUrl"])
+        self.assertEqual(code_replay, 403)
 
         # 2. GET /api/health
         code, body = _http_request(f"{self.url}/api/health")
         self.assertEqual(code, 200)
         health = json.loads(body.decode("utf-8"))
         self.assertTrue(health["ok"])
-        self.assertEqual(health["version"], "2.1.0")
+        self.assertEqual(health["version"], cu_mcp.__version__)
 
         # 3. Seed metric + WORM audit record and inspect /api/state unified feed
         record_token_event(
@@ -261,7 +277,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
         self.assertIn("tool", kinds)
         self.assertIn("policy", kinds)
 
-        # 4. POST /api/mode rejected without CSRF or with bad Origin
+        # 4. POST /api/mode rejected without cookie/CSRF or with bad Origin
         code_no_csrf, _ = _http_request(
             f"{self.url}/api/mode",
             method="POST",
@@ -269,20 +285,30 @@ class TestV21ControlCenterServer(unittest.TestCase):
         )
         self.assertEqual(code_no_csrf, 403)
 
+        code_no_cookie, _ = _http_request(
+            f"{self.url}/api/mode",
+            method="POST",
+            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            payload={"mode": "turbo"},
+        )
+        self.assertEqual(code_no_cookie, 403)
+
         code_bad_origin, _ = _http_request(
             f"{self.url}/api/mode",
             method="POST",
             headers={"X-CU-CSRF": self.csrf, "Origin": "https://evil.example"},
             payload={"mode": "turbo"},
+            opener=opener,
         )
         self.assertEqual(code_bad_origin, 403)
 
-        # 5. Valid POST /api/mode -> turbo -> unrestricted (30m) -> strict
+        # 5. Valid POST /api/mode (with session cookie + CSRF, or X-CU-TRAY-AUTH) -> turbo -> unrestricted
         code_turbo, body_turbo = _http_request(
             f"{self.url}/api/mode",
             method="POST",
             headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
             payload={"mode": "turbo"},
+            opener=opener,
         )
         self.assertEqual(code_turbo, 200)
         res_turbo = json.loads(body_turbo.decode("utf-8"))
@@ -293,7 +319,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code_unr, body_unr = _http_request(
             f"{self.url}/api/mode",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            headers={"X-CU-TRAY-AUTH": self.csrf, "Origin": self.url},
             payload={"mode": "unrestricted", "autoRevertMinutes": 30, "revertOnReboot": True},
         )
         self.assertEqual(code_unr, 200)
@@ -301,12 +327,13 @@ class TestV21ControlCenterServer(unittest.TestCase):
         self.assertEqual(res_unr["policyProfile"]["mode"], "unrestricted")
         self.assertIsNotNone(res_unr["policyProfile"]["expiresAtUtc"])
 
-        # 6. POST /api/kill & POST /api/resume
+        # 6. POST /api/kill & POST /api/resume (including watchdog latch guard)
         code_kill, _ = _http_request(
             f"{self.url}/api/kill",
             method="POST",
             headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
             payload={},
+            opener=opener,
         )
         self.assertEqual(code_kill, 200)
         self.assertTrue((self.sd / "KILL_SWITCH").exists())
@@ -316,8 +343,35 @@ class TestV21ControlCenterServer(unittest.TestCase):
             method="POST",
             headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
             payload={},
+            opener=opener,
         )
         self.assertEqual(code_resume, 200)
+        self.assertFalse((self.sd / "KILL_SWITCH").exists())
+
+        # Watchdog-sourced KILL_SWITCH refuses resume without explicit confirmWatchdogReset=true
+        (self.sd / "KILL_SWITCH").write_text(
+            json.dumps({"source": "watchdog", "reason": "WIN_ALT_K"}),
+            encoding="utf-8",
+        )
+        code_wd_locked, body_wd_locked = _http_request(
+            f"{self.url}/api/resume",
+            method="POST",
+            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            payload={},
+            opener=opener,
+        )
+        self.assertEqual(code_wd_locked, 409)
+        self.assertEqual(json.loads(body_wd_locked.decode("utf-8"))["status"], "WATCHDOG_LATCH_LOCKED")
+        self.assertTrue((self.sd / "KILL_SWITCH").exists())
+
+        code_wd_ok, _ = _http_request(
+            f"{self.url}/api/resume",
+            method="POST",
+            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            payload={"confirmWatchdogReset": True},
+            opener=opener,
+        )
+        self.assertEqual(code_wd_ok, 200)
         self.assertFalse((self.sd / "KILL_SWITCH").exists())
 
         # 7. POST /api/metrics/reset
@@ -326,6 +380,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
             method="POST",
             headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
             payload={},
+            opener=opener,
         )
         self.assertEqual(code_reset, 200)
         self.assertTrue(json.loads(body_reset.decode("utf-8"))["ok"])

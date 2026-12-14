@@ -1,6 +1,7 @@
 const AGENT_GROUP_TITLE = "Agent Workspace";
 const BLESSED_GROUPS_STORAGE_KEY = "cu_blessed_group_ids";
 const ALLOW_ALL_TABS_STORAGE_KEY = "cu_allow_all_tabs";
+const ATTACHED_TABS_STORAGE_KEY = "cu_attached_tab_ids";
 const L3_URL_PATTERNS = [
   "chrome://",
   "chrome-extension://",
@@ -21,12 +22,24 @@ async function hydrateBlessedGroups() {
   blessedHydrated = true;
   try {
     if (chrome.storage && chrome.storage.session) {
-      const data = await chrome.storage.session.get([BLESSED_GROUPS_STORAGE_KEY, ALLOW_ALL_TABS_STORAGE_KEY]);
+      const data = await chrome.storage.session.get([
+        BLESSED_GROUPS_STORAGE_KEY,
+        ALLOW_ALL_TABS_STORAGE_KEY,
+        ATTACHED_TABS_STORAGE_KEY
+      ]);
       const ids = data?.[BLESSED_GROUPS_STORAGE_KEY];
       if (Array.isArray(ids)) {
         for (const gid of ids) blessedGroupIds.add(gid);
       }
       allowAllTabs = !!data?.[ALLOW_ALL_TABS_STORAGE_KEY];
+      const attachedIds = data?.[ATTACHED_TABS_STORAGE_KEY];
+      if (Array.isArray(attachedIds)) {
+        for (const tid of attachedIds) {
+          if (!sessionMap.has(tid)) {
+            sessionMap.set(tid, { tabId: tid, attached: false, oopifs: new Map() });
+          }
+        }
+      }
     }
   } catch (e) {}
 }
@@ -34,9 +47,14 @@ async function hydrateBlessedGroups() {
 async function persistBlessedGroups() {
   try {
     if (chrome.storage && chrome.storage.session) {
+      const attachedIds = [];
+      for (const [tid, info] of sessionMap.entries()) {
+        if (info && info.attached) attachedIds.push(tid);
+      }
       await chrome.storage.session.set({
         [BLESSED_GROUPS_STORAGE_KEY]: Array.from(blessedGroupIds),
-        [ALLOW_ALL_TABS_STORAGE_KEY]: allowAllTabs
+        [ALLOW_ALL_TABS_STORAGE_KEY]: allowAllTabs,
+        [ATTACHED_TABS_STORAGE_KEY]: attachedIds
       });
     }
   } catch (e) {}
@@ -68,8 +86,8 @@ function connectNative() {
   }
 }
 
-// Keepalive and Reconnect Alarm
-chrome.alarms.create("cu_keepalive", { periodInMinutes: 0.4 });
+// Keepalive and Reconnect Alarm (Chrome MV3 minimum >= 0.5 minutes)
+chrome.alarms.create("cu_keepalive", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "cu_keepalive") {
     if (!nativePort) {
@@ -184,6 +202,7 @@ async function attachDebugger(tabId) {
       }
 
       sessionMap.set(tabId, { tabId, attached: true, oopifs: new Map() });
+      persistBlessedGroups();
 
       chrome.debugger.sendCommand(debugee, "Target.setAutoAttach", {
         autoAttach: true,
@@ -195,6 +214,16 @@ async function attachDebugger(tabId) {
     });
   });
 }
+
+chrome.debugger.onDetach.addListener((source) => {
+  if (source && source.tabId) {
+    sessionMap.delete(source.tabId);
+    for (const [sid, tid] of sessionToTab.entries()) {
+      if (tid === source.tabId) sessionToTab.delete(sid);
+    }
+    persistBlessedGroups();
+  }
+});
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
   if (method === "Target.attachedToTarget") {

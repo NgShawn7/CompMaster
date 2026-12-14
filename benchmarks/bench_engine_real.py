@@ -189,10 +189,12 @@ def _wait_for_new_window(
     matcher,
     timeout: float,
     poll: float = 0.4,
+    match_existing: bool = False,
 ) -> Optional[Dict[str, Any]]:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        for w in _list_windows():
+        windows = _list_windows()
+        for w in windows:
             h = _hwnd_str(w)
             if not h or h in before_hwnds:
                 continue
@@ -201,6 +203,13 @@ def _wait_for_new_window(
                     return w
             except Exception:
                 continue
+        if match_existing:
+            for w in windows:
+                try:
+                    if matcher(w):
+                        return w
+                except Exception:
+                    continue
         time.sleep(poll)
     return None
 
@@ -324,6 +333,7 @@ def _bench_app(
     app_iters: int,
     tmp_dir: Path,
     fullscreen_image_tokens: int,
+    match_existing: bool = False,
 ) -> Dict[str, Any]:
     before_hwnds = {h for h in (_hwnd_str(w) for w in _list_windows()) if h}
     proc: Optional[subprocess.Popen] = None
@@ -335,7 +345,9 @@ def _bench_app(
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
         )
-        matched = _wait_for_new_window(before_hwnds, matcher, timeout=timeout)
+        matched = _wait_for_new_window(
+            before_hwnds, matcher, timeout=timeout, match_existing=match_existing
+        )
         if matched is None:
             raise RuntimeError(f"no matching window appeared within {timeout}s")
 
@@ -389,15 +401,43 @@ def _bench_app(
         uia_bytes = len(wrapped.encode("utf-8"))
         uia_tokens = estimate_text_tokens(wrapped)
 
-        # Window PNG capture
-        png_path = tmp_dir / f"win_{name}.png"
+        # Compact interactive-only UIA token estimate for dense apps
+        rendered_interactive = ""
+        try:
+            rendered_interactive = cu.format_compact_snapshot(
+                last_snap, tmp_dir / "dummy.yml", interactive_only=True
+            )
+        except Exception:
+            rendered_interactive = rendered
+        if not isinstance(rendered_interactive, str):
+            rendered_interactive = str(rendered_interactive)
+        wrapped_interactive = (
+            f'<untrusted_ui nonce="bench000">{rendered_interactive}</untrusted_ui nonce="bench000">'
+        )
+        uia_interactive_tokens = estimate_text_tokens(wrapped_interactive)
+
+        # Window PNG capture (confined to <stateDir>/snapshots/*.png per CaptureService.IsSafeOutPath)
+        snap_dir = tmp_dir / "snapshots"
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        png_path = snap_dir / f"win_{name}_{int(time.time() * 1000)}.png"
+        if png_path.exists():
+            png_path.unlink()
         win_w = 0
         win_h = 0
         win_bytes = 0
         win_tokens = 0
         try:
             _run_engine(
-                ["capture", "--hwnd", hwnd, "--out", str(png_path), "--no-boxes"],
+                [
+                    "capture",
+                    "--hwnd",
+                    hwnd,
+                    "--state-dir",
+                    str(tmp_dir),
+                    "--out",
+                    str(png_path),
+                    "--no-boxes",
+                ],
                 timeout=60.0,
             )
             if png_path.exists():
@@ -409,6 +449,11 @@ def _bench_app(
 
         red_full = (
             round((1.0 - uia_tokens / fullscreen_image_tokens) * 100.0, 2)
+            if fullscreen_image_tokens > 0
+            else 0.0
+        )
+        red_interactive_full = (
+            round((1.0 - uia_interactive_tokens / fullscreen_image_tokens) * 100.0, 2)
             if fullscreen_image_tokens > 0
             else 0.0
         )
@@ -433,6 +478,8 @@ def _bench_app(
             "uiaTextChars": uia_chars,
             "uiaTextBytes": uia_bytes,
             "uiaEstTokens": uia_tokens,
+            "uiaInteractiveTokens": uia_interactive_tokens,
+            "tokenReductionInteractiveVsFullscreenPct": red_interactive_full,
             "windowPngWidth": win_w,
             "windowPngHeight": win_h,
             "windowPngBytes": win_bytes,
@@ -464,13 +511,14 @@ def _run_real_apps(
             "notepad",
             ["notepad.exe", str(note_path)],
             lambda w: (
-                "notepad" in _win_field(w, "processName", "process", "ProcessName").lower()
-                or "bench_note" in _win_field(w, "title", "Title").lower()
+                "bench_note" in _win_field(w, "title", "Title").lower()
+                or "notepad" in _win_field(w, "processName", "process", "ProcessName").lower()
             ),
-            timeout=10.0,
+            timeout=20.0,
             app_iters=app_iters,
             tmp_dir=tmp_dir,
             fullscreen_image_tokens=fullscreen_image_tokens,
+            match_existing=True,
         )
     except Exception as e:
         results["notepad"] = {"ok": False, "error": str(e)}

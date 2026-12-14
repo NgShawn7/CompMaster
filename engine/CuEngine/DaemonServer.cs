@@ -4,6 +4,7 @@ using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
 namespace CuEngine;
@@ -50,6 +51,35 @@ internal static class DaemonServer
         "cuwatchdog", "cuwatchdog.exe"
     };
 
+    private static readonly Regex ExplorerUnsafeArgRegex = new(
+        @"(\.(?:exe|cmd|bat|ps1|vbs|js|jse|wsf|wsh|hta|msi|scr|com|pif|lnk)\b|[&|;<>`]|/(?:e|select|root|separate)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static bool IsSafeExplorerArgs(string? args)
+    {
+        string s = (args ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(s))
+            return true;
+        if (ExplorerUnsafeArgRegex.IsMatch(s))
+            return false;
+        string cand = s.Trim('"', '\'');
+        return Directory.Exists(cand);
+    }
+
+    private static bool IsSafeLoopbackHttpUri(string target)
+    {
+        if (!Uri.TryCreate(target, UriKind.Absolute, out Uri? uri))
+            return false;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            return false;
+        string host = (uri.Host ?? string.Empty).ToLowerInvariant();
+        if (host != "127.0.0.1" && host != "localhost" && host != "::1")
+            return false;
+        if (!string.IsNullOrEmpty(uri.Query))
+            return false;
+        return true;
+    }
+
     public static LaunchResult ExecuteLaunch(LaunchRequest req)
     {
         var sw = Stopwatch.StartNew();
@@ -69,16 +99,30 @@ internal static class DaemonServer
         if (L3LaunchTargets.Contains(baseName) || (!profile.EffectiveAllowL3 && PolicyGuard.IsL3SensitiveText(combined)))
             return new LaunchResult(false, "DENIED_L3", 0, $"L3_SENSITIVE_TARGET: Launch of '{target}' is denied.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
 
-        bool isHttpOrSettingsUri =
-            target.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-            target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            target.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase);
+        bool isSettingsUri = target.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase);
+        bool isHttpUri = target.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+        bool isExplorer = baseName.Equals("explorer", StringComparison.OrdinalIgnoreCase) || baseName.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
 
-        if (!profile.EffectiveAllowL2 && !SafeGuiLaunchTargets.Contains(baseName) && !isHttpOrSettingsUri && !req.Approved)
+        if (!profile.EffectiveAllowL2 && !req.Approved)
         {
-            return new LaunchResult(false, "HALTED_L2_CONFIRM_REQUIRED", 0,
-                $"L2_LAUNCH_CONFIRM: Launching '{target}' outside the safe GUI allowlist in strict mode requires explicit approval.",
-                Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+            if (isHttpUri && !IsSafeLoopbackHttpUri(target))
+            {
+                return new LaunchResult(false, "HALTED_L2_CONFIRM_REQUIRED", 0,
+                    $"L2_LAUNCH_EXTERNAL_URI: Launching external or parameterized URL '{target}' in strict mode requires explicit approval.",
+                    Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+            }
+            if (isExplorer && !IsSafeExplorerArgs(req.Args))
+            {
+                return new LaunchResult(false, "HALTED_L2_CONFIRM_REQUIRED", 0,
+                    "L2_LAUNCH_EXPLORER_ARGS: Launching explorer.exe with non-directory arguments requires explicit approval.",
+                    Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+            }
+            if (!SafeGuiLaunchTargets.Contains(baseName) && !isSettingsUri && !isHttpUri)
+            {
+                return new LaunchResult(false, "HALTED_L2_CONFIRM_REQUIRED", 0,
+                    $"L2_LAUNCH_CONFIRM: Launching '{target}' outside the safe GUI allowlist in strict mode requires explicit approval.",
+                    Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+            }
         }
 
         try
@@ -188,9 +232,13 @@ internal static class DaemonServer
             return false;
         }
 
-        string canonical = env.TsMs.HasValue
-            ? $"{env.Id}|{env.Command}|{env.PayloadJson}|{env.Nonce}|{env.TsMs.Value}"
-            : $"{env.Id}|{env.Command}|{env.PayloadJson}|{env.Nonce}";
+        if (!env.TsMs.HasValue)
+        {
+            errorCode = "MISSING_TIMESTAMP";
+            return false;
+        }
+
+        string canonical = $"{env.Id}|{env.Command}|{env.PayloadJson}|{env.Nonce}|{env.TsMs.Value}";
         string expected = ComputeHmac(key, canonical);
         byte[] expectedBytes = Encoding.UTF8.GetBytes(expected);
         byte[] actualBytes = Encoding.UTF8.GetBytes(env.Hmac.Trim().ToLowerInvariant());
@@ -201,7 +249,7 @@ internal static class DaemonServer
         }
 
         long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (env.TsMs.HasValue && Math.Abs(nowMs - env.TsMs.Value) > 30_000)
+        if (Math.Abs(nowMs - env.TsMs.Value) > 30_000)
         {
             errorCode = "STALE_TIMESTAMP";
             return false;
@@ -566,7 +614,9 @@ internal static class DaemonServer
         Directory.CreateDirectory(reqDir);
         Directory.CreateDirectory(respDir);
 
-        string pipeName = $"cu_daemon_{Environment.UserName}";
+        string fullStateDir = Path.GetFullPath(stateDir).TrimEnd('\\', '/').ToLowerInvariant();
+        string pipeHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fullStateDir)))[..8].ToLowerInvariant();
+        string pipeName = $"cu_daemon_{Environment.UserName}_{pipeHash}";
         string fullPipePath = $@"\\.\pipe\{pipeName}";
         IntPtr initialPipe = Win32Native.CreateLowIntegrityNamedPipeHandle(fullPipePath, out string? pipeDiag, out int pipeErr, firstInstance: true);
         if (initialPipe == Win32Native.INVALID_HANDLE_VALUE && pipeErr == 5)

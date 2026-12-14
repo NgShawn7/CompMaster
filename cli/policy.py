@@ -19,6 +19,8 @@ L3_SENSITIVE_PATTERNS = [
     r'(^|[\\/\s"\'`;,=:&|<>(\[{])\.env(\.|[\\/\s"\'`;,=:&|<>)\]}?#]|$)',
     r'(^|[\\/\s"\'`;,=:&|<>(\[{])\.cu_state([\\/\s"\'`;,=:&|<>)\]}]|$)',
     r"session\.key",
+    r"control_center\.json",
+    r"mcp_http\.token",
     r"audit_worm",
     r"worm_anchor",
     r"daemon_audit\.jsonl",
@@ -658,6 +660,39 @@ _L3_LAUNCH_TARGETS = {
 }
 
 
+_EXPLORER_EXEC_ARG_RE = re.compile(
+    r"(\.(?:exe|cmd|bat|ps1|vbs|js|jse|wsf|wsh|hta|msi|scr|com|pif|lnk)\b|[&|;<>`]|/(?:e|select|root|separate)\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_safe_explorer_args(args: Optional[str]) -> bool:
+    s = (args or "").strip()
+    if not s:
+        return True
+    if _EXPLORER_EXEC_ARG_RE.search(s):
+        return False
+    cand = s.strip("\"'")
+    try:
+        return Path(cand).is_dir()
+    except OSError:
+        return False
+
+
+def _is_safe_loopback_http_uri(raw: str) -> bool:
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").lower()
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            return False
+        if parsed.query:
+            return False
+        return True
+    except Exception:
+        return False
+
+
 def classify_launch_action(
     target: str,
     args: Optional[str] = None,
@@ -681,8 +716,20 @@ def classify_launch_action(
         return ("L1", f"UNRESTRICTED_ALLOWED: Launch '{raw}'.")
 
     low = raw.lower()
-    is_safe_uri = low.startswith("https://") or low.startswith("http://") or low.startswith("ms-settings:")
-    if base in _SAFE_GUI_LAUNCH_TARGETS or is_safe_uri:
+    if low.startswith("ms-settings:"):
+        return ("L1", f"L1_SAFE_GUI_LAUNCH: '{raw}'.")
+
+    if low.startswith("https://") or low.startswith("http://"):
+        if _is_safe_loopback_http_uri(raw):
+            return ("L1", f"L1_SAFE_LOCAL_URI: '{raw}'.")
+        return ("L2", f"L2_LAUNCH_EXTERNAL_URI: Launching external or parameterized URL '{raw}' in strict mode requires explicit confirmation.")
+
+    if base in {"explorer", "explorer.exe"}:
+        if _is_safe_explorer_args(args):
+            return ("L1", f"L1_SAFE_GUI_LAUNCH: '{raw}'.")
+        return ("L2", "L2_LAUNCH_EXPLORER_ARGS: Launching explorer.exe with non-directory arguments requires explicit confirmation.")
+
+    if base in _SAFE_GUI_LAUNCH_TARGETS:
         return ("L1", f"L1_SAFE_GUI_LAUNCH: '{raw}'.")
 
     return ("L2", f"L2_LAUNCH_CONFIRM: Launching '{raw}' outside safe GUI allowlist in strict mode requires explicit confirmation.")

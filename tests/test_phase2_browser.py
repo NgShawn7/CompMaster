@@ -162,12 +162,13 @@ class TestPhase2NativeMessagingAndIpc(unittest.TestCase):
             resp_dir = state_dir / "browser_ipc" / "responses"
             req_dir.mkdir(parents=True)
 
-            # Invalid HMAC is rejected
+            # Invalid HMAC is rejected (includes valid tsMs so signature check fails)
             bad_env = {
                 "id": "bad1",
                 "command": "browser_snapshot",
                 "payloadJson": "{}",
                 "nonce": "abcd",
+                "tsMs": int(time.time() * 1000),
                 "hmac": "0" * 64,
             }
             (req_dir / "bad1.json").write_text(json.dumps(bad_env), encoding="utf-8")
@@ -177,17 +178,19 @@ class TestPhase2NativeMessagingAndIpc(unittest.TestCase):
             self.assertFalse(bad_resp["ok"])
             self.assertEqual(bad_resp["error"], "HMAC_VERIFICATION_FAILED")
 
-            # Valid HMAC dispatches to extension handler
+            # Valid 5-field HMAC (with tsMs) dispatches to extension handler
             req_id = "ok1"
             payload_json = "{}"
             nonce = "1234"
-            canonical = f"{req_id}|browser_snapshot|{payload_json}|{nonce}"
+            ts_ms = int(time.time() * 1000)
+            canonical = f"{req_id}|browser_snapshot|{payload_json}|{nonce}|{ts_ms}"
             sig = hmac.new(key, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
             good_env = {
                 "id": req_id,
                 "command": "browser_snapshot",
                 "payloadJson": payload_json,
                 "nonce": nonce,
+                "tsMs": ts_ms,
                 "hmac": sig,
             }
             self.assertTrue(verify_envelope(good_env, key))

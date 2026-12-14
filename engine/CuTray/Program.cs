@@ -123,7 +123,7 @@ internal static class Program
             _pollTimer.Start();
         }
 
-        private (string? Url, string? Csrf) ReadControlCenterMeta()
+        private (string? Url, string? AuthUrl, string? Csrf) ReadControlCenterMeta()
         {
             try
             {
@@ -132,21 +132,22 @@ internal static class Program
                 {
                     using var doc = JsonDocument.Parse(File.ReadAllText(infoPath));
                     string? url = doc.RootElement.TryGetProperty("url", out var u) ? u.GetString() : null;
+                    string? authUrl = doc.RootElement.TryGetProperty("authUrl", out var au) ? au.GetString() : null;
                     string? csrf = doc.RootElement.TryGetProperty("csrfToken", out var c) ? c.GetString() : null;
                     if (!string.IsNullOrWhiteSpace(url))
-                        return (url.TrimEnd('/'), csrf);
+                        return (url.TrimEnd('/'), string.IsNullOrWhiteSpace(authUrl) ? null : authUrl.Trim(), csrf);
                 }
             }
             catch { }
-            return (_explicitUrl?.TrimEnd('/'), null);
+            return (_explicitUrl?.TrimEnd('/'), null, null);
         }
 
         private void OpenDashboard()
         {
-            var (url, _) = ReadControlCenterMeta();
-            string target = !string.IsNullOrWhiteSpace(url)
-                ? url
-                : Path.Combine(_stateDir, "token_dashboard.html");
+            var (url, authUrl, _) = ReadControlCenterMeta();
+            string target = !string.IsNullOrWhiteSpace(authUrl)
+                ? authUrl
+                : (!string.IsNullOrWhiteSpace(url) ? url : Path.Combine(_stateDir, "token_dashboard.html"));
             try
             {
                 Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
@@ -156,7 +157,7 @@ internal static class Program
 
         private async Task PostModeAsync(string mode, int? autoRevertMin = null)
         {
-            var (url, csrf) = ReadControlCenterMeta();
+            var (url, _, csrf) = ReadControlCenterMeta();
             if (!string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(csrf))
             {
                 try
@@ -172,6 +173,7 @@ internal static class Program
                         Content = new StringContent(payload, Encoding.UTF8, "application/json")
                     };
                     req.Headers.Add("X-CU-CSRF", csrf);
+                    req.Headers.Add("X-CU-TRAY-AUTH", csrf);
                     await _http.SendAsync(req);
                     RefreshState();
                     return;
@@ -212,17 +214,49 @@ internal static class Program
         private async Task ToggleKillAsync()
         {
             bool resume = _isKilled;
-            var (url, csrf) = ReadControlCenterMeta();
+            bool confirmWatchdogReset = false;
+            if (resume)
+            {
+                try
+                {
+                    string kfPath = Path.Combine(_stateDir, "KILL_SWITCH");
+                    if (File.Exists(kfPath))
+                    {
+                        string raw = File.ReadAllText(kfPath).Trim();
+                        if (raw.StartsWith("{"))
+                        {
+                            using var doc = JsonDocument.Parse(raw);
+                            string src = doc.RootElement.TryGetProperty("source", out var sp) ? (sp.GetString() ?? "") : "";
+                            if (string.Equals(src, "watchdog", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var ans = MessageBox.Show(
+                                    "CuWatchdog đã kích hoạt dừng khẩn cấp. Xác nhận môi trường đã an toàn để mở khóa?",
+                                    "Xác nhận mở khóa Watchdog",
+                                    MessageBoxButtons.YesNo,
+                                    MessageBoxIcon.Warning);
+                                if (ans != DialogResult.Yes)
+                                    return;
+                                confirmWatchdogReset = true;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            var (url, _, csrf) = ReadControlCenterMeta();
             if (!string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(csrf))
             {
                 try
                 {
                     string ep = resume ? "/api/resume" : "/api/kill";
+                    string jsonBody = (resume && confirmWatchdogReset) ? "{\"confirmWatchdogReset\":true}" : "{}";
                     using var req = new HttpRequestMessage(HttpMethod.Post, $"{url}{ep}")
                     {
-                        Content = new StringContent("{}", Encoding.UTF8, "application/json")
+                        Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
                     };
                     req.Headers.Add("X-CU-CSRF", csrf);
+                    req.Headers.Add("X-CU-TRAY-AUTH", csrf);
                     await _http.SendAsync(req);
                     RefreshState();
                     return;

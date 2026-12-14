@@ -24,60 +24,60 @@
   "aggregates": {
     "baseline_vision": {
       "condition": "baseline_vision",
-      "success_rate": 0.08333333333333333,
-      "passed_count": 1,
+      "success_rate": 0.16666666666666666,
+      "passed_count": 2,
       "total_tasks": 12,
-      "avg_completion_steps": 11.416666666666666,
-      "avg_wall_time_ms": 28484.463408335916,
-      "total_prompt_tokens": 1010758,
-      "total_completion_tokens": 29449,
-      "total_reasoning_tokens": 23308,
-      "total_cached_tokens": 690432,
-      "total_tokens": 1040207,
+      "avg_completion_steps": 11.583333333333334,
+      "avg_wall_time_ms": 21799.76914166885,
+      "total_prompt_tokens": 1144831,
+      "total_completion_tokens": 16425,
+      "total_reasoning_tokens": 9999,
+      "total_cached_tokens": 775296,
+      "total_tokens": 1161256,
       "tier_counts": {
-        "mouse_click": 31,
-        "take_screenshot": 41,
-        "press_hotkey": 34,
-        "type_text": 12,
-        "launch_app": 8,
-        "wait_seconds": 9,
+        "launch_app": 13,
+        "take_screenshot": 37,
+        "mouse_click": 26,
+        "press_hotkey": 37,
+        "type_text": 17,
         "finish_task": 1,
+        "wait_seconds": 7,
         "mouse_drag": 1
       },
       "tool_invocation_rate": 0.0
     },
     "compmaster_hybrid": {
       "condition": "compmaster_hybrid",
-      "success_rate": 0.5833333333333334,
-      "passed_count": 7,
+      "success_rate": 0.8333333333333334,
+      "passed_count": 10,
       "total_tasks": 12,
-      "avg_completion_steps": 9.833333333333334,
-      "avg_wall_time_ms": 17227.003216668283,
-      "total_prompt_tokens": 786770,
-      "total_completion_tokens": 17939,
-      "total_reasoning_tokens": 7040,
-      "total_cached_tokens": 680448,
-      "total_tokens": 804709,
+      "avg_completion_steps": 9.416666666666666,
+      "avg_wall_time_ms": 14412.704700000177,
+      "total_prompt_tokens": 841002,
+      "total_completion_tokens": 15773,
+      "total_reasoning_tokens": 5288,
+      "total_cached_tokens": 718720,
+      "total_tokens": 856775,
       "tier_counts": {
         "cu_launch": 12,
-        "cu_state": 41,
-        "cu_act": 24,
-        "cu_key": 22,
-        "cu_tier0": 10,
-        "cu_batch": 5,
-        "finish_task": 4,
+        "cu_state": 45,
+        "cu_act": 13,
+        "cu_key": 13,
+        "cu_batch": 12,
+        "cu_tier0": 13,
+        "finish_task": 6,
         "cu_mouse": 2,
         "cu_skill": 5,
-        "cu_crop": 2
+        "cu_crop": 1
       },
-      "tool_invocation_rate": 0.968503937007874
+      "tool_invocation_rate": 0.9508196721311475
     }
   },
   "comparison": {
-    "token_savings_pct": 22.64,
-    "prompt_token_savings_pct": 22.16,
-    "speedup_wall_time": 1.653,
-    "success_rate_delta": 0.5
+    "token_savings_pct": 26.22,
+    "prompt_token_savings_pct": 26.54,
+    "speedup_wall_time": 1.513,
+    "success_rate_delta": 0.6667
   },
   "results": [
     {
@@ -87,19 +87,20 @@
       "passed": false,
       "reason": "max_steps reached; note_vi.txt missing or unreadable",
       "steps": 12,
-      "wall_time_ms": 56172.16,
+      "wall_time_ms": 30579.3,
       "usage": {
-        "prompt_tokens": 128095,
-        "completion_tokens": 11649,
-        "reasoning_tokens": 10964,
-        "cached_tokens": 78464,
-        "total_tokens": 139744
+        "prompt_tokens": 100005,
+        "completion_tokens": 2621,
+        "reasoning_tokens": 2158,
+        "cached_tokens": 70912,
+        "total_tokens": 102626
       },
       "tier_counts": {
-        "mouse_click": 4,
-        "take_screenshot": 4,
-        "press_hotkey": 3,
-        "type_text": 1
+        "launch_app": 2,
+        "take_screenshot": 3,
+        "mouse_click": 1,
+        "press_hotkey": 4,
+        "type_text": 2
       },
       "tool_calls": 12,
       "structured_calls": 0,
@@ -107,13 +108,12 @@
       "trace": [
         {
           "step": 1,
-          "tool": "mouse_click",
+          "tool": "launch_app",
           "args": {
-            "x": 636,
-            "y": 736
+            "target": "notepad.exe"
           },
           "ok": true,
-          "note": "OK"
+          "note": "LAUNCHED"
         },
         {
           "step": 2,
@@ -126,8 +126,8 @@
           "step": 3,
           "tool": "mouse_click",
           "args": {
-            "x": 636,
-            "y": 796
+            "x": 1860,
+            "y": 285
           },
           "ok": true,
           "note": "OK"
@@ -143,20 +143,19 @@
           "step": 5,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Tab"
+            "keys": "Alt+Tab"
           },
           "ok": true,
-          "note": "CHANGED"
+          "note": "NO_EFFECT"
         },
         {
           "step": 6,
-          "tool": "mouse_click",
+          "tool": "launch_app",
           "args": {
-            "x": 422,
-            "y": 531
+            "target": "notepad.exe"
           },
           "ok": true,
-          "note": "OK"
+          "note": "LAUNCHED"
         },
         {
           "step": 7,
@@ -167,13 +166,12 @@
         },
         {
           "step": 8,
-          "tool": "mouse_click",
+          "tool": "type_text",
           "args": {
-            "x": 422,
-            "y": 450
+            "text": "CompMaster Benchmark - Đánh giá #2026"
           },
           "ok": true,
-          "note": "OK"
+          "note": "CHANGED"
         },
         {
           "step": 9,
@@ -186,19 +184,21 @@
         },
         {
           "step": 10,
-          "tool": "type_text",
+          "tool": "press_hotkey",
           "args": {
-            "text": "CompMaster Benchmark - Đánh giá #2026"
+            "keys": "Delete"
           },
           "ok": true,
           "note": "CHANGED"
         },
         {
           "step": 11,
-          "tool": "take_screenshot",
-          "args": {},
+          "tool": "type_text",
+          "args": {
+            "text": "Đánh giá #2026"
+          },
           "ok": true,
-          "note": ""
+          "note": "CHANGED"
         },
         {
           "step": 12,
@@ -219,23 +219,22 @@
       "passed": false,
       "reason": "max_steps reached; note_vi.txt missing or unreadable",
       "steps": 12,
-      "wall_time_ms": 23415.42,
+      "wall_time_ms": 21639.53,
       "usage": {
-        "prompt_tokens": 78514,
-        "completion_tokens": 2598,
-        "reasoning_tokens": 1493,
-        "cached_tokens": 69632,
-        "total_tokens": 81112
+        "prompt_tokens": 110693,
+        "completion_tokens": 2305,
+        "reasoning_tokens": 1405,
+        "cached_tokens": 96000,
+        "total_tokens": 112998
       },
       "tier_counts": {
         "cu_launch": 2,
-        "cu_state": 4,
+        "cu_state": 7,
         "cu_act": 1,
-        "cu_key": 5,
-        "cu_tier0": 1
+        "cu_key": 2
       },
-      "tool_calls": 13,
-      "structured_calls": 13,
+      "tool_calls": 12,
+      "structured_calls": 12,
       "raw_calls": 0,
       "trace": [
         {
@@ -246,141 +245,127 @@
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 9552,\n  \"detail\": \"Launched 'notepad.exe'.\",\n  \"elapsedMs\": 210.06\n}"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 33256,\n  \"detail\": \"Launched 'notepad.exe'.\",\n  \"elapsedMs\": 178.36\n}"
         },
         {
           "step": 2,
           "tool": "cu_state",
           "args": {
-            "app": "notepad.exe",
-            "return_state": true,
-            "scope": "window"
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"72e0ceba\">\nwindow: hwnd=0x006309A0 pid=25764 process=Notepad.exe title=\"Untitled - Notepad\" dpi=96\n"
-        },
-        {
-          "step": 3,
-          "tool": "cu_act",
-          "args": {
-            "ref": "e1",
-            "action": "click",
+            "app": "notepad",
+            "scope": "content",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"28eb5dcddb82e217\",\n  \"postHash\": \"28eb5dcddb82e217\",\n  \"elapsedMs"
+          "note": "<untrusted_ui nonce=\"6a87ad14\">\nwindow: hwnd=0x007102C4 pid=29000 process=Notepad.exe title=\"bench_note.txt - Notepad\" d"
+        },
+        {
+          "step": 3,
+          "tool": "cu_state",
+          "args": {
+            "interactive_only": true
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"c699d50e\">\n- 0x00020118 | EoAExperiences.exe | dpi=96 | \"\"\n- 0x00010148 | explorer.exe | dpi=96 | \""
         },
         {
           "step": 4,
+          "tool": "cu_state",
+          "args": {
+            "hwnd": "0x00290CE0",
+            "scope": "content",
+            "interactive_only": true
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"47863337\">\nwindow: hwnd=0x00290CE0 pid=29000 process=Notepad.exe title=\"*Đánh 66 - Notepad\" dpi=96\n"
+        },
+        {
+          "step": 5,
+          "tool": "cu_act",
+          "args": {
+            "ref": "e5",
+            "action": "invoke",
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"108e0f52e533543d\",\n  \"postHash\": \"b04707e608456e4f\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 6,
+          "tool": "cu_state",
+          "args": {
+            "hwnd": "0x007102C4",
+            "interactive_only": true,
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"9e6904cb\">\nwindow: hwnd=0x007102C4 pid=29000 process=Notepad.exe title=\"bench_note.txt - Notepad\" d"
+        },
+        {
+          "step": 7,
           "tool": "cu_key",
           "args": {
+            "hwnd": "0x007102C4",
+            "keys_or_text": "Escape",
+            "mode": "press_key",
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"2d982b3b79aef289\",\n  \"postHash\": \"19881abc15b44140\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 8,
+          "tool": "cu_state",
+          "args": {
+            "hwnd": "0x007102C4",
+            "interactive_only": true,
+            "scope": "content",
+            "vision": true
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"7e3ad5d5\">\nwindow: hwnd=0x007102C4 pid=29000 process=Notepad.exe title=\"*CompMaster 666666666666666"
+        },
+        {
+          "step": 9,
+          "tool": "cu_launch",
+          "args": {
+            "target": "notepad.exe",
+            "return_state": true,
+            "wait_ms": 1500
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 26720,\n  \"detail\": \"Launched 'notepad.exe'.\",\n  \"elapsedMs\": 177.44\n}"
+        },
+        {
+          "step": 10,
+          "tool": "cu_state",
+          "args": {
+            "interactive_only": true
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"131f0ff0\">\n- 0x00020118 | EoAExperiences.exe | dpi=96 | \"\"\n- 0x00010148 | explorer.exe | dpi=96 | \""
+        },
+        {
+          "step": 11,
+          "tool": "cu_state",
+          "args": {
+            "hwnd": "0x00560AB0",
+            "interactive_only": true,
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"67254401\">\nwindow: hwnd=0x00560AB0 pid=29000 process=Notepad.exe title=\"Untitled - Notepad\" dpi=96\n"
+        },
+        {
+          "step": 12,
+          "tool": "cu_key",
+          "args": {
+            "hwnd": "0x00560AB0",
             "keys_or_text": "CompMaster Benchmark - Đánh giá #2026",
             "mode": "type_text",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"28eb5dcddb82e217\",\n  \"postHash\": \"edcea7cc9e5f2f18\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 5,
-          "tool": "cu_state",
-          "args": {
-            "app": "notepad.exe",
-            "scope": "window",
-            "query": "CompMaster"
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"a67ab6e5\">\nwindow: hwnd=0x006309A0 pid=25764 process=Notepad.exe title=\"*CompMaster 6666666666 - No"
-        },
-        {
-          "step": 6,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "a",
-            "mode": "hotkey",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"a1443fabace39d75\",\n  \"postHash\": \"5ce9ea5428a733c4\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 6,
-          "tool": "cu_tier0",
-          "args": {
-            "action": "write",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-01_0etff4_a\\_helper.txt",
-            "content": "CompMaster Benchmark - Đánh giá #2026"
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 7,
-          "tool": "cu_state",
-          "args": {
-            "app": "notepad.exe",
-            "scope": "window",
-            "interactive_only": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"f47d5ab1\">\nwindow: hwnd=0x006309A0 pid=25764 process=Notepad.exe title=\"*CompMaster 6666666666a - N"
-        },
-        {
-          "step": 8,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "ctrl+a",
-            "mode": "hotkey",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"5ce9ea5428a733c4\",\n  \"postHash\": \"1b6e57322aae4a9f\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 9,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "Delete",
-            "mode": "press_key",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"1b6e57322aae4a9f\",\n  \"postHash\": \"28eb5dcddb82e217\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 10,
-          "tool": "cu_launch",
-          "args": {
-            "target": "powershell.exe",
-            "args": "-NoProfile -STA -Command \"Set-Clipboard -Value (Get-Content -Raw -Encoding UTF8 'C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-01_0etff4_a\\_helper.txt')\"",
-            "wait_ms": 3000
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 22684,\n  \"detail\": \"Launched 'powershell.exe'.\",\n  \"elapsedMs\": 170.08\n"
-        },
-        {
-          "step": 11,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "ctrl+v",
-            "mode": "hotkey",
-            "app": "notepad.exe",
-            "require_foreground": true,
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"28eb5dcddb82e217\",\n  \"postHash\": \"de0ee7919f6babdb\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 12,
-          "tool": "cu_state",
-          "args": {
-            "app": "notepad.exe",
-            "scope": "window",
-            "query": "CompMaster"
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"66474ae5\">\nwindow: hwnd=0x006309A0 pid=25764 process=Notepad.exe title=\"*CompMaster Benchmark - Đán"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"ccd1f244b98b3f16\",\n  \"postHash\": \"fcaf7cb5d0ba4f3f\",\n  \"elapsedMs\":"
         }
       ],
       "error": null
@@ -392,19 +377,19 @@
       "passed": false,
       "reason": "max_steps reached; replace_src.txt content mismatch: 'alpha beta alpha gamma alpha'",
       "steps": 12,
-      "wall_time_ms": 18120.82,
+      "wall_time_ms": 21688.59,
       "usage": {
-        "prompt_tokens": 74488,
-        "completion_tokens": 1785,
-        "reasoning_tokens": 1293,
-        "cached_tokens": 46848,
-        "total_tokens": 76273
+        "prompt_tokens": 102866,
+        "completion_tokens": 1252,
+        "reasoning_tokens": 636,
+        "cached_tokens": 67840,
+        "total_tokens": 104118
       },
       "tier_counts": {
-        "mouse_click": 3,
-        "take_screenshot": 5,
-        "press_hotkey": 2,
-        "launch_app": 1,
+        "launch_app": 2,
+        "take_screenshot": 4,
+        "mouse_click": 2,
+        "press_hotkey": 3,
         "type_text": 1
       },
       "tool_calls": 12,
@@ -413,13 +398,13 @@
       "trace": [
         {
           "step": 1,
-          "tool": "mouse_click",
+          "tool": "launch_app",
           "args": {
-            "x": 711,
-            "y": 874
+            "target": "notepad",
+            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-02_ainez0ov\\replace_src.txt"
           },
           "ok": true,
-          "note": "OK"
+          "note": "LAUNCHED"
         },
         {
           "step": 2,
@@ -432,41 +417,43 @@
           "step": 3,
           "tool": "mouse_click",
           "args": {
-            "x": 711,
-            "y": 874
+            "x": 954,
+            "y": 140
           },
           "ok": true,
           "note": "OK"
         },
         {
           "step": 4,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 5,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Escape"
+            "keys": "Ctrl+H"
           },
           "ok": true,
           "note": "CHANGED"
         },
         {
-          "step": 6,
+          "step": 5,
           "tool": "take_screenshot",
           "args": {},
           "ok": true,
           "note": ""
         },
         {
+          "step": 6,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Alt+Tab"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
           "step": 7,
           "tool": "launch_app",
           "args": {
-            "target": "notepad",
-            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-02_6bn773ct\\replace_src.txt"
+            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-02_ainez0ov\\replace_src.txt",
+            "target": "notepad"
           },
           "ok": true,
           "note": "LAUNCHED"
@@ -482,8 +469,8 @@
           "step": 9,
           "tool": "mouse_click",
           "args": {
-            "x": 428,
-            "y": 386
+            "x": 616,
+            "y": 309
           },
           "ok": true,
           "note": "OK"
@@ -523,20 +510,21 @@
       "passed": true,
       "reason": "max_steps reached; replace_src.txt correctly replaced all 3 occurrences",
       "steps": 12,
-      "wall_time_ms": 15993.75,
+      "wall_time_ms": 22342.76,
       "usage": {
-        "prompt_tokens": 80044,
-        "completion_tokens": 1842,
-        "reasoning_tokens": 625,
-        "cached_tokens": 70656,
-        "total_tokens": 81886
+        "prompt_tokens": 84764,
+        "completion_tokens": 2800,
+        "reasoning_tokens": 1655,
+        "cached_tokens": 75520,
+        "total_tokens": 87564
       },
       "tier_counts": {
-        "cu_tier0": 1,
         "cu_launch": 1,
-        "cu_state": 4,
-        "cu_act": 2,
-        "cu_key": 5
+        "cu_state": 5,
+        "cu_act": 3,
+        "cu_batch": 1,
+        "cu_tier0": 2,
+        "cu_key": 1
       },
       "tool_calls": 13,
       "structured_calls": 13,
@@ -544,34 +532,25 @@
       "trace": [
         {
           "step": 1,
-          "tool": "cu_tier0",
-          "args": {
-            "action": "read",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-02_x9u7v1y2\\replace_src.txt"
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 1,
           "tool": "cu_launch",
           "args": {
             "target": "notepad.exe",
-            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-02_x9u7v1y2\\replace_src.txt",
+            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-02_yr_aqfko\\replace_src.txt",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 22812,\n  \"detail\": \"Launched 'notepad.exe'.\",\n  \"elapsedMs\": 174.58\n}"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 7252,\n  \"detail\": \"Launched 'notepad.exe'.\",\n  \"elapsedMs\": 177.11\n}"
         },
         {
           "step": 2,
           "tool": "cu_state",
           "args": {
-            "app": "notepad",
+            "app": "notepad.exe",
+            "scope": "window",
             "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"74bb1fde\">\nwindow: hwnd=0x006309A0 pid=25764 process=Notepad.exe title=\"replace_src.txt - Notepad\" "
+          "note": "<untrusted_ui nonce=\"2845a163\">\nwindow: hwnd=0x00630F5E pid=14176 process=Notepad.exe title=\"replace_src.txt - Notepad\" "
         },
         {
           "step": 3,
@@ -582,81 +561,73 @@
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"dabcd2a8cb1a011f\",\n  \"postHash\": \"c3e455da33b38ace\",\n  \"elapsedMs\":"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"50fc88f9b4e9534d\",\n  \"postHash\": \"61441596d77106df\",\n  \"elapsedMs\":"
         },
         {
           "step": 4,
-          "tool": "cu_key",
+          "tool": "cu_batch",
           "args": {
-            "keys_or_text": "a",
-            "mode": "hotkey",
-            "hwnd": "0x006309A0",
+            "actions": [
+              {
+                "key": "Ctrl+A",
+                "mode": "hotkey"
+              },
+              {
+                "key": "omega beta omega gamma omega",
+                "mode": "type_text"
+              },
+              {
+                "key": "Ctrl+S",
+                "mode": "hotkey"
+              },
+              {
+                "wait_for": {
+                  "nameContains": "replace_src",
+                  "timeoutMs": 2000
+                }
+              }
+            ],
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"c3e455da33b38ace\",\n  \"postHash\": \"41c859a8b369584c\",\n  \"elapsedMs\":"
+          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 4,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGED"
         },
         {
           "step": 5,
-          "tool": "cu_key",
+          "tool": "cu_state",
           "args": {
-            "keys_or_text": "omega beta omega gamma omega",
-            "mode": "type_text",
-            "hwnd": "0x006309A0",
-            "return_state": true
+            "app": "notepad.exe",
+            "scope": "window",
+            "query": "replace_src",
+            "interactive_only": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"41c859a8b369584c\",\n  \"postHash\": \"c975940c4886d4fc\",\n  \"elapsedMs\":"
+          "note": "<untrusted_ui nonce=\"7b985df4\">\nwindow: hwnd=0x00630F5E pid=14176 process=Notepad.exe title=\"replace_src.txt - Notepad\" "
+        },
+        {
+          "step": 5,
+          "tool": "cu_tier0",
+          "args": {
+            "action": "read",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-02_yr_aqfko\\replace_src.txt"
+          },
+          "ok": true,
+          "note": "OK"
         },
         {
           "step": 6,
           "tool": "cu_state",
           "args": {
-            "app": "notepad",
-            "hwnd": "0x006309A0",
-            "scope": "content",
-            "interactive_only": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"96a6c91f\">\nwindow: hwnd=0x006309A0 pid=25764 process=Notepad.exe title=\"*replace_src.txt - Notepad\""
-        },
-        {
-          "step": 7,
-          "tool": "cu_key",
-          "args": {
-            "hwnd": "0x006309A0",
-            "keys_or_text": "Ctrl+A",
-            "mode": "hotkey",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"c975940c4886d4fc\",\n  \"postHash\": \"72aa1a112abbbb6e\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 8,
-          "tool": "cu_key",
-          "args": {
-            "hwnd": "0x006309A0",
-            "keys_or_text": "omega beta omega gamma omega",
-            "mode": "type_text",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"72aa1a112abbbb6e\",\n  \"postHash\": \"f63e5d0e2e8d2831\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 9,
-          "tool": "cu_state",
-          "args": {
-            "app": "notepad",
-            "hwnd": "0x006309A0",
+            "app": "notepad.exe",
+            "scope": "window",
+            "max_inline": 5,
             "query": "Document"
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"546d9202\">\nwindow: hwnd=0x006309A0 pid=25764 process=Notepad.exe title=\"*replace_src.txt - Notepad\""
+          "note": "<untrusted_ui nonce=\"8863ec28\">\nwindow: hwnd=0x00630F5E pid=14176 process=Notepad.exe title=\"replace_src.txt - Notepad\" "
         },
         {
-          "step": 10,
+          "step": 7,
           "tool": "cu_act",
           "args": {
             "action": "set_value",
@@ -665,30 +636,62 @@
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"f63e5d0e2e8d2831\",\n  \"postHash\": \"f12f3a4f9ed39a24\",\n  \"elapsedMs\":"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"4d2f0207140e5575\",\n  \"postHash\": \"68145e542a04a788\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 8,
+          "tool": "cu_key",
+          "args": {
+            "keys_or_text": "Ctrl+S",
+            "mode": "hotkey",
+            "app": "notepad.exe",
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"68145e542a04a788\",\n  \"postHash\": \"68145e542a04a788\",\n  \"elapsedMs"
+        },
+        {
+          "step": 9,
+          "tool": "cu_tier0",
+          "args": {
+            "action": "read",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-02_yr_aqfko\\replace_src.txt"
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 10,
+          "tool": "cu_state",
+          "args": {
+            "app": "notepad.exe",
+            "query": "Text editor|TitleBar",
+            "scope": "window"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"2ab665d4\">\nwindow: hwnd=0x00630F5E pid=14176 process=Notepad.exe title=\"replace_src.txt - Notepad\" "
         },
         {
           "step": 11,
           "tool": "cu_state",
           "args": {
-            "app": "notepad",
-            "hwnd": "0x006309A0",
-            "query": "Document"
+            "app": "notepad.exe",
+            "scope": "window",
+            "query": "TabItem"
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"8bf151d2\">\nwindow: hwnd=0x006309A0 pid=25764 process=Notepad.exe title=\"replace_src.txt - Notepad\" "
+          "note": "<untrusted_ui nonce=\"72e5089a\">\nwindow: hwnd=0x00630F5E pid=14176 process=Notepad.exe title=\"replace_src.txt - Notepad\" "
         },
         {
           "step": 12,
-          "tool": "cu_key",
+          "tool": "cu_act",
           "args": {
-            "hwnd": "0x006309A0",
-            "keys_or_text": "Ctrl+S",
-            "mode": "hotkey",
+            "action": "click",
+            "ref": "e5",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"f12f3a4f9ed39a24\",\n  \"postHash\": \"f12f3a4f9ed39a24\",\n  \"elapsedMs"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"68145e542a04a788\",\n  \"postHash\": \"fcb96cbb6fb99196\",\n  \"elapsedMs\":"
         }
       ],
       "error": null
@@ -699,25 +702,26 @@
       "condition": "baseline_vision",
       "passed": true,
       "reason": "Calculator used and result 6080 found",
-      "steps": 5,
-      "wall_time_ms": 7742.07,
+      "steps": 7,
+      "wall_time_ms": 12540.54,
       "usage": {
-        "prompt_tokens": 14312,
-        "completion_tokens": 369,
-        "reasoning_tokens": 166,
-        "cached_tokens": 7296,
-        "total_tokens": 14681
+        "prompt_tokens": 38123,
+        "completion_tokens": 725,
+        "reasoning_tokens": 408,
+        "cached_tokens": 16128,
+        "total_tokens": 38848
       },
       "tier_counts": {
         "launch_app": 1,
-        "wait_seconds": 1,
-        "take_screenshot": 1,
+        "take_screenshot": 2,
+        "mouse_click": 1,
+        "press_hotkey": 1,
         "type_text": 1,
         "finish_task": 1
       },
-      "tool_calls": 5,
+      "tool_calls": 7,
       "structured_calls": 0,
-      "raw_calls": 3,
+      "raw_calls": 6,
       "trace": [
         {
           "step": 1,
@@ -730,28 +734,45 @@
         },
         {
           "step": 2,
-          "tool": "wait_seconds",
-          "args": {
-            "seconds": 2
-          },
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 3,
           "tool": "take_screenshot",
           "args": {},
           "ok": true,
           "note": ""
         },
         {
+          "step": 3,
+          "tool": "mouse_click",
+          "args": {
+            "x": 375,
+            "y": 304
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
           "step": 4,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Escape"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 5,
           "tool": "type_text",
           "args": {
             "text": "128*45+320="
           },
           "ok": true,
           "note": "CHANGED"
+        },
+        {
+          "step": 6,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
         }
       ],
       "error": null
@@ -762,26 +783,25 @@
       "condition": "compmaster_hybrid",
       "passed": true,
       "reason": "Calculator used and result 6080 found",
-      "steps": 10,
-      "wall_time_ms": 11572.51,
+      "steps": 12,
+      "wall_time_ms": 16534.15,
       "usage": {
-        "prompt_tokens": 56752,
-        "completion_tokens": 1450,
-        "reasoning_tokens": 592,
-        "cached_tokens": 49408,
-        "total_tokens": 58202
+        "prompt_tokens": 109483,
+        "completion_tokens": 1197,
+        "reasoning_tokens": 196,
+        "cached_tokens": 96512,
+        "total_tokens": 110680
       },
       "tier_counts": {
         "cu_launch": 1,
-        "cu_state": 3,
-        "cu_key": 2,
-        "cu_batch": 1,
-        "cu_act": 1,
+        "cu_state": 4,
+        "cu_batch": 3,
+        "cu_act": 2,
         "cu_tier0": 1,
         "finish_task": 1
       },
-      "tool_calls": 10,
-      "structured_calls": 9,
+      "tool_calls": 12,
+      "structured_calls": 11,
       "raw_calls": 0,
       "trace": [
         {
@@ -792,111 +812,165 @@
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 31856,\n  \"detail\": \"Launched 'calc.exe'.\",\n  \"elapsedMs\": 147.45\n}"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 4600,\n  \"detail\": \"Launched 'calc.exe'.\",\n  \"elapsedMs\": 145.29\n}"
         },
         {
           "step": 2,
           "tool": "cu_state",
           "args": {
             "app": "calc.exe",
-            "scope": "content",
-            "interactive_only": true,
             "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"3a619059\">\nwindow: hwnd=0x005A0ED6 pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
+          "note": "<untrusted_ui nonce=\"3b3707a3\">\nwindow: hwnd=0x00670F5E pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
         },
         {
           "step": 3,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "128*45+320=\n",
-            "mode": "type_text",
-            "hwnd": "0x005A0ED6",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"b5cde5811bbd3f15\",\n  \"postHash\": \"2a1a208d7d87e0c0\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 4,
-          "tool": "cu_state",
-          "args": {
-            "app": "calc.exe",
-            "scope": "content",
-            "query": "Display"
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"30c412e3\">\nwindow: hwnd=0x005A0ED6 pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
-        },
-        {
-          "step": 5,
           "tool": "cu_batch",
           "args": {
             "actions": [
               {
-                "action": "key",
-                "keys_or_text": "Escape",
-                "mode": "press_key",
-                "hwnd": "0x005A0ED6"
+                "key": "1",
+                "mode": "press_key"
               },
               {
-                "action": "key",
-                "keys_or_text": "128*45+320=",
-                "mode": "type_text",
-                "hwnd": "0x005A0ED6"
+                "key": "2",
+                "mode": "press_key"
               },
               {
-                "action": "wait_for",
-                "ms": 400
+                "key": "8",
+                "mode": "press_key"
+              },
+              {
+                "key": "*",
+                "mode": "press_key"
+              },
+              {
+                "key": "4",
+                "mode": "press_key"
               }
-            ],
-            "return_state": true
+            ]
           },
           "ok": true,
-          "note": "{\n  \"ok\": false,\n  \"completed_steps\": 1,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": false,\n      \"status\": \"REF_N"
+          "note": "{\n  \"ok\": false,\n  \"completed_steps\": 4,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGE"
+        },
+        {
+          "step": 4,
+          "tool": "cu_batch",
+          "args": {
+            "actions": [
+              {
+                "action": "invoke",
+                "ref": "e28"
+              },
+              {
+                "key": "4",
+                "mode": "press_key"
+              },
+              {
+                "key": "5",
+                "mode": "press_key"
+              },
+              {
+                "action": "invoke",
+                "ref": "e30"
+              },
+              {
+                "key": "3",
+                "mode": "press_key"
+              }
+            ]
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": false,\n  \"completed_steps\": 4,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGE"
+        },
+        {
+          "step": 5,
+          "tool": "cu_state",
+          "args": {
+            "app": "calc.exe",
+            "interactive_only": true,
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"fab46f64\">\nwindow: hwnd=0x00670F5E pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
         },
         {
           "step": 6,
           "tool": "cu_act",
           "args": {
-            "ref": "e20",
+            "ref": "e31",
             "action": "invoke",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"2a1a208d7d87e0c0\",\n  \"postHash\": \"b5cde5811bbd3f15\",\n  \"elapsedMs\":"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"243f64ce18851983\",\n  \"postHash\": \"db8ead450cd28b8a\",\n  \"elapsedMs\":"
         },
         {
           "step": 7,
-          "tool": "cu_key",
+          "tool": "cu_batch",
           "args": {
-            "hwnd": "0x005A0ED6",
-            "keys_or_text": "128*45+320=",
-            "mode": "type_text",
+            "actions": [
+              {
+                "key": "3",
+                "mode": "press_key"
+              },
+              {
+                "key": "2",
+                "mode": "press_key"
+              },
+              {
+                "key": "0",
+                "mode": "press_key"
+              }
+            ],
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"b5cde5811bbd3f15\",\n  \"postHash\": \"0bf589f4790f866a\",\n  \"elapsedMs\":"
+          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 3,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGED"
         },
         {
           "step": 8,
           "tool": "cu_state",
           "args": {
             "app": "calc.exe",
+            "interactive_only": true,
+            "query": "Equals",
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"462fc884\">\nwindow: hwnd=0x00670F5E pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
+        },
+        {
+          "step": 9,
+          "tool": "cu_act",
+          "args": {
+            "action": "invoke",
+            "ref": "e32",
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"42e156f9a57a53c7\",\n  \"postHash\": \"f2525ac7ab7c63f5\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 10,
+          "tool": "cu_state",
+          "args": {
+            "app": "calc.exe",
+            "interactive_only": true,
             "query": "Display",
             "scope": "content"
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"2b209656\">\nwindow: hwnd=0x005A0ED6 pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
+          "note": "<untrusted_ui nonce=\"f70578c5\">\nwindow: hwnd=0x00670F5E pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
         },
         {
-          "step": 9,
+          "step": 11,
           "tool": "cu_tier0",
           "args": {
             "action": "write",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-03_5tye7tst\\calc_result.txt",
-            "content": "6080\n"
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-03_0h_7vjdk\\calc_result.txt",
+            "content": "6080"
           },
           "ok": true,
           "note": "OK"
@@ -911,20 +985,20 @@
       "passed": false,
       "reason": "max_steps reached; sales_summary.json missing or unreadable",
       "steps": 12,
-      "wall_time_ms": 23652.91,
+      "wall_time_ms": 23704.77,
       "usage": {
-        "prompt_tokens": 92785,
-        "completion_tokens": 2466,
-        "reasoning_tokens": 1852,
-        "cached_tokens": 70144,
-        "total_tokens": 95251
+        "prompt_tokens": 157469,
+        "completion_tokens": 1616,
+        "reasoning_tokens": 951,
+        "cached_tokens": 100864,
+        "total_tokens": 159085
       },
       "tier_counts": {
         "launch_app": 1,
-        "take_screenshot": 2,
-        "mouse_click": 2,
-        "press_hotkey": 6,
-        "type_text": 1
+        "take_screenshot": 4,
+        "press_hotkey": 3,
+        "type_text": 2,
+        "mouse_click": 2
       },
       "tool_calls": 12,
       "structured_calls": 0,
@@ -935,7 +1009,7 @@
           "tool": "launch_app",
           "args": {
             "target": "notepad",
-            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_fgrxzh4c\\sales.csv"
+            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_ukthj_fc\\sales.csv"
           },
           "ok": true,
           "note": "LAUNCHED"
@@ -949,96 +1023,89 @@
         },
         {
           "step": 3,
-          "tool": "mouse_click",
+          "tool": "press_hotkey",
           "args": {
-            "x": 814,
-            "y": 894,
-            "button": "left"
+            "keys": "Ctrl+N"
           },
           "ok": true,
-          "note": "OK"
+          "note": "CHANGED"
         },
         {
           "step": 4,
-          "tool": "mouse_click",
+          "tool": "type_text",
           "args": {
-            "x": 765,
-            "y": 274,
-            "button": "left",
-            "double_click": true
+            "text": "{\"count\": 12, \"total\": 666}"
           },
           "ok": true,
-          "note": "OK"
+          "note": "CHANGED"
         },
         {
           "step": 5,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Ctrl+S"
+          },
+          "ok": true,
+          "note": "BLOCKED_MODAL"
+        },
+        {
+          "step": 6,
           "tool": "take_screenshot",
           "args": {},
           "ok": true,
           "note": ""
         },
         {
-          "step": 6,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Alt+Tab"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
           "step": 7,
-          "tool": "press_hotkey",
+          "tool": "mouse_click",
           "args": {
-            "keys": "Win+R"
+            "x": 704,
+            "y": 753
           },
           "ok": true,
-          "note": "NO_EFFECT"
+          "note": "OK"
         },
         {
           "step": 8,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Enter"
+            "keys": "Ctrl+A"
           },
           "ok": true,
-          "note": "CHANGED"
+          "note": "NO_EFFECT"
         },
         {
           "step": 9,
-          "tool": "type_text",
-          "args": {
-            "text": "notepad.exe \"C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_fgrxzh4c\\sales.csv\""
-          },
+          "tool": "take_screenshot",
+          "args": {},
           "ok": true,
-          "note": "CHANGED"
+          "note": ""
         },
         {
           "step": 10,
-          "tool": "press_hotkey",
+          "tool": "type_text",
           "args": {
-            "keys": "Ctrl+Z"
+            "text": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_ukthj_fc\\sales_summary.json"
           },
           "ok": true,
           "note": "CHANGED"
         },
         {
           "step": 11,
-          "tool": "press_hotkey",
+          "tool": "mouse_click",
           "args": {
-            "keys": "Enter"
+            "x": 1352,
+            "y": 910
           },
           "ok": true,
-          "note": "CHANGED"
+          "note": "OK"
         },
         {
           "step": 12,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Ctrl+Z"
-          },
+          "tool": "take_screenshot",
+          "args": {},
           "ok": true,
-          "note": "CHANGED"
+          "note": ""
         }
       ],
       "error": null
@@ -1050,28 +1117,38 @@
       "passed": true,
       "reason": "summary matches ground truth (count=12, total=666.0)",
       "steps": 5,
-      "wall_time_ms": 2819.92,
+      "wall_time_ms": 3136.4,
       "usage": {
-        "prompt_tokens": 12320,
-        "completion_tokens": 571,
-        "reasoning_tokens": 76,
-        "cached_tokens": 9472,
-        "total_tokens": 12891
+        "prompt_tokens": 14295,
+        "completion_tokens": 682,
+        "reasoning_tokens": 67,
+        "cached_tokens": 11136,
+        "total_tokens": 14977
       },
       "tier_counts": {
-        "cu_tier0": 4,
+        "cu_tier0": 5,
         "finish_task": 1
       },
-      "tool_calls": 5,
-      "structured_calls": 4,
+      "tool_calls": 6,
+      "structured_calls": 5,
       "raw_calls": 0,
       "trace": [
         {
           "step": 1,
           "tool": "cu_tier0",
           "args": {
-            "action": "csv_summary",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_gzzfkjvx\\sales.csv"
+            "action": "read",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_kvx353qm\\sales.csv"
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 1,
+          "tool": "cu_tier0",
+          "args": {
+            "action": "ls",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_kvx353qm"
           },
           "ok": true,
           "note": "OK"
@@ -1080,8 +1157,8 @@
           "step": 2,
           "tool": "cu_tier0",
           "args": {
-            "action": "read",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_gzzfkjvx\\sales.csv"
+            "action": "csv_summary",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_kvx353qm\\sales.csv"
           },
           "ok": true,
           "note": "OK"
@@ -1091,7 +1168,7 @@
           "tool": "cu_tier0",
           "args": {
             "action": "write",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_gzzfkjvx\\sales_summary.json",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_kvx353qm\\sales_summary.json",
             "content": "{\"count\": 12, \"total\": 666}"
           },
           "ok": true,
@@ -1102,7 +1179,7 @@
           "tool": "cu_tier0",
           "args": {
             "action": "read",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_gzzfkjvx\\sales_summary.json"
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-04_kvx353qm\\sales_summary.json"
           },
           "ok": true,
           "note": "OK"
@@ -1117,630 +1194,19 @@
       "passed": false,
       "reason": "max_steps reached; form state mismatch: None",
       "steps": 12,
-      "wall_time_ms": 29522.11,
+      "wall_time_ms": 24876.08,
       "usage": {
-        "prompt_tokens": 68540,
-        "completion_tokens": 3783,
-        "reasoning_tokens": 3256,
-        "cached_tokens": 53632,
-        "total_tokens": 72323
+        "prompt_tokens": 134131,
+        "completion_tokens": 1644,
+        "reasoning_tokens": 1137,
+        "cached_tokens": 98176,
+        "total_tokens": 135775
       },
       "tier_counts": {
-        "mouse_click": 5,
+        "press_hotkey": 5,
+        "mouse_click": 3,
         "take_screenshot": 2,
-        "type_text": 3,
-        "press_hotkey": 2
-      },
-      "tool_calls": 12,
-      "structured_calls": 0,
-      "raw_calls": 12,
-      "trace": [
-        {
-          "step": 1,
-          "tool": "mouse_click",
-          "args": {
-            "x": 822,
-            "y": 891
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 2,
-          "tool": "mouse_click",
-          "args": {
-            "x": 1144,
-            "y": 258
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 3,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 4,
-          "tool": "mouse_click",
-          "args": {
-            "x": 183,
-            "y": 441
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 5,
-          "tool": "type_text",
-          "args": {
-            "text": "a@bench.local"
-          },
-          "ok": true,
-          "note": "CHANGED"
-        },
-        {
-          "step": 6,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Shift+Tab"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
-          "step": 7,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 8,
-          "tool": "mouse_click",
-          "args": {
-            "x": 120,
-            "y": 278
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 9,
-          "tool": "type_text",
-          "args": {
-            "text": "a@bench.local"
-          },
-          "ok": true,
-          "note": "CHANGED"
-        },
-        {
-          "step": 10,
-          "tool": "mouse_click",
-          "args": {
-            "x": 120,
-            "y": 428
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 11,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Ctrl+A"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
-          "step": 12,
-          "tool": "type_text",
-          "args": {
-            "text": "WAA-05"
-          },
-          "ok": true,
-          "note": "CHANGED"
-        }
-      ],
-      "error": null
-    },
-    {
-      "task_id": "WAA-05",
-      "domain": "WAA-05 (browser: chrome.exe)",
-      "condition": "compmaster_hybrid",
-      "passed": true,
-      "reason": "form state matches expected values",
-      "steps": 12,
-      "wall_time_ms": 18744.33,
-      "usage": {
-        "prompt_tokens": 60606,
-        "completion_tokens": 1213,
-        "reasoning_tokens": 87,
-        "cached_tokens": 52608,
-        "total_tokens": 61819
-      },
-      "tier_counts": {
-        "cu_launch": 1,
-        "cu_state": 4,
-        "cu_act": 8,
-        "finish_task": 1
-      },
-      "tool_calls": 14,
-      "structured_calls": 13,
-      "raw_calls": 0,
-      "trace": [
-        {
-          "step": 1,
-          "tool": "cu_launch",
-          "args": {
-            "target": "chrome.exe",
-            "args": "http://127.0.0.1:58428/form",
-            "return_state": true,
-            "wait_ms": 3000
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 13764,\n  \"detail\": \"Launched 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Applic"
-        },
-        {
-          "step": 2,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "scope": "content",
-            "interactive_only": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"5be399f0\">\nwindow: hwnd=0x00920EB2 pid=13764 process=chrome.exe title=\"CompMaster Bench - Registrat"
-        },
-        {
-          "step": 3,
-          "tool": "cu_act",
-          "args": {
-            "ref": "e3",
-            "action": "set_value",
-            "val": "Nguyen Van A"
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"cf36d56b21853cac\",\n  \"postHash\": \"ef012392f7bcc7b1\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 3,
-          "tool": "cu_act",
-          "args": {
-            "ref": "e5",
-            "action": "set_value",
-            "val": "a@bench.local"
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"ef012392f7bcc7b1\",\n  \"postHash\": \"347bbaf7ce80c9bd\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 3,
-          "tool": "cu_act",
-          "args": {
-            "ref": "e9",
-            "action": "set_value",
-            "val": "WAA-05"
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"347bbaf7ce80c9bd\",\n  \"postHash\": \"85cd51c43afcb4fa\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 4,
-          "tool": "cu_act",
-          "args": {
-            "action": "select",
-            "ref": "e7",
-            "val": "Engineer",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": false,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"85cd51c43afcb4fa\",\n  \"postHash\": \"85cd51c43afcb4fa\",\n  \"elapsedM"
-        },
-        {
-          "step": 5,
-          "tool": "cu_act",
-          "args": {
-            "action": "set_value",
-            "ref": "e7",
-            "return_state": true,
-            "val": "Engineer"
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"85cd51c43afcb4fa\",\n  \"postHash\": \"85cd51c43afcb4fa\",\n  \"elapsedMs"
-        },
-        {
-          "step": 6,
-          "tool": "cu_act",
-          "args": {
-            "action": "click",
-            "ref": "e7",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"85cd51c43afcb4fa\",\n  \"postHash\": \"3401559d700050b3\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 7,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "interactive_only": true,
-            "scope": "content"
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"5a24b0c8\">\nwindow: hwnd=0x00920EB2 pid=13764 process=chrome.exe title=\"CompMaster Bench - Registrat"
-        },
-        {
-          "step": 8,
-          "tool": "cu_act",
-          "args": {
-            "action": "click",
-            "ref": "e9",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"3401559d700050b3\",\n  \"postHash\": \"c06105b41a960738\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 9,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "interactive_only": true,
-            "scope": "content"
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"14fe1e1d\">\nwindow: hwnd=0x00920EB2 pid=13764 process=chrome.exe title=\"CompMaster Bench - Registrat"
-        },
-        {
-          "step": 10,
-          "tool": "cu_act",
-          "args": {
-            "action": "click",
-            "ref": "e14",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"c06105b41a960738\",\n  \"postHash\": \"336432541161c8c2\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 11,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "scope": "content"
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"375c7218\">\nwindow: hwnd=0x00920EB2 pid=13764 process=chrome.exe title=\"CompMaster Bench - Registrat"
-        }
-      ],
-      "error": null
-    },
-    {
-      "task_id": "WAA-06",
-      "domain": "WAA-06 (browser: chrome.exe)",
-      "condition": "baseline_vision",
-      "passed": false,
-      "reason": "max_steps reached; table state missing",
-      "steps": 12,
-      "wall_time_ms": 74068.46,
-      "usage": {
-        "prompt_tokens": 86648,
-        "completion_tokens": 2249,
-        "reasoning_tokens": 1760,
-        "cached_tokens": 64000,
-        "total_tokens": 88897
-      },
-      "tier_counts": {
-        "press_hotkey": 5,
-        "mouse_click": 3,
-        "take_screenshot": 3,
-        "type_text": 1
-      },
-      "tool_calls": 12,
-      "structured_calls": 0,
-      "raw_calls": 12,
-      "trace": [
-        {
-          "step": 1,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "ctrl+l"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
-          "step": 2,
-          "tool": "mouse_click",
-          "args": {
-            "x": 750,
-            "y": 93
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 3,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "ctrl+a"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
-          "step": 4,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Esc"
-          },
-          "ok": true,
-          "note": "CHANGED"
-        },
-        {
-          "step": 5,
-          "tool": "mouse_click",
-          "args": {
-            "x": 1875,
-            "y": 195
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 6,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 7,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "ctrl+l"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
-          "step": 8,
-          "tool": "type_text",
-          "args": {
-            "text": "http://127.0.0.1:58428/table"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
-          "step": 9,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 10,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Enter"
-          },
-          "ok": true,
-          "note": "CHANGED"
-        },
-        {
-          "step": 11,
-          "tool": "mouse_click",
-          "args": {
-            "x": 105,
-            "y": 248
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 12,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        }
-      ],
-      "error": null
-    },
-    {
-      "task_id": "WAA-06",
-      "domain": "WAA-06 (browser: chrome.exe)",
-      "condition": "compmaster_hybrid",
-      "passed": false,
-      "reason": "max_steps reached; table state missing",
-      "steps": 12,
-      "wall_time_ms": 29686.96,
-      "usage": {
-        "prompt_tokens": 88333,
-        "completion_tokens": 1359,
-        "reasoning_tokens": 326,
-        "cached_tokens": 74752,
-        "total_tokens": 89692
-      },
-      "tier_counts": {
-        "cu_launch": 1,
-        "cu_state": 6,
-        "cu_act": 4,
-        "cu_key": 1
-      },
-      "tool_calls": 12,
-      "structured_calls": 12,
-      "raw_calls": 0,
-      "trace": [
-        {
-          "step": 1,
-          "tool": "cu_launch",
-          "args": {
-            "target": "chrome.exe",
-            "args": "http://127.0.0.1:58428/table",
-            "return_state": true,
-            "wait_ms": 3000
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 22684,\n  \"detail\": \"Launched 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Applic"
-        },
-        {
-          "step": 2,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "scope": "content",
-            "interactive_only": true,
-            "return_state": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"b528808d\">\nwindow: hwnd=0x001F06F8 pid=22684 process=chrome.exe title=\"CompMaster Bench - Inventory"
-        },
-        {
-          "step": 3,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "scope": "content",
-            "query": "table row price status active",
-            "max_inline": 200
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"23b6758a\">\nwindow: hwnd=0x001F06F8 pid=22684 process=chrome.exe title=\"CompMaster Bench - Inventory"
-        },
-        {
-          "step": 4,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "scope": "content",
-            "vision": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"858c3dba\">\nwindow: hwnd=0x001F06F8 pid=22684 process=chrome.exe title=\"CompMaster Bench - Inventory"
-        },
-        {
-          "step": 5,
-          "tool": "cu_act",
-          "args": {
-            "ref": "e3",
-            "action": "value",
-            "val": "active",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": false,\n  \"status\": \"UNSUPPORTED_ACTION\",\n  \"preHash\": \"7c892f8ad956adb4\",\n  \"postHash\": \"7c892f8ad956adb4\",\n  "
-        },
-        {
-          "step": 6,
-          "tool": "cu_act",
-          "args": {
-            "action": "expand",
-            "ref": "e3",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"7c892f8ad956adb4\",\n  \"postHash\": \"ee44c61d04c28054\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 7,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "interactive_only": true,
-            "scope": "content",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"3f8f1078\">\nwindow: hwnd=0x001F06F8 pid=22684 process=chrome.exe title=\"CompMaster Bench - Inventory"
-        },
-        {
-          "step": 8,
-          "tool": "cu_act",
-          "args": {
-            "action": "select",
-            "ref": "e5",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"ee44c61d04c28054\",\n  \"postHash\": \"3aed07b2fdbb799c\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 9,
-          "tool": "cu_act",
-          "args": {
-            "action": "invoke",
-            "ref": "e7",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"3aed07b2fdbb799c\",\n  \"postHash\": \"e277304aaaeaca4b\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 10,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "scope": "content",
-            "vision": true,
-            "max_inline": 120
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"1ea8a237\">\nwindow: hwnd=0x001F06F8 pid=22684 process=chrome.exe title=\"CompMaster Bench - Inventory"
-        },
-        {
-          "step": 11,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "END",
-            "mode": "press_key",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"e277304aaaeaca4b\",\n  \"postHash\": \"6707039f582928e0\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 12,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome",
-            "interactive_only": true,
-            "scope": "content",
-            "vision": true,
-            "return_state": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"a0dfc4c7\">\nwindow: hwnd=0x001F06F8 pid=22684 process=chrome.exe title=\"CompMaster Bench - Inventory"
-        }
-      ],
-      "error": null
-    },
-    {
-      "task_id": "WAA-07",
-      "domain": "WAA-07 (browser: chrome.exe)",
-      "condition": "baseline_vision",
-      "passed": false,
-      "reason": "max_steps reached; wizard state mismatch: None",
-      "steps": 12,
-      "wall_time_ms": 21148.0,
-      "usage": {
-        "prompt_tokens": 133493,
-        "completion_tokens": 1051,
-        "reasoning_tokens": 528,
-        "cached_tokens": 92288,
-        "total_tokens": 134544
-      },
-      "tier_counts": {
-        "press_hotkey": 5,
-        "mouse_click": 3,
-        "take_screenshot": 3,
-        "type_text": 1
+        "type_text": 2
       },
       "tool_calls": 12,
       "structured_calls": 0,
@@ -1759,8 +1225,8 @@
           "step": 2,
           "tool": "mouse_click",
           "args": {
-            "x": 712,
-            "y": 94
+            "x": 1008,
+            "y": 90
           },
           "ok": true,
           "note": "OK"
@@ -1787,8 +1253,262 @@
           "step": 5,
           "tool": "mouse_click",
           "args": {
-            "x": 1876,
+            "x": 1860,
             "y": 195
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 6,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
+        },
+        {
+          "step": 7,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Ctrl+L"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 8,
+          "tool": "type_text",
+          "args": {
+            "text": "http://127.0.0.1:54198/form"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 9,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
+        },
+        {
+          "step": 10,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Enter"
+          },
+          "ok": true,
+          "note": "CHANGED"
+        },
+        {
+          "step": 11,
+          "tool": "mouse_click",
+          "args": {
+            "x": 123,
+            "y": 232
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 12,
+          "tool": "type_text",
+          "args": {
+            "text": "Nguyen Van A"
+          },
+          "ok": true,
+          "note": "CHANGED"
+        }
+      ],
+      "error": null
+    },
+    {
+      "task_id": "WAA-05",
+      "domain": "WAA-05 (browser: chrome.exe)",
+      "condition": "compmaster_hybrid",
+      "passed": true,
+      "reason": "form state matches expected values",
+      "steps": 7,
+      "wall_time_ms": 11239.05,
+      "usage": {
+        "prompt_tokens": 30566,
+        "completion_tokens": 746,
+        "reasoning_tokens": 53,
+        "cached_tokens": 23552,
+        "total_tokens": 31312
+      },
+      "tier_counts": {
+        "cu_launch": 1,
+        "cu_state": 3,
+        "cu_batch": 2,
+        "finish_task": 1
+      },
+      "tool_calls": 7,
+      "structured_calls": 6,
+      "raw_calls": 0,
+      "trace": [
+        {
+          "step": 1,
+          "tool": "cu_launch",
+          "args": {
+            "target": "chrome.exe",
+            "args": "http://127.0.0.1:54198/form",
+            "return_state": true,
+            "wait_ms": 3000
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 2724,\n  \"detail\": \"Launched 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Applica"
+        },
+        {
+          "step": 2,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome.exe",
+            "scope": "content",
+            "interactive_only": true
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"740e78a5\">\nwindow: hwnd=0x00B30EF2 pid=2724 process=chrome.exe title=\"CompMaster Bench - Registrati"
+        },
+        {
+          "step": 3,
+          "tool": "cu_batch",
+          "args": {
+            "actions": [
+              {
+                "ref": "e3",
+                "action": "set_value",
+                "val": "Nguyen Van A"
+              },
+              {
+                "ref": "e5",
+                "action": "set_value",
+                "val": "a@bench.local"
+              },
+              {
+                "ref": "e9",
+                "action": "set_value",
+                "val": "WAA-05"
+              },
+              {
+                "ref": "e7",
+                "action": "expand"
+              }
+            ],
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 4,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGED"
+        },
+        {
+          "step": 4,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome.exe",
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"7f4876d1\">\nwindow: hwnd=0x00B30EF2 pid=2724 process=chrome.exe title=\"CompMaster Bench - Registrati"
+        },
+        {
+          "step": 5,
+          "tool": "cu_batch",
+          "args": {
+            "actions": [
+              {
+                "action": "select",
+                "ref": "e9"
+              },
+              {
+                "action": "invoke",
+                "ref": "e14"
+              }
+            ],
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 2,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGED"
+        },
+        {
+          "step": 6,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome.exe",
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"55f29345\">\nwindow: hwnd=0x00B30EF2 pid=2724 process=chrome.exe title=\"CompMaster Bench - Registrati"
+        }
+      ],
+      "error": null
+    },
+    {
+      "task_id": "WAA-06",
+      "domain": "WAA-06 (browser: chrome.exe)",
+      "condition": "baseline_vision",
+      "passed": false,
+      "reason": "max_steps reached; table state missing",
+      "steps": 12,
+      "wall_time_ms": 15074.06,
+      "usage": {
+        "prompt_tokens": 55822,
+        "completion_tokens": 912,
+        "reasoning_tokens": 364,
+        "cached_tokens": 36864,
+        "total_tokens": 56734
+      },
+      "tier_counts": {
+        "mouse_click": 5,
+        "press_hotkey": 3,
+        "take_screenshot": 3,
+        "type_text": 1
+      },
+      "tool_calls": 12,
+      "structured_calls": 0,
+      "raw_calls": 12,
+      "trace": [
+        {
+          "step": 1,
+          "tool": "mouse_click",
+          "args": {
+            "x": 730,
+            "y": 94
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 2,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Ctrl+A"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 3,
+          "tool": "mouse_click",
+          "args": {
+            "x": 450,
+            "y": 94
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 4,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
+        },
+        {
+          "step": 5,
+          "tool": "mouse_click",
+          "args": {
+            "x": 465,
+            "y": 94
           },
           "ok": true,
           "note": "OK"
@@ -1804,8 +1524,8 @@
           "step": 7,
           "tool": "mouse_click",
           "args": {
-            "x": 450,
-            "y": 94
+            "x": 300,
+            "y": 93
           },
           "ok": true,
           "note": "OK"
@@ -1814,16 +1534,16 @@
           "step": 8,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Ctrl+A"
+            "keys": "Ctrl+L"
           },
           "ok": true,
           "note": "NO_EFFECT"
         },
         {
           "step": 9,
-          "tool": "press_hotkey",
+          "tool": "type_text",
           "args": {
-            "keys": "Ctrl+L"
+            "text": "http://127.0.0.1:54198/table"
           },
           "ok": true,
           "note": "NO_EFFECT"
@@ -1837,43 +1557,47 @@
         },
         {
           "step": 11,
-          "tool": "type_text",
+          "tool": "press_hotkey",
           "args": {
-            "text": "http://127.0.0.1:58428/wizard"
+            "keys": "Enter"
           },
           "ok": true,
-          "note": "NO_EFFECT"
+          "note": "CHANGED"
         },
         {
           "step": 12,
-          "tool": "take_screenshot",
-          "args": {},
+          "tool": "mouse_click",
+          "args": {
+            "x": 70,
+            "y": 248
+          },
           "ok": true,
-          "note": ""
+          "note": "OK"
         }
       ],
       "error": null
     },
     {
-      "task_id": "WAA-07",
-      "domain": "WAA-07 (browser: chrome.exe)",
+      "task_id": "WAA-06",
+      "domain": "WAA-06 (browser: chrome.exe)",
       "condition": "compmaster_hybrid",
       "passed": true,
-      "reason": "max_steps reached; wizard state matches expected values",
+      "reason": "max_steps reached; submitted_sum matches expected 1453",
       "steps": 12,
-      "wall_time_ms": 15540.31,
+      "wall_time_ms": 14736.53,
       "usage": {
-        "prompt_tokens": 54538,
-        "completion_tokens": 993,
-        "reasoning_tokens": 26,
-        "cached_tokens": 47488,
-        "total_tokens": 55531
+        "prompt_tokens": 80381,
+        "completion_tokens": 1097,
+        "reasoning_tokens": 133,
+        "cached_tokens": 66560,
+        "total_tokens": 81478
       },
       "tier_counts": {
         "cu_launch": 1,
-        "cu_state": 5,
-        "cu_batch": 1,
-        "cu_act": 5
+        "cu_state": 6,
+        "cu_act": 1,
+        "cu_batch": 2,
+        "cu_key": 2
       },
       "tool_calls": 12,
       "structured_calls": 12,
@@ -1884,23 +1608,335 @@
           "tool": "cu_launch",
           "args": {
             "target": "chrome.exe",
-            "args": "http://127.0.0.1:58428/wizard",
+            "args": "http://127.0.0.1:54198/table",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 26700,\n  \"detail\": \"Launched 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Applic"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 7172,\n  \"detail\": \"Launched 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Applica"
         },
         {
           "step": 2,
           "tool": "cu_state",
           "args": {
-            "app": "chrome.exe",
+            "app": "chrome",
             "scope": "content",
-            "interactive_only": true,
+            "interactive_only": true
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"78f9c1ba\">\nwindow: hwnd=0x000E0E50 pid=7172 process=chrome.exe title=\"CompMaster Bench - Inventory "
+        },
+        {
+          "step": 3,
+          "tool": "cu_act",
+          "args": {
+            "ref": "e3",
+            "action": "expand",
             "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"54ff63b8\">\nwindow: hwnd=0x006A0A3E pid=26700 process=chrome.exe title=\"CompMaster Bench - Setup Wiz"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"81ea48e17414d2db\",\n  \"postHash\": \"4db332ef1155e164\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 4,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome",
+            "interactive_only": true,
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"c9234097\">\nwindow: hwnd=0x000E0E50 pid=7172 process=chrome.exe title=\"CompMaster Bench - Inventory "
+        },
+        {
+          "step": 5,
+          "tool": "cu_batch",
+          "args": {
+            "actions": [
+              {
+                "ref": "e5",
+                "action": "select"
+              },
+              {
+                "ref": "e7",
+                "action": "invoke"
+              }
+            ],
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 2,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGED"
+        },
+        {
+          "step": 6,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome",
+            "scope": "content",
+            "max_inline": 200
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"74ed604d\">\nwindow: hwnd=0x000E0E50 pid=7172 process=chrome.exe title=\"CompMaster Bench - Inventory "
+        },
+        {
+          "step": 7,
+          "tool": "cu_key",
+          "args": {
+            "keys_or_text": "PageDown",
+            "mode": "press_key",
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"46ecfb6f03993c81\",\n  \"postHash\": \"2b5f3ca5127d66af\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 8,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome",
+            "interactive_only": true,
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"195120af\">\nwindow: hwnd=0x000E0E50 pid=7172 process=chrome.exe title=\"CompMaster Bench - Inventory "
+        },
+        {
+          "step": 9,
+          "tool": "cu_batch",
+          "args": {
+            "actions": [
+              {
+                "ref": "e82",
+                "action": "set_value",
+                "val": "1453"
+              },
+              {
+                "ref": "e83",
+                "action": "invoke"
+              }
+            ],
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 2,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGED"
+        },
+        {
+          "step": 10,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome",
+            "scope": "content",
+            "query": "result"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"9634793f\">\nwindow: hwnd=0x000E0E50 pid=7172 process=chrome.exe title=\"CompMaster Bench - Inventory "
+        },
+        {
+          "step": 11,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome",
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"9d9c30bc\">\nwindow: hwnd=0x000E0E50 pid=7172 process=chrome.exe title=\"CompMaster Bench - Inventory "
+        },
+        {
+          "step": 12,
+          "tool": "cu_key",
+          "args": {
+            "keys_or_text": "End",
+            "mode": "press_key",
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"fcc5179501dc0278\",\n  \"postHash\": \"98d5074277c4967e\",\n  \"elapsedMs\":"
+        }
+      ],
+      "error": null
+    },
+    {
+      "task_id": "WAA-07",
+      "domain": "WAA-07 (browser: chrome.exe)",
+      "condition": "baseline_vision",
+      "passed": false,
+      "reason": "max_steps reached; wizard state mismatch: None",
+      "steps": 12,
+      "wall_time_ms": 18213.01,
+      "usage": {
+        "prompt_tokens": 163669,
+        "completion_tokens": 1179,
+        "reasoning_tokens": 593,
+        "cached_tokens": 121984,
+        "total_tokens": 164848
+      },
+      "tier_counts": {
+        "mouse_click": 4,
+        "press_hotkey": 4,
+        "take_screenshot": 2,
+        "type_text": 2
+      },
+      "tool_calls": 12,
+      "structured_calls": 0,
+      "raw_calls": 12,
+      "trace": [
+        {
+          "step": 1,
+          "tool": "mouse_click",
+          "args": {
+            "x": 518,
+            "y": 93
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 2,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Ctrl+A"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 3,
+          "tool": "mouse_click",
+          "args": {
+            "x": 518,
+            "y": 93
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 4,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Ctrl+A"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 5,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Ctrl+L"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 6,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
+        },
+        {
+          "step": 7,
+          "tool": "type_text",
+          "args": {
+            "text": "http://127.0.0.1:54198/wizard"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 8,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
+        },
+        {
+          "step": 9,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Enter"
+          },
+          "ok": true,
+          "note": "CHANGED"
+        },
+        {
+          "step": 10,
+          "tool": "mouse_click",
+          "args": {
+            "x": 200,
+            "y": 279
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 11,
+          "tool": "type_text",
+          "args": {
+            "text": "CompMaster"
+          },
+          "ok": true,
+          "note": "CHANGED"
+        },
+        {
+          "step": 12,
+          "tool": "mouse_click",
+          "args": {
+            "x": 284,
+            "y": 279
+          },
+          "ok": true,
+          "note": "OK"
+        }
+      ],
+      "error": null
+    },
+    {
+      "task_id": "WAA-07",
+      "domain": "WAA-07 (browser: chrome.exe)",
+      "condition": "compmaster_hybrid",
+      "passed": true,
+      "reason": "wizard state matches expected values",
+      "steps": 11,
+      "wall_time_ms": 11565.13,
+      "usage": {
+        "prompt_tokens": 51166,
+        "completion_tokens": 886,
+        "reasoning_tokens": 0,
+        "cached_tokens": 43904,
+        "total_tokens": 52052
+      },
+      "tier_counts": {
+        "cu_launch": 1,
+        "cu_state": 5,
+        "cu_batch": 2,
+        "cu_act": 2,
+        "finish_task": 1
+      },
+      "tool_calls": 11,
+      "structured_calls": 10,
+      "raw_calls": 0,
+      "trace": [
+        {
+          "step": 1,
+          "tool": "cu_launch",
+          "args": {
+            "target": "chrome.exe",
+            "args": "http://127.0.0.1:54198/wizard",
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 5572,\n  \"detail\": \"Launched 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Applica"
+        },
+        {
+          "step": 2,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome",
+            "scope": "content",
+            "interactive_only": true
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"fcb352ed\">\nwindow: hwnd=0x00FE0F6E pid=5572 process=chrome.exe title=\"CompMaster Bench - Setup Wiza"
         },
         {
           "step": 3,
@@ -1926,93 +1962,66 @@
           "step": 4,
           "tool": "cu_state",
           "args": {
-            "app": "chrome.exe",
+            "app": "chrome",
             "scope": "content",
             "interactive_only": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"b0617943\">\nwindow: hwnd=0x006A0A3E pid=26700 process=chrome.exe title=\"CompMaster Bench - Setup Wiz"
+          "note": "<untrusted_ui nonce=\"5930dabe\">\nwindow: hwnd=0x00FE0F6E pid=5572 process=chrome.exe title=\"CompMaster Bench - Setup Wiza"
         },
         {
           "step": 5,
           "tool": "cu_act",
           "args": {
             "ref": "e3",
-            "action": "set_value",
-            "val": "APAC",
+            "action": "expand",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"d93556899da94b00\",\n  \"postHash\": \"d93556899da94b00\",\n  \"elapsedMs"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"6eb2ef02ff9392c7\",\n  \"postHash\": \"7f4d7eb8e1fb65dc\",\n  \"elapsedMs\":"
         },
         {
           "step": 6,
-          "tool": "cu_act",
+          "tool": "cu_state",
           "args": {
-            "action": "expand",
-            "ref": "e3",
-            "return_state": true
+            "app": "chrome",
+            "scope": "content"
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"d93556899da94b00\",\n  \"postHash\": \"f785a63510f40b3e\",\n  \"elapsedMs\":"
+          "note": "<untrusted_ui nonce=\"df2c48d3\">\nwindow: hwnd=0x00FE0F6E pid=5572 process=chrome.exe title=\"CompMaster Bench - Setup Wiza"
         },
         {
           "step": 7,
-          "tool": "cu_state",
+          "tool": "cu_batch",
           "args": {
-            "app": "chrome.exe",
-            "scope": "content",
-            "interactive_only": true
+            "actions": [
+              {
+                "action": "select",
+                "ref": "e6"
+              },
+              {
+                "action": "invoke",
+                "ref": "e7"
+              }
+            ],
+            "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"cc2d04b1\">\nwindow: hwnd=0x006A0A3E pid=26700 process=chrome.exe title=\"CompMaster Bench - Setup Wiz"
+          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 2,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGED"
         },
         {
           "step": 8,
-          "tool": "cu_act",
+          "tool": "cu_state",
           "args": {
-            "action": "select",
-            "ref": "e6",
-            "return_state": true
+            "app": "chrome",
+            "scope": "content",
+            "interactive_only": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"f785a63510f40b3e\",\n  \"postHash\": \"a61874df1fc61efc\",\n  \"elapsedMs\":"
+          "note": "<untrusted_ui nonce=\"22d5b27e\">\nwindow: hwnd=0x00FE0F6E pid=5572 process=chrome.exe title=\"CompMaster Bench - Setup Wiza"
         },
         {
           "step": 9,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome.exe",
-            "scope": "content",
-            "interactive_only": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"827e4f31\">\nwindow: hwnd=0x006A0A3E pid=26700 process=chrome.exe title=\"CompMaster Bench - Setup Wiz"
-        },
-        {
-          "step": 10,
-          "tool": "cu_act",
-          "args": {
-            "action": "invoke",
-            "ref": "e7",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"a61874df1fc61efc\",\n  \"postHash\": \"660b18817425d455\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 11,
-          "tool": "cu_state",
-          "args": {
-            "app": "chrome.exe",
-            "scope": "content",
-            "interactive_only": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"070e914d\">\nwindow: hwnd=0x006A0A3E pid=26700 process=chrome.exe title=\"CompMaster Bench - Setup Wiz"
-        },
-        {
-          "step": 12,
           "tool": "cu_act",
           "args": {
             "action": "invoke",
@@ -2020,7 +2029,17 @@
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"660b18817425d455\",\n  \"postHash\": \"099aed64c37e3f54\",\n  \"elapsedMs\":"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"8e2e1a02a3d7b182\",\n  \"postHash\": \"3e0a34def20bfaf1\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 10,
+          "tool": "cu_state",
+          "args": {
+            "app": "chrome",
+            "scope": "content"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"4f5ae135\">\nwindow: hwnd=0x00FE0F6E pid=5572 process=chrome.exe title=\"CompMaster Bench - Setup Wiza"
         }
       ],
       "error": null
@@ -2032,30 +2051,29 @@
       "passed": false,
       "reason": "max_steps reached; downloads/sample_report.txt not found",
       "steps": 12,
-      "wall_time_ms": 22934.96,
+      "wall_time_ms": 25880.21,
       "usage": {
-        "prompt_tokens": 130016,
-        "completion_tokens": 981,
-        "reasoning_tokens": 528,
-        "cached_tokens": 100224,
-        "total_tokens": 130997
+        "prompt_tokens": 65114,
+        "completion_tokens": 2338,
+        "reasoning_tokens": 1806,
+        "cached_tokens": 50304,
+        "total_tokens": 67452
       },
       "tier_counts": {
-        "press_hotkey": 3,
-        "mouse_click": 2,
-        "type_text": 1,
-        "take_screenshot": 4,
-        "wait_seconds": 2
+        "press_hotkey": 4,
+        "mouse_click": 4,
+        "type_text": 2,
+        "take_screenshot": 2
       },
       "tool_calls": 12,
       "structured_calls": 0,
-      "raw_calls": 10,
+      "raw_calls": 12,
       "trace": [
         {
           "step": 1,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Ctrl+L"
+            "keys": "CTRL+L"
           },
           "ok": true,
           "note": "NO_EFFECT"
@@ -2065,7 +2083,7 @@
           "tool": "mouse_click",
           "args": {
             "x": 675,
-            "y": 93
+            "y": 92
           },
           "ok": true,
           "note": "OK"
@@ -2074,26 +2092,29 @@
           "step": 3,
           "tool": "type_text",
           "args": {
-            "text": "http://127.0.0.1:58428/download"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
-          "step": 4,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 5,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Enter"
+            "text": "http://127.0.0.1:54198/download"
           },
           "ok": true,
           "note": "CHANGED"
+        },
+        {
+          "step": 4,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "ESC"
+          },
+          "ok": true,
+          "note": "CHANGED"
+        },
+        {
+          "step": 5,
+          "tool": "mouse_click",
+          "args": {
+            "x": 1857,
+            "y": 178
+          },
+          "ok": true,
+          "note": "OK"
         },
         {
           "step": 6,
@@ -2104,22 +2125,22 @@
         },
         {
           "step": 7,
-          "tool": "mouse_click",
+          "tool": "press_hotkey",
           "args": {
-            "x": 195,
-            "y": 321
+            "keys": "ALT+D"
           },
           "ok": true,
-          "note": "OK"
+          "note": "NO_EFFECT"
         },
         {
           "step": 8,
-          "tool": "wait_seconds",
+          "tool": "mouse_click",
           "args": {
-            "seconds": 2
+            "x": 1876,
+            "y": 195
           },
           "ok": true,
-          "note": ""
+          "note": "OK"
         },
         {
           "step": 9,
@@ -2132,26 +2153,29 @@
           "step": 10,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Ctrl+J"
+            "keys": "ALT+D"
           },
           "ok": true,
-          "note": "CHANGED"
+          "note": "NO_EFFECT"
         },
         {
           "step": 11,
-          "tool": "wait_seconds",
+          "tool": "type_text",
           "args": {
-            "seconds": 2
+            "text": "http://127.0.0.1:54198/download"
           },
           "ok": true,
-          "note": ""
+          "note": "NO_EFFECT"
         },
         {
           "step": 12,
-          "tool": "take_screenshot",
-          "args": {},
+          "tool": "mouse_click",
+          "args": {
+            "x": 600,
+            "y": 90
+          },
           "ok": true,
-          "note": ""
+          "note": "OK"
         }
       ],
       "error": null
@@ -2162,24 +2186,24 @@
       "condition": "compmaster_hybrid",
       "passed": true,
       "reason": "download verified (hash + hit count)",
-      "steps": 6,
-      "wall_time_ms": 10578.64,
+      "steps": 7,
+      "wall_time_ms": 10418.21,
       "usage": {
-        "prompt_tokens": 16870,
-        "completion_tokens": 706,
-        "reasoning_tokens": 112,
-        "cached_tokens": 13440,
-        "total_tokens": 17576
+        "prompt_tokens": 26146,
+        "completion_tokens": 737,
+        "reasoning_tokens": 60,
+        "cached_tokens": 20864,
+        "total_tokens": 26883
       },
       "tier_counts": {
         "cu_launch": 1,
-        "cu_state": 1,
+        "cu_state": 2,
         "cu_act": 1,
         "cu_tier0": 2,
         "finish_task": 1
       },
-      "tool_calls": 6,
-      "structured_calls": 5,
+      "tool_calls": 7,
+      "structured_calls": 6,
       "raw_calls": 0,
       "trace": [
         {
@@ -2187,11 +2211,12 @@
           "tool": "cu_launch",
           "args": {
             "target": "chrome.exe",
-            "args": "--new-window http://127.0.0.1:58428/download",
-            "return_state": true
+            "args": "http://127.0.0.1:54198/download",
+            "return_state": true,
+            "approved": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 14500,\n  \"detail\": \"Launched 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Applic"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 18024,\n  \"detail\": \"Launched 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Applic"
         },
         {
           "step": 2,
@@ -2202,35 +2227,47 @@
             "interactive_only": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"ceba26a7\">\nwindow: hwnd=0x009D0F40 pid=14500 process=chrome.exe title=\"CompMaster Bench - File Down"
+          "note": "<untrusted_ui nonce=\"687aa225\">\nwindow: hwnd=0x00A60A30 pid=18024 process=chrome.exe title=\"CompMaster Bench - File Down"
         },
         {
           "step": 3,
           "tool": "cu_act",
           "args": {
             "ref": "e2",
-            "action": "click",
-            "return_state": true
+            "action": "invoke",
+            "return_state": true,
+            "approved": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"1132961f6dc83ece\",\n  \"postHash\": \"1132961f6dc83ece\",\n  \"elapsedMs"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"74e98ffd54f62659\",\n  \"postHash\": \"44a79a546f9bf10a\",\n  \"elapsedMs\":"
         },
         {
           "step": 4,
-          "tool": "cu_tier0",
+          "tool": "cu_state",
           "args": {
-            "action": "ls",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-08_vt30o071\\downloads"
+            "app": "chrome.exe",
+            "scope": "window",
+            "interactive_only": true
           },
           "ok": true,
-          "note": "OK"
+          "note": "<untrusted_ui nonce=\"7a181f7c\">\nwindow: hwnd=0x00A60A30 pid=18024 process=chrome.exe title=\"CompMaster Bench - File Down"
         },
         {
           "step": 5,
           "tool": "cu_tier0",
           "args": {
+            "action": "ls",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-08_b9sfnwov\\downloads"
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 6,
+          "tool": "cu_tier0",
+          "args": {
             "action": "read",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-08_vt30o071\\downloads\\sample_report.txt"
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-08_b9sfnwov\\downloads\\sample_report.txt"
           },
           "ok": true,
           "note": "OK"
@@ -2245,18 +2282,18 @@
       "passed": false,
       "reason": "max_steps reached; VERSION mismatch: '1.0.0'",
       "steps": 12,
-      "wall_time_ms": 28794.81,
+      "wall_time_ms": 27524.48,
       "usage": {
-        "prompt_tokens": 78066,
-        "completion_tokens": 1079,
-        "reasoning_tokens": 622,
-        "cached_tokens": 38528,
-        "total_tokens": 79145
+        "prompt_tokens": 71247,
+        "completion_tokens": 931,
+        "reasoning_tokens": 421,
+        "cached_tokens": 40704,
+        "total_tokens": 72178
       },
       "tier_counts": {
-        "launch_app": 1,
+        "launch_app": 2,
         "wait_seconds": 3,
-        "take_screenshot": 5,
+        "take_screenshot": 4,
         "press_hotkey": 3
       },
       "tool_calls": 12,
@@ -2268,7 +2305,7 @@
           "tool": "launch_app",
           "args": {
             "target": "code",
-            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-09_qd7jmw39\\config_target.py"
+            "args": "\"C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-09_r9_eleaq\\config_target.py\""
           },
           "ok": true,
           "note": "LAUNCHED"
@@ -2277,7 +2314,7 @@
           "step": 2,
           "tool": "wait_seconds",
           "args": {
-            "seconds": 4
+            "seconds": 3
           },
           "ok": true,
           "note": ""
@@ -2293,7 +2330,7 @@
           "step": 4,
           "tool": "wait_seconds",
           "args": {
-            "seconds": 3
+            "seconds": 5
           },
           "ok": true,
           "note": ""
@@ -2323,13 +2360,6 @@
         },
         {
           "step": 8,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 9,
           "tool": "press_hotkey",
           "args": {
             "keys": "Alt+Tab"
@@ -2338,26 +2368,36 @@
           "note": "NO_EFFECT"
         },
         {
-          "step": 10,
+          "step": 9,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Alt+Tab"
+            "keys": "Win+D"
           },
           "ok": true,
           "note": "CHANGED"
         },
         {
-          "step": 11,
+          "step": 10,
           "tool": "take_screenshot",
           "args": {},
           "ok": true,
           "note": ""
         },
         {
+          "step": 11,
+          "tool": "launch_app",
+          "args": {
+            "target": "code",
+            "args": "\"C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-09_r9_eleaq\\config_target.py\""
+          },
+          "ok": true,
+          "note": "LAUNCHED"
+        },
+        {
           "step": 12,
           "tool": "wait_seconds",
           "args": {
-            "seconds": 2
+            "seconds": 3
           },
           "ok": true,
           "note": ""
@@ -2369,27 +2409,28 @@
       "task_id": "WAA-09",
       "domain": "WAA-09 (electron: code.exe)",
       "condition": "compmaster_hybrid",
-      "passed": false,
-      "reason": "max_steps reached; VERSION mismatch: '1.0.0'",
-      "steps": 12,
-      "wall_time_ms": 25148.56,
+      "passed": true,
+      "reason": "config_target.py has VERSION=2.1.0 and MODE=bench",
+      "steps": 10,
+      "wall_time_ms": 19525.55,
       "usage": {
-        "prompt_tokens": 96979,
-        "completion_tokens": 2526,
-        "reasoning_tokens": 1286,
-        "cached_tokens": 86528,
-        "total_tokens": 99505
+        "prompt_tokens": 102495,
+        "completion_tokens": 1926,
+        "reasoning_tokens": 754,
+        "cached_tokens": 87808,
+        "total_tokens": 104421
       },
       "tier_counts": {
-        "cu_tier0": 1,
-        "cu_state": 4,
+        "cu_tier0": 2,
         "cu_launch": 1,
-        "cu_batch": 1,
+        "cu_state": 2,
         "cu_mouse": 1,
-        "cu_key": 5
+        "cu_key": 3,
+        "cu_batch": 1,
+        "finish_task": 1
       },
-      "tool_calls": 13,
-      "structured_calls": 13,
+      "tool_calls": 11,
+      "structured_calls": 10,
       "raw_calls": 0,
       "trace": [
         {
@@ -2397,172 +2438,131 @@
           "tool": "cu_tier0",
           "args": {
             "action": "read",
-            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-09_bmw0ii6l\\config_target.py"
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-09_o_oag243\\config_target.py"
           },
           "ok": true,
           "note": "OK"
         },
         {
           "step": 1,
-          "tool": "cu_state",
-          "args": {},
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"bb49f75b\">\n- 0x00020118 | EoAExperiences.exe | dpi=96 | \"\"\n- 0x00010148 | explorer.exe | dpi=96 | \""
-        },
-        {
-          "step": 2,
           "tool": "cu_launch",
           "args": {
             "target": "code.exe",
-            "args": "\"C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-09_bmw0ii6l\\config_target.py\"",
-            "wait_ms": 8000,
-            "return_state": true
+            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-09_o_oag243\\config_target.py",
+            "return_state": true,
+            "wait_ms": 4000
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 32880,\n  \"detail\": \"Launched 'C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Program"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 22372,\n  \"detail\": \"Launched 'C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Program"
         },
         {
-          "step": 3,
-          "tool": "cu_state",
-          "args": {
-            "app": "Code.exe",
-            "scope": "window",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "<untrusted_ui nonce=\"8317af36\">\nwindow: hwnd=0x004D0D7A pid=32880 process=Code.exe title=\"config_target.py - Visual Stud"
-        },
-        {
-          "step": 4,
-          "tool": "cu_batch",
-          "args": {
-            "actions": [
-              {
-                "type": "mouse",
-                "action": "click",
-                "x": 800,
-                "y": 400
-              },
-              {
-                "type": "key",
-                "keys_or_text": "ctrl+g",
-                "mode": "hotkey"
-              },
-              {
-                "type": "key",
-                "keys_or_text": "1",
-                "mode": "type_text"
-              },
-              {
-                "type": "key",
-                "keys_or_text": "Return",
-                "mode": "press_key"
-              },
-              {
-                "type": "key",
-                "keys_or_text": "Home",
-                "mode": "press_key"
-              }
-            ],
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": false,\n  \"completed_steps\": 1,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": false,\n      \"status\": \"REF_N"
-        },
-        {
-          "step": 5,
-          "tool": "cu_mouse",
-          "args": {
-            "action": "click",
-            "x": 800,
-            "y": 400,
-            "hwnd": "0x004D0D7A",
-            "require_foreground": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"OK\",\n  \"preHash\": \"\",\n  \"postHash\": \"\",\n  \"elapsedMs\": 104.13,\n  \"detail\": \"Mouse 'click' a"
-        },
-        {
-          "step": 6,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "ctrl+g",
-            "mode": "hotkey",
-            "app": "Code.exe",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"ad00067c52207ac9\",\n  \"postHash\": \"8c9f707b0a447878\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 7,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "1",
-            "mode": "type_text",
-            "app": "Code.exe"
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"8c9f707b0a447878\",\n  \"postHash\": \"a219bc6d7cca64f0\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 8,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "Return",
-            "mode": "press_key",
-            "app": "Code.exe",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"a219bc6d7cca64f0\",\n  \"postHash\": \"ad00067c52207ac9\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 9,
-          "tool": "cu_key",
-          "args": {
-            "app": "Code.exe",
-            "keys_or_text": "ctrl+h",
-            "mode": "hotkey",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"ad00067c52207ac9\",\n  \"postHash\": \"c5986c2cc96c6d0f\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 10,
-          "tool": "cu_key",
-          "args": {
-            "app": "Code.exe",
-            "keys_or_text": "1.0.0",
-            "mode": "type_text",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"6484016af9f81f9b\",\n  \"postHash\": \"7ed2b24bb780da92\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 11,
+          "step": 2,
           "tool": "cu_state",
           "args": {
             "app": "Code.exe",
             "scope": "content",
             "interactive_only": true,
-            "query": "replace"
+            "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"dfd3d7b3\">\nwindow: hwnd=0x004D0D7A pid=32880 process=Code.exe title=\"config_target.py - Visual Stud"
+          "note": "<untrusted_ui nonce=\"de9b53b5\">\nwindow: hwnd=0x000C0AC4 pid=22372 process=Code.exe title=\"config_target.py - Visual Stud"
         },
         {
-          "step": 12,
+          "step": 3,
+          "tool": "cu_mouse",
+          "args": {
+            "action": "click",
+            "x": 900,
+            "y": 400,
+            "hwnd": "0x000C0AC4",
+            "require_foreground": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"OK\",\n  \"preHash\": \"\",\n  \"postHash\": \"\",\n  \"elapsedMs\": 103.78,\n  \"detail\": \"Mouse 'click' a"
+        },
+        {
+          "step": 4,
+          "tool": "cu_key",
+          "args": {
+            "keys_or_text": "Ctrl+H",
+            "mode": "hotkey",
+            "hwnd": "0x000C0AC4",
+            "require_foreground": true,
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"ea4cdfe5b7787786\",\n  \"postHash\": \"40e3099387e152dc\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 5,
           "tool": "cu_state",
           "args": {
             "app": "Code.exe",
-            "query": "Find",
-            "scope": "content"
+            "hwnd": "0x000C0AC4",
+            "scope": "content",
+            "interactive_only": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"bb4c794f\">\nwindow: hwnd=0x004D0D7A pid=32880 process=Code.exe title=\"config_target.py - Visual Stud"
+          "note": "<untrusted_ui nonce=\"635c0178\">\nwindow: hwnd=0x000C0AC4 pid=22372 process=Code.exe title=\"config_target.py - Visual Stud"
+        },
+        {
+          "step": 6,
+          "tool": "cu_key",
+          "args": {
+            "hwnd": "0x000C0AC4",
+            "keys_or_text": "Escape",
+            "mode": "press_key",
+            "require_foreground": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"d00e8926975fb2df\",\n  \"postHash\": \"c5ccdd42ca4e71bc\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 7,
+          "tool": "cu_batch",
+          "args": {
+            "actions": [
+              {
+                "key": "Ctrl+Home",
+                "mode": "hotkey"
+              },
+              {
+                "key": "Shift+End",
+                "mode": "hotkey"
+              },
+              {
+                "key": "VERSION = \"2.1.0\"",
+                "mode": "type_text"
+              }
+            ],
+            "hwnd": "0x000C0AC4",
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 3,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"NO_EFFE"
+        },
+        {
+          "step": 8,
+          "tool": "cu_key",
+          "args": {
+            "hwnd": "0x000C0AC4",
+            "keys_or_text": "Ctrl+S",
+            "mode": "hotkey",
+            "require_foreground": true,
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"a737451d33e22e16\",\n  \"postHash\": \"314528f8cf6a053c\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 9,
+          "tool": "cu_tier0",
+          "args": {
+            "action": "read",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-09_o_oag243\\config_target.py"
+          },
+          "ok": true,
+          "note": "OK"
         }
       ],
       "error": null
@@ -2574,21 +2574,21 @@
       "passed": false,
       "reason": "max_steps reached; multi_app.txt missing or unreadable",
       "steps": 12,
-      "wall_time_ms": 17944.67,
+      "wall_time_ms": 21489.37,
       "usage": {
-        "prompt_tokens": 88905,
-        "completion_tokens": 665,
-        "reasoning_tokens": 181,
-        "cached_tokens": 62720,
-        "total_tokens": 89570
+        "prompt_tokens": 122394,
+        "completion_tokens": 1155,
+        "reasoning_tokens": 564,
+        "cached_tokens": 83584,
+        "total_tokens": 123549
       },
       "tier_counts": {
         "launch_app": 2,
         "wait_seconds": 2,
         "take_screenshot": 2,
-        "mouse_click": 2,
         "type_text": 2,
-        "press_hotkey": 2
+        "press_hotkey": 3,
+        "mouse_click": 1
       },
       "tool_calls": 12,
       "structured_calls": 0,
@@ -2621,16 +2621,6 @@
         },
         {
           "step": 4,
-          "tool": "mouse_click",
-          "args": {
-            "x": 375,
-            "y": 308
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 5,
           "tool": "type_text",
           "args": {
             "text": "375*16"
@@ -2639,16 +2629,16 @@
           "note": "CHANGED"
         },
         {
-          "step": 6,
+          "step": 5,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Enter"
+            "keys": "Return"
           },
           "ok": true,
           "note": "CHANGED"
         },
         {
-          "step": 7,
+          "step": 6,
           "tool": "launch_app",
           "args": {
             "target": "notepad"
@@ -2657,7 +2647,7 @@
           "note": "LAUNCHED"
         },
         {
-          "step": 8,
+          "step": 7,
           "tool": "wait_seconds",
           "args": {
             "seconds": 2
@@ -2666,24 +2656,7 @@
           "note": ""
         },
         {
-          "step": 9,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 10,
-          "tool": "mouse_click",
-          "args": {
-            "x": 660,
-            "y": 350
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 11,
+          "step": 8,
           "tool": "type_text",
           "args": {
             "text": "6000"
@@ -2692,13 +2665,39 @@
           "note": "CHANGED"
         },
         {
-          "step": 12,
+          "step": 9,
           "tool": "press_hotkey",
           "args": {
-            "keys": "Ctrl+S"
+            "keys": "Ctrl+Shift+S"
           },
           "ok": true,
           "note": "BLOCKED_MODAL"
+        },
+        {
+          "step": 10,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
+        },
+        {
+          "step": 11,
+          "tool": "mouse_click",
+          "args": {
+            "x": 1740,
+            "y": 789
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 12,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Ctrl+A"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
         }
       ],
       "error": null
@@ -2710,19 +2709,20 @@
       "passed": false,
       "reason": "max_steps reached; multi_app.txt missing or unreadable",
       "steps": 12,
-      "wall_time_ms": 27323.29,
+      "wall_time_ms": 18457.35,
       "usage": {
-        "prompt_tokens": 108248,
-        "completion_tokens": 2811,
-        "reasoning_tokens": 1775,
-        "cached_tokens": 93568,
-        "total_tokens": 111059
+        "prompt_tokens": 87730,
+        "completion_tokens": 1634,
+        "reasoning_tokens": 520,
+        "cached_tokens": 72960,
+        "total_tokens": 89364
       },
       "tier_counts": {
         "cu_launch": 2,
-        "cu_state": 5,
-        "cu_batch": 2,
-        "cu_key": 3
+        "cu_state": 4,
+        "cu_batch": 1,
+        "cu_key": 4,
+        "cu_act": 1
       },
       "tool_calls": 12,
       "structured_calls": 12,
@@ -2736,19 +2736,17 @@
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 29920,\n  \"detail\": \"Launched 'calc.exe'.\",\n  \"elapsedMs\": 166.87\n}"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 33064,\n  \"detail\": \"Launched 'calc.exe'.\",\n  \"elapsedMs\": 222.54\n}"
         },
         {
           "step": 2,
           "tool": "cu_state",
           "args": {
             "app": "calc.exe",
-            "scope": "content",
-            "interactive_only": true,
             "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"3e1c5330\">\nwindow: hwnd=0x00040FF4 pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
+          "note": "<untrusted_ui nonce=\"bf124e52\">\nwindow: hwnd=0x00600EA2 pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
         },
         {
           "step": 3,
@@ -2756,11 +2754,7 @@
           "args": {
             "actions": [
               {
-                "ref": "e20",
-                "action": "invoke"
-              },
-              {
-                "ref": "e36",
+                "ref": "e23",
                 "action": "invoke"
               },
               {
@@ -2774,125 +2768,117 @@
               {
                 "ref": "e28",
                 "action": "invoke"
+              },
+              {
+                "ref": "e34",
+                "action": "invoke"
               }
-            ],
-            "return_state": true
+            ]
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 5,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"NO_EFFE"
+          "note": "{\n  \"ok\": false,\n  \"completed_steps\": 2,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGE"
         },
         {
           "step": 4,
-          "tool": "cu_batch",
+          "tool": "cu_key",
           "args": {
-            "actions": [
-              {
-                "action": "invoke",
-                "ref": "e34"
-              },
-              {
-                "action": "invoke",
-                "ref": "e39"
-              },
-              {
-                "action": "invoke",
-                "ref": "e31"
-              }
-            ],
+            "app": "calc.exe",
+            "keys_or_text": "Escape",
+            "mode": "press_key",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"completed_steps\": 3,\n  \"results\": [\n    {\n      \"step\": 0,\n      \"ok\": true,\n      \"status\": \"CHANGED"
+          "note": "{\n  \"ok\": false,\n  \"status\": \"WINDOW_NOT_FOUND\",\n  \"detail\": \"No visible window matching app='calc.exe'.\"\n}"
         },
         {
           "step": 5,
-          "tool": "cu_state",
+          "tool": "cu_key",
           "args": {
-            "app": "calc.exe",
-            "query": "CalculatorResults",
-            "scope": "content"
+            "hwnd": "0x00600EA2",
+            "keys_or_text": "Escape",
+            "mode": "press_key",
+            "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"da5c7114\">\nwindow: hwnd=0x00040FF4 pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"aa56758021441b96\",\n  \"postHash\": \"cddd62429ad0ad34\",\n  \"elapsedMs\":"
         },
         {
           "step": 6,
-          "tool": "cu_launch",
+          "tool": "cu_key",
           "args": {
-            "target": "notepad.exe",
-            "return_state": true,
-            "wait_ms": 1500
+            "hwnd": "0x00600EA2",
+            "keys_or_text": "375*16=",
+            "mode": "type_text",
+            "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 31736,\n  \"detail\": \"Launched 'notepad.exe'.\",\n  \"elapsedMs\": 194.31\n}"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"cddd62429ad0ad34\",\n  \"postHash\": \"728efecad26e8a49\",\n  \"elapsedMs\":"
         },
         {
           "step": 7,
           "tool": "cu_state",
           "args": {
-            "app": "notepad.exe",
-            "interactive_only": true,
-            "scope": "content"
+            "hwnd": "0x00600EA2",
+            "query": "CalculatorResults"
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"25c597f8\">\nwindow: hwnd=0x006D0912 pid=25764 process=Notepad.exe title=\"Untitled - Notepad\" dpi=96\n"
+          "note": "<untrusted_ui nonce=\"7e26a902\">\nwindow: hwnd=0x00600EA2 pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
         },
         {
           "step": 8,
-          "tool": "cu_state",
+          "tool": "cu_launch",
           "args": {
-            "app": "calc.exe",
-            "scope": "content",
-            "interactive_only": true
+            "return_state": true,
+            "target": "notepad.exe"
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"0ee1fcec\">\nwindow: hwnd=0x006D0912 pid=25764 process=Notepad.exe title=\"Untitled - Notepad\" dpi=96\n"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 24900,\n  \"detail\": \"Launched 'notepad.exe'.\",\n  \"elapsedMs\": 234.34\n}"
         },
         {
           "step": 9,
           "tool": "cu_state",
           "args": {
-            "hwnd": "0x00040FF4",
-            "scope": "content"
+            "app": "notepad.exe",
+            "return_state": true,
+            "interactive_only": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"c13cae3b\">\nwindow: hwnd=0x00040FF4 pid=14640 process=ApplicationFrameHost.exe title=\"Calculator\" dp"
+          "note": "<untrusted_ui nonce=\"eefac3e2\">\nwindow: hwnd=0x00920E60 pid=25336 process=Notepad.exe title=\"*6000 - Notepad\" dpi=96\nsna"
         },
         {
           "step": 10,
           "tool": "cu_key",
           "args": {
-            "keys_or_text": "ESC",
-            "mode": "press_key",
-            "hwnd": "0x00040FF4",
+            "hwnd": "0x00920E60",
+            "keys_or_text": "Ctrl+Shift+S",
+            "mode": "hotkey",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"7e34aa52145c35a9\",\n  \"postHash\": \"817600117247447d\",\n  \"elapsedMs\":"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"BLOCKED_MODAL\",\n  \"preHash\": \"98b3e45471798b19\",\n  \"postHash\": \"af8b0ebd95012a27\",\n  \"elaps"
         },
         {
           "step": 11,
-          "tool": "cu_key",
+          "tool": "cu_state",
           "args": {
-            "hwnd": "0x00040FF4",
-            "keys_or_text": "375*16",
-            "mode": "type_text",
+            "app": "notepad.exe",
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"817600117247447d\",\n  \"postHash\": \"384efa928886d5a1\",\n  \"elapsedMs\":"
+          "note": "<untrusted_ui nonce=\"159d735e\">\nwindow: hwnd=0x00920E60 pid=25336 process=Notepad.exe title=\"*6000 - Notepad\" dpi=96\nsna"
         },
         {
           "step": 12,
-          "tool": "cu_key",
+          "tool": "cu_act",
           "args": {
-            "hwnd": "0x00040FF4",
-            "keys_or_text": "ENTER",
-            "mode": "press_key",
+            "ref": "e74",
+            "action": "set_value",
+            "val": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-10_jqxknr6j\\multi_app.txt",
+            "submit": true,
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"384efa928886d5a1\",\n  \"postHash\": \"d7e7f01e46fade82\",\n  \"elapsedMs\":"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"118cfa6912fdd8ba\",\n  \"postHash\": \"6bfbee4be71a97b6\",\n  \"elapsedMs"
         }
       ],
       "error": null
@@ -2904,18 +2890,20 @@
       "passed": false,
       "reason": "max_steps reached; skill replay not verified",
       "steps": 12,
-      "wall_time_ms": 20942.08,
+      "wall_time_ms": 18626.18,
       "usage": {
-        "prompt_tokens": 41203,
-        "completion_tokens": 2189,
-        "reasoning_tokens": 1522,
-        "cached_tokens": 26752,
-        "total_tokens": 43392
+        "prompt_tokens": 55191,
+        "completion_tokens": 1277,
+        "reasoning_tokens": 763,
+        "cached_tokens": 33792,
+        "total_tokens": 56468
       },
       "tier_counts": {
         "take_screenshot": 6,
-        "mouse_click": 5,
-        "launch_app": 1
+        "mouse_click": 2,
+        "launch_app": 2,
+        "press_hotkey": 1,
+        "type_text": 1
       },
       "tool_calls": 12,
       "structured_calls": 0,
@@ -2932,8 +2920,9 @@
           "step": 2,
           "tool": "mouse_click",
           "args": {
-            "x": 1530,
-            "y": 950
+            "x": 52,
+            "y": 422,
+            "double_click": true
           },
           "ok": true,
           "note": "OK"
@@ -2947,13 +2936,13 @@
         },
         {
           "step": 4,
-          "tool": "mouse_click",
+          "tool": "launch_app",
           "args": {
-            "x": 435,
-            "y": 26
+            "target": "explorer",
+            "args": "C:\\Users\\ADMIN\\Desktop\\CompMaster"
           },
           "ok": true,
-          "note": "OK"
+          "note": "LAUNCHED"
         },
         {
           "step": 5,
@@ -2964,13 +2953,13 @@
         },
         {
           "step": 6,
-          "tool": "launch_app",
+          "tool": "mouse_click",
           "args": {
-            "target": "explorer",
-            "args": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-11_52v2qisp"
+            "x": 1185,
+            "y": 342
           },
           "ok": true,
-          "note": "LAUNCHED"
+          "note": "OK"
         },
         {
           "step": 7,
@@ -2981,48 +2970,44 @@
         },
         {
           "step": 8,
-          "tool": "mouse_click",
+          "tool": "press_hotkey",
           "args": {
-            "x": 1264,
-            "y": 24,
-            "double_click": true
+            "keys": "Escape"
           },
           "ok": true,
-          "note": "OK"
+          "note": "CHANGED"
         },
         {
           "step": 9,
-          "tool": "take_screenshot",
-          "args": {},
+          "tool": "launch_app",
+          "args": {
+            "target": "wt"
+          },
           "ok": true,
-          "note": ""
+          "note": "LAUNCHED"
         },
         {
           "step": 10,
-          "tool": "mouse_click",
-          "args": {
-            "x": 339,
-            "y": 406
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 11,
           "tool": "take_screenshot",
           "args": {},
           "ok": true,
           "note": ""
         },
         {
-          "step": 12,
-          "tool": "mouse_click",
+          "step": 11,
+          "tool": "type_text",
           "args": {
-            "x": 1533,
-            "y": 950
+            "text": "Get-ChildItem C:\\Users\\ADMIN\\Desktop\\CompMaster | Select-Object Name; Get-ChildItem \"C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-11_wtvtpauw\" -Recurse | Select-Object FullName"
           },
           "ok": true,
-          "note": "OK"
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 12,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
         }
       ],
       "error": null
@@ -3032,9 +3017,9 @@
       "domain": "WAA-11 (skill_replay: cu_skill)",
       "condition": "compmaster_hybrid",
       "passed": true,
-      "reason": "skill replay passed (5/5) | stats={'iterations': 5, 'meanMs': 197.09, 'p95Ms': 340.77, 'tokens': 0, 'perStepMeanMs': 65.7}",
+      "reason": "skill replay passed (5/5) | stats={'iterations': 5, 'meanMs': 222.67, 'p95Ms': 337.93, 'tokens': 0, 'perStepMeanMs': 74.22}",
       "steps": 1,
-      "wall_time_ms": 1669.78,
+      "wall_time_ms": 2116.61,
       "usage": {
         "prompt_tokens": 0,
         "completion_tokens": 0,
@@ -3055,83 +3040,32 @@
       "task_id": "WAA-12",
       "domain": "WAA-12 (canvas_vision: mspaint.exe)",
       "condition": "baseline_vision",
-      "passed": false,
-      "reason": "max_steps reached; drawing.png missing",
+      "passed": true,
+      "reason": "max_steps reached; drawing.png valid (1394x789, 8802 bytes)",
       "steps": 12,
-      "wall_time_ms": 20770.5,
+      "wall_time_ms": 21400.65,
       "usage": {
-        "prompt_tokens": 74207,
-        "completion_tokens": 1183,
-        "reasoning_tokens": 636,
-        "cached_tokens": 49536,
-        "total_tokens": 75390
+        "prompt_tokens": 78800,
+        "completion_tokens": 775,
+        "reasoning_tokens": 198,
+        "cached_tokens": 54144,
+        "total_tokens": 79575
       },
       "tier_counts": {
-        "take_screenshot": 4,
-        "press_hotkey": 3,
-        "mouse_click": 2,
         "launch_app": 1,
-        "wait_seconds": 1,
-        "mouse_drag": 1
+        "wait_seconds": 2,
+        "take_screenshot": 3,
+        "mouse_drag": 1,
+        "press_hotkey": 3,
+        "mouse_click": 1,
+        "type_text": 1
       },
       "tool_calls": 12,
       "structured_calls": 0,
-      "raw_calls": 11,
+      "raw_calls": 10,
       "trace": [
         {
           "step": 1,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 2,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Escape"
-          },
-          "ok": true,
-          "note": "NO_EFFECT"
-        },
-        {
-          "step": 3,
-          "tool": "mouse_click",
-          "args": {
-            "x": 609,
-            "y": 180
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 4,
-          "tool": "press_hotkey",
-          "args": {
-            "keys": "Escape"
-          },
-          "ok": true,
-          "note": "CHANGED"
-        },
-        {
-          "step": 5,
-          "tool": "take_screenshot",
-          "args": {},
-          "ok": true,
-          "note": ""
-        },
-        {
-          "step": 6,
-          "tool": "mouse_click",
-          "args": {
-            "x": 1532,
-            "y": 948
-          },
-          "ok": true,
-          "note": "OK"
-        },
-        {
-          "step": 7,
           "tool": "launch_app",
           "args": {
             "target": "mspaint.exe"
@@ -3140,48 +3074,101 @@
           "note": "LAUNCHED"
         },
         {
-          "step": 8,
+          "step": 2,
           "tool": "wait_seconds",
           "args": {
-            "seconds": 2
+            "seconds": 3
           },
           "ok": true,
           "note": ""
         },
         {
-          "step": 9,
+          "step": 3,
           "tool": "take_screenshot",
           "args": {},
           "ok": true,
           "note": ""
         },
         {
-          "step": 10,
+          "step": 4,
           "tool": "mouse_drag",
           "args": {
-            "x": 510,
+            "x": 600,
             "y": 450,
-            "end_x": 1575,
-            "end_y": 780
+            "end_x": 1350,
+            "end_y": 675
           },
           "ok": true,
           "note": "OK"
         },
         {
-          "step": 11,
+          "step": 5,
           "tool": "take_screenshot",
           "args": {},
           "ok": true,
           "note": ""
         },
         {
-          "step": 12,
+          "step": 6,
           "tool": "press_hotkey",
           "args": {
             "keys": "Ctrl+S"
           },
           "ok": true,
           "note": "BLOCKED_MODAL"
+        },
+        {
+          "step": 7,
+          "tool": "take_screenshot",
+          "args": {},
+          "ok": true,
+          "note": ""
+        },
+        {
+          "step": 8,
+          "tool": "mouse_click",
+          "args": {
+            "x": 1779,
+            "y": 867
+          },
+          "ok": true,
+          "note": "OK"
+        },
+        {
+          "step": 9,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Ctrl+A"
+          },
+          "ok": true,
+          "note": "NO_EFFECT"
+        },
+        {
+          "step": 10,
+          "tool": "type_text",
+          "args": {
+            "text": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-12_qlej86xp\\drawing.png"
+          },
+          "ok": true,
+          "note": "CHANGED"
+        },
+        {
+          "step": 11,
+          "tool": "press_hotkey",
+          "args": {
+            "keys": "Enter"
+          },
+          "ok": true,
+          "note": "CHANGED"
+        },
+        {
+          "step": 12,
+          "tool": "wait_seconds",
+          "args": {
+            "seconds": 2
+          },
+          "ok": true,
+          "note": ""
         }
       ],
       "error": null
@@ -3190,27 +3177,28 @@
       "task_id": "WAA-12",
       "domain": "WAA-12 (canvas_vision: mspaint.exe)",
       "condition": "compmaster_hybrid",
-      "passed": false,
-      "reason": "max_steps reached; drawing.png missing",
+      "passed": true,
+      "reason": "max_steps reached; drawing.png valid (1394x789, 8767 bytes)",
       "steps": 12,
-      "wall_time_ms": 24230.59,
+      "wall_time_ms": 21241.18,
       "usage": {
-        "prompt_tokens": 133566,
-        "completion_tokens": 1870,
-        "reasoning_tokens": 642,
-        "cached_tokens": 112896,
-        "total_tokens": 135436
+        "prompt_tokens": 143283,
+        "completion_tokens": 1763,
+        "reasoning_tokens": 445,
+        "cached_tokens": 123904,
+        "total_tokens": 145046
       },
       "tier_counts": {
         "cu_launch": 1,
-        "cu_state": 5,
-        "cu_act": 2,
+        "cu_state": 7,
         "cu_mouse": 1,
-        "cu_crop": 2,
-        "cu_key": 1
+        "cu_crop": 1,
+        "cu_key": 1,
+        "cu_act": 2,
+        "cu_tier0": 1
       },
-      "tool_calls": 12,
-      "structured_calls": 12,
+      "tool_calls": 14,
+      "structured_calls": 14,
       "raw_calls": 0,
       "trace": [
         {
@@ -3218,11 +3206,10 @@
           "tool": "cu_launch",
           "args": {
             "target": "mspaint.exe",
-            "return_state": true,
-            "wait_ms": 3000
+            "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 9568,\n  \"detail\": \"Launched 'mspaint.exe'.\",\n  \"elapsedMs\": 114.02\n}"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"LAUNCHED\",\n  \"pid\": 31764,\n  \"detail\": \"Launched 'mspaint.exe'.\",\n  \"elapsedMs\": 202.04\n}"
         },
         {
           "step": 2,
@@ -3230,87 +3217,99 @@
           "args": {
             "app": "mspaint.exe",
             "scope": "window",
-            "interactive_only": true,
-            "return_state": true
+            "interactive_only": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"760cd5df\">\nwindow: hwnd=0x00880F1A pid=9568 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsna"
+          "note": "<untrusted_ui nonce=\"ae48cef1\">\nwindow: hwnd=0x003B0E8A pid=31764 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsn"
         },
         {
           "step": 3,
-          "tool": "cu_act",
-          "args": {
-            "ref": "e28",
-            "action": "invoke",
-            "return_state": true
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"98e2c8fb8799cb04\",\n  \"postHash\": \"ecaf265eb230b4fd\",\n  \"elapsedMs\":"
-        },
-        {
-          "step": 4,
           "tool": "cu_mouse",
           "args": {
             "action": "drag",
-            "x": 300,
-            "y": 400,
-            "end_x": 1000,
-            "end_y": 700,
-            "steps": 20,
-            "approved": true,
+            "x": 400,
+            "y": 300,
+            "end_x": 950,
+            "end_y": 600,
+            "steps": 30,
+            "require_foreground": true,
             "return_state": true
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"OK\",\n  \"preHash\": \"\",\n  \"postHash\": \"\",\n  \"elapsedMs\": 403.46,\n  \"detail\": \"Mouse 'drag' fr"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"OK\",\n  \"preHash\": \"\",\n  \"postHash\": \"\",\n  \"elapsedMs\": 557.77,\n  \"detail\": \"Mouse 'drag' fr"
         },
         {
-          "step": 5,
-          "tool": "cu_crop",
-          "args": {
-            "x": 200,
-            "y": 250,
-            "width": 900,
-            "height": 550
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"OK\",\n  \"imagePath\": \"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\compmaster_waa_WAA-12_cotp435o"
-        },
-        {
-          "step": 6,
-          "tool": "cu_key",
-          "args": {
-            "keys_or_text": "CTRL+S",
-            "mode": "hotkey",
-            "approved": true,
-            "return_state": true,
-            "wait_ms": 1500
-          },
-          "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"BLOCKED_MODAL\",\n  \"preHash\": \"2f8565fa63cb4d99\",\n  \"postHash\": \"a6d3ba6c3a462557\",\n  \"elaps"
-        },
-        {
-          "step": 7,
+          "step": 4,
           "tool": "cu_state",
           "args": {
             "app": "mspaint.exe",
             "scope": "window",
             "interactive_only": true,
+            "query": "Undo"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"f9db9db4\">\nwindow: hwnd=0x003B0E8A pid=31764 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsn"
+        },
+        {
+          "step": 4,
+          "tool": "cu_crop",
+          "args": {
+            "x": 300,
+            "y": 200,
+            "width": 700,
+            "height": 450
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"OK\",\n  \"imagePath\": \"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\compmaster_waa_WAA-12_uimqn_bi"
+        },
+        {
+          "step": 5,
+          "tool": "cu_key",
+          "args": {
+            "keys_or_text": "Ctrl+S",
+            "mode": "hotkey",
+            "app": "mspaint.exe",
+            "require_foreground": true,
             "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"474c227b\">\nwindow: hwnd=0x00880F1A pid=9568 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsna"
+          "note": "{\n  \"ok\": true,\n  \"status\": \"BLOCKED_MODAL\",\n  \"preHash\": \"d5c1b27af0c84820\",\n  \"postHash\": \"1732a2d7753b43c1\",\n  \"elaps"
+        },
+        {
+          "step": 6,
+          "tool": "cu_state",
+          "args": {
+            "app": "mspaint.exe",
+            "interactive_only": true,
+            "scope": "window"
+          },
+          "ok": true,
+          "note": "<untrusted_ui nonce=\"ab9e2ed3\">\nwindow: hwnd=0x003B0E8A pid=31764 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsn"
+        },
+        {
+          "step": 7,
+          "tool": "cu_act",
+          "args": {
+            "ref": "e72",
+            "action": "set_value",
+            "val": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-12_uimqn_bi\\drawing.png",
+            "submit": true,
+            "return_state": true
+          },
+          "ok": true,
+          "note": "{\n  \"ok\": true,\n  \"status\": \"NO_EFFECT\",\n  \"preHash\": \"3cb705ca70e5a49a\",\n  \"postHash\": \"e37761daa0732e4b\",\n  \"elapsedMs"
         },
         {
           "step": 8,
-          "tool": "cu_act",
+          "tool": "cu_state",
           "args": {
-            "action": "set_value",
-            "ref": "e72",
-            "return_state": true,
-            "val": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-12_cotp435o\\drawing.png"
+            "app": "mspaint.exe",
+            "interactive_only": true,
+            "max_inline": 40,
+            "scope": "window"
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"BLOCKED_MODAL\",\n  \"preHash\": \"e9aaa97b00f4cb4f\",\n  \"postHash\": \"f87879a562679c63\",\n  \"elaps"
+          "note": "<untrusted_ui nonce=\"9cd33091\">\nwindow: hwnd=0x003B0E8A pid=31764 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsn"
         },
         {
           "step": 9,
@@ -3318,53 +3317,61 @@
           "args": {
             "app": "mspaint.exe",
             "interactive_only": true,
-            "max_inline": 60,
-            "return_state": true,
+            "query": "name",
             "scope": "window"
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"4f371d18\">\nwindow: hwnd=0x00880F1A pid=9568 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsna"
+          "note": "<untrusted_ui nonce=\"f951e0ba\">\nwindow: hwnd=0x003B0E8A pid=31764 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsn"
         },
         {
           "step": 10,
-          "tool": "cu_crop",
+          "tool": "cu_state",
           "args": {
-            "height": 120,
-            "width": 960,
-            "x": 968,
-            "y": 555
+            "app": "mspaint.exe",
+            "interactive_only": true,
+            "query": "save as type",
+            "scope": "window"
           },
           "ok": true,
-          "note": "{\n  \"ok\": true,\n  \"status\": \"OK\",\n  \"imagePath\": \"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\compmaster_waa_WAA-12_cotp435o"
+          "note": "<untrusted_ui nonce=\"024f9429\">\nwindow: hwnd=0x003B0E8A pid=31764 process=mspaint.exe title=\"Untitled - Paint\" dpi=96\nsn"
         },
         {
           "step": 11,
-          "tool": "cu_state",
+          "tool": "cu_act",
           "args": {
-            "query": "window",
-            "include_shell": true,
+            "action": "invoke",
+            "ref": "e80",
             "return_state": true
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"89750177\">\n- 0x00020118 | EoAExperiences.exe | dpi=96 | \"\"\n- 0x00010148 | explorer.exe | dpi=96 | \""
+          "note": "{\n  \"ok\": true,\n  \"status\": \"CHANGED\",\n  \"preHash\": \"40f219143dea2d38\",\n  \"postHash\": \"37025dc2f5cb2c54\",\n  \"elapsedMs\":"
+        },
+        {
+          "step": 12,
+          "tool": "cu_tier0",
+          "args": {
+            "action": "ls",
+            "path": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\compmaster_waa_WAA-12_uimqn_bi"
+          },
+          "ok": true,
+          "note": "OK"
         },
         {
           "step": 12,
           "tool": "cu_state",
           "args": {
-            "hwnd": "0x008D02EE",
+            "app": "mspaint.exe",
             "interactive_only": true,
-            "query": "File name",
-            "return_state": true,
+            "max_inline": 6,
             "scope": "window"
           },
           "ok": true,
-          "note": "<untrusted_ui nonce=\"e17f7a39\">\nwindow: hwnd=0x008D02EE pid=9568 process=mspaint.exe title=\"Save as\" dpi=96\nsnapshot_fil"
+          "note": "<untrusted_ui nonce=\"f688ba0f\">\nwindow: hwnd=0x003B0E8A pid=31764 process=mspaint.exe title=\"drawing.png - Paint\" dpi=96"
         }
       ],
       "error": null
     }
   ],
-  "generated_at": "2026-12-14T08:17:59",
+  "generated_at": "2026-12-14T11:15:46",
   "available": true
 }

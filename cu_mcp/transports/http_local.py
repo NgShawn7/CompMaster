@@ -56,12 +56,14 @@ def create_local_http_server(
         def log_message(self, format: str, *args: Any) -> None:
             return
 
-        def _send_json(self, status_code: int, obj: Any) -> None:
+        def _send_json(self, status_code: int, obj: Any, extra_headers: Optional[Dict[str, str]] = None) -> None:
             raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
+            for hk, hv in (extra_headers or {}).items():
+                self.send_header(hk, hv)
             self.end_headers()
             self.wfile.write(raw)
 
@@ -79,15 +81,34 @@ def create_local_http_server(
             return True
 
         def do_GET(self) -> None:
-            if self.path.rstrip("/") == "/health":
+            path = self.path.split("?", 1)[0].rstrip("/") or "/"
+            if path == "/health":
                 if not self._check_origin_and_auth(require_auth=False):
                     return
                 self._send_json(200, {"ok": True, "serverInfo": SERVER_INFO, "pid": os.getpid()})
                 return
+            if path == "/mcp":
+                self._send_json(
+                    405,
+                    {"ok": False, "error": "METHOD_NOT_ALLOWED"},
+                    extra_headers={"Allow": "POST"},
+                )
+                return
+            self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
+
+        def do_DELETE(self) -> None:
+            path = self.path.split("?", 1)[0].rstrip("/") or "/"
+            if path == "/mcp":
+                self._send_json(
+                    405,
+                    {"ok": False, "error": "METHOD_NOT_ALLOWED"},
+                    extra_headers={"Allow": "POST"},
+                )
+                return
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
 
         def do_POST(self) -> None:
-            if self.path.rstrip("/") != "/mcp":
+            if self.path.split("?", 1)[0].rstrip("/") != "/mcp":
                 self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
                 return
             if not self._check_origin_and_auth(require_auth=True):
@@ -106,16 +127,45 @@ def create_local_http_server(
             except Exception as exc:
                 self._send_json(400, make_error(None, -32700, f"Parse error: {exc}"))
                 return
+
+            if isinstance(msg, list):
+                if not msg or any(not isinstance(item, dict) for item in msg):
+                    self._send_json(400, make_error(None, -32600, "Invalid Request"))
+                    return
+                resps = []
+                extra_hdrs: Dict[str, str] = {}
+                for item in msg:
+                    r = server.handle_request(item)
+                    if r is not None:
+                        resps.append(r)
+                    if str(item.get("method") or "") == "initialize":
+                        sid = secrets.token_urlsafe(24)
+                        extra_hdrs["Mcp-Session-Id"] = sid
+                if not resps:
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    for hk, hv in extra_hdrs.items():
+                        self.send_header(hk, hv)
+                    self.end_headers()
+                    return
+                self._send_json(200, resps, extra_headers=extra_hdrs or None)
+                return
+
             if not isinstance(msg, dict):
                 self._send_json(400, make_error(None, -32600, "Invalid Request"))
                 return
             resp = server.handle_request(msg)
+            extra_hdrs = {}
+            if str(msg.get("method") or "") == "initialize":
+                extra_hdrs["Mcp-Session-Id"] = secrets.token_urlsafe(24)
             if resp is None:
                 self.send_response(202)
                 self.send_header("Content-Length", "0")
+                for hk, hv in extra_hdrs.items():
+                    self.send_header(hk, hv)
                 self.end_headers()
                 return
-            self._send_json(200, resp)
+            self._send_json(200, resp, extra_headers=extra_hdrs or None)
 
     httpd = ThreadingHTTPServer((norm_host, int(port)), _Handler)
     return httpd, eff_token

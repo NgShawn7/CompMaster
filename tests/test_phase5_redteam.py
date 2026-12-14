@@ -263,12 +263,12 @@ class TestRT05_IpcProtocolAndDacl(unittest.TestCase):
                 env = cu._build_signed_envelope(key, "ping", {})
 
                 # 1. Valid request succeeds
-                r1 = cu._try_named_pipe_ipc(env, expected_pid=h.daemon_proc.pid)
+                r1 = cu._try_named_pipe_ipc(env, expected_pid=h.daemon_proc.pid, state_dir=sd)
                 self.assertIsNotNone(r1)
                 self.assertTrue(r1["ok"])
 
                 # 2. Replay exact same envelope rejected
-                r_replay = cu._try_named_pipe_ipc(env, expected_pid=h.daemon_proc.pid)
+                r_replay = cu._try_named_pipe_ipc(env, expected_pid=h.daemon_proc.pid, state_dir=sd)
                 self.assertFalse(r_replay["ok"])
                 self.assertEqual(r_replay["error"], "REPLAY_DETECTED")
 
@@ -278,14 +278,14 @@ class TestRT05_IpcProtocolAndDacl(unittest.TestCase):
                 import hashlib, hmac
                 canon = f"{stale_env['id']}|{stale_env['command']}|{stale_env['payloadJson']}|{stale_env['nonce']}|{stale_env['tsMs']}"
                 stale_env["hmac"] = hmac.new(key, canon.encode("utf-8"), hashlib.sha256).hexdigest()
-                r_stale = cu._try_named_pipe_ipc(stale_env, expected_pid=h.daemon_proc.pid)
+                r_stale = cu._try_named_pipe_ipc(stale_env, expected_pid=h.daemon_proc.pid, state_dir=sd)
                 self.assertFalse(r_stale["ok"])
                 self.assertEqual(r_stale["error"], "STALE_TIMESTAMP")
 
                 # 4. Bad HMAC rejected
                 bad_env = cu._build_signed_envelope(key, "ping", {})
                 bad_env["hmac"] = "0" * 64
-                r_bad = cu._try_named_pipe_ipc(bad_env, expected_pid=h.daemon_proc.pid)
+                r_bad = cu._try_named_pipe_ipc(bad_env, expected_pid=h.daemon_proc.pid, state_dir=sd)
                 self.assertFalse(r_bad["ok"])
                 self.assertEqual(r_bad["error"], "HMAC_VERIFICATION_FAILED")
 

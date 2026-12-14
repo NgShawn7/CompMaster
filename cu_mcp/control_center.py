@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -10,8 +11,10 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
 import urllib.request
 
 from cu_mcp import __version__, lifecycle
@@ -403,7 +406,13 @@ async function confirmUnrestricted() {{
 async function toggleKill() {{
   if (!lastState) return;
   if (lastState.killSwitchActive || lastState.pausedForHuman) {{
-    const d = await apiPost('/api/resume', {{}});
+    const isWatchdog = lastState.killSwitch && String(lastState.killSwitch.source || '').toLowerCase() === 'watchdog';
+    let payload = {{}};
+    if (isWatchdog) {{
+      if (!confirm('CuWatchdog đã kích hoạt dừng khẩn cấp. Xác nhận môi trường đã an toàn để mở khóa?')) return;
+      payload = {{ confirmWatchdogReset: true }};
+    }}
+    const d = await apiPost('/api/resume', payload);
     if (d.ok) showToast('Đã tiếp tục hoạt động ▶');
   }} else {{
     const d = await apiPost('/api/kill', {{}});
@@ -586,6 +595,33 @@ setInterval(fetchState, 2000);
 """
 
 
+def _render_locked_control_center_html() -> str:
+    return """<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Local-First Computer Use — Locked</title>
+<style>
+  body { background:#0b1020; color:#e5e7eb; font-family:system-ui,-apple-system,Segoe UI,sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }
+  .card { max-width:520px; background:#111827; border:1px solid #334155; border-radius:14px; padding:28px; box-shadow:0 20px 50px rgba(0,0,0,.45); }
+  h1 { margin:0 0 12px; font-size:20px; color:#f8fafc; }
+  p { margin:0 0 12px; color:#94a3b8; line-height:1.5; font-size:14px; }
+  code { background:#1e293b; color:#38bdf8; padding:2px 6px; border-radius:6px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>🔒 Control Center yêu cầu xác thực phiên</h1>
+    <p>Để ngăn chặn truy cập trái phép từ tác tử cục bộ, giao diện điều khiển chỉ mở phiên xác thực thông qua:</p>
+    <p>1. Click biểu tượng <strong>CuTray</strong> trên thanh System Tray Windows, hoặc</p>
+    <p>2. Chạy lệnh <code>python -m cu_mcp dashboard</code>.</p>
+  </div>
+</body>
+</html>
+"""
+
+
 def create_control_center_server(
     state_dir: Path,
     port: int = DEFAULT_CONTROL_CENTER_PORT,
@@ -594,7 +630,12 @@ def create_control_center_server(
     sd = Path(state_dir)
     sd.mkdir(parents=True, exist_ok=True)
     token = csrf_token or secrets.token_urlsafe(24)
-    html_bytes = _render_control_center_html(token).encode("utf-8")
+    bootstrap_token = secrets.token_urlsafe(24)
+    bootstrap_lock = threading.Lock()
+    bootstrap_state: Dict[str, Any] = {"token": bootstrap_token, "meta": None}
+    session_token = secrets.token_urlsafe(24)
+    auth_html_bytes = _render_control_center_html(token).encode("utf-8")
+    locked_html_bytes = _render_locked_control_center_html().encode("utf-8")
 
     class _Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -622,6 +663,20 @@ def create_control_center_server(
                 except Exception:
                     pass
 
+        def _has_valid_session_cookie(self) -> bool:
+            raw_cookie = self.headers.get("Cookie") or ""
+            if not raw_cookie:
+                return False
+            c = SimpleCookie()
+            try:
+                c.load(raw_cookie)
+            except Exception:
+                return False
+            morsel = c.get("cu_cc_session")
+            if morsel is None:
+                return False
+            return hmac.compare_digest((morsel.value or "").strip(), session_token)
+
         def _check_origin(self) -> bool:
             if not is_allowed_origin(self.headers.get("Origin")):
                 self._drain_body()
@@ -630,12 +685,15 @@ def create_control_center_server(
             return True
 
         def _check_csrf(self) -> bool:
+            tray_hdr = (self.headers.get("X-CU-TRAY-AUTH") or "").strip()
+            if tray_hdr and hmac.compare_digest(tray_hdr, token):
+                return True
             hdr = (self.headers.get("X-CU-CSRF") or "").strip()
-            if not hmac.compare_digest(hdr, token):
-                self._drain_body()
-                self._send_json(403, {"ok": False, "error": "INVALID_CSRF"})
-                return False
-            return True
+            if self._has_valid_session_cookie() and hmac.compare_digest(hdr, token):
+                return True
+            self._drain_body()
+            self._send_json(403, {"ok": False, "error": "INVALID_CSRF"})
+            return False
 
         def _read_json_body(self) -> Dict[str, Any]:
             try:
@@ -654,14 +712,46 @@ def create_control_center_server(
         def do_GET(self) -> None:
             if not self._check_origin():
                 return
-            path = self.path.split("?", 1)[0].rstrip("/") or "/"
-            if path == "/":
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(html_bytes)))
+            parsed_url = urlparse(self.path)
+            path = parsed_url.path.rstrip("/") or "/"
+            if path == "/auth":
+                qs = parse_qs(parsed_url.query)
+                cand = (qs.get("token") or [""])[0].strip()
+                with bootstrap_lock:
+                    cur_tok = str(bootstrap_state["token"] or "")
+                    if not cand or not cur_tok or not hmac.compare_digest(cand, cur_tok):
+                        self._send_json(403, {"ok": False, "error": "INVALID_BOOTSTRAP_TOKEN"})
+                        return
+                    next_tok = secrets.token_urlsafe(24)
+                    bootstrap_state["token"] = next_tok
+                    base_meta = bootstrap_state.get("meta")
+                    if isinstance(base_meta, dict):
+                        try:
+                            updated_meta = {
+                                **base_meta,
+                                "bootstrapToken": next_tok,
+                                "authUrl": f"{base_meta['url']}/auth?token={next_tok}",
+                            }
+                            (sd / CONTROL_CENTER_INFO_FILE).write_text(
+                                json.dumps(updated_meta, indent=2), encoding="utf-8"
+                            )
+                        except OSError:
+                            pass
+                self.send_response(302)
+                self.send_header("Set-Cookie", f"cu_cc_session={session_token}; HttpOnly; SameSite=Strict; Path=/")
+                self.send_header("Location", "/")
+                self.send_header("Content-Length", "0")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                self.wfile.write(html_bytes)
+                return
+            if path == "/":
+                body_bytes = auth_html_bytes if self._has_valid_session_cookie() else locked_html_bytes
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body_bytes)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body_bytes)
                 return
             if path == "/api/health":
                 self._send_json(200, {"ok": True, "version": __version__, "pid": os.getpid(), "stateDir": str(sd)})
@@ -714,6 +804,24 @@ def create_control_center_server(
             if path == "/api/resume":
                 kf = sd / "KILL_SWITCH"
                 if kf.exists():
+                    is_watchdog_latch = False
+                    try:
+                        kraw = kf.read_text(encoding="utf-8-sig").strip()
+                        kobj = json.loads(kraw) if kraw.startswith("{") else {}
+                        is_watchdog_latch = str(kobj.get("source") or "").strip().lower() == "watchdog"
+                    except Exception:
+                        is_watchdog_latch = False
+                    if is_watchdog_latch and not bool(body.get("confirmWatchdogReset", False)):
+                        audit.append("L2", "control_center_ui", "system", "resume_kill", "WATCHDOG_LATCH_LOCKED", {})
+                        self._send_json(
+                            409,
+                            {
+                                "ok": False,
+                                "status": "WATCHDOG_LATCH_LOCKED",
+                                "error": "CuWatchdog emergency latch requires explicit confirmWatchdogReset=true.",
+                            },
+                        )
+                        return
                     try:
                         kf.unlink()
                     except OSError:
@@ -737,16 +845,20 @@ def create_control_center_server(
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
 
     actual_port = httpd.server_address[1]
+    base_url = f"http://127.0.0.1:{actual_port}"
     meta = {
         "ok": True,
-        "url": f"http://127.0.0.1:{actual_port}",
+        "url": base_url,
+        "authUrl": f"{base_url}/auth?token={bootstrap_token}",
         "port": actual_port,
         "pid": os.getpid(),
         "csrfToken": token,
+        "bootstrapToken": bootstrap_token,
         "stateDir": str(sd),
         "startedAt": time.time(),
     }
     info_path = sd / CONTROL_CENTER_INFO_FILE
+    bootstrap_state["meta"] = meta
     try:
         info_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     except OSError:
