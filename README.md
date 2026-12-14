@@ -1,65 +1,142 @@
-# CompMaster — Local-First Hybrid Computer Use (`v2.2.0`)
+# CompMaster
 
-[![Release](https://img.shields.io/badge/version-v2.2.0-22c55e.svg)](https://github.com/unhuconlon-afk/CompMaster)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0ea5e9.svg)](#)
-[![Runtime](https://img.shields.io/badge/.NET%209%20%7C%20Python%203.10%2B-Zero%20External%20Deps-a78bfa.svg)](#)
-[![MCP](https://img.shields.io/badge/MCP-2025--03--26%20Universal-f59e0b.svg)](#)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+CompMaster (`local-computer-use`) is a local-first Windows desktop & browser automation engine exposed as a Universal MCP Server (stdio & Streamable HTTP `2025-03-26`) and Antigravity Plugin. It does the following:
 
-**CompMaster (`local-computer-use`)** is a zero-setup, local-first **Universal MCP Server & Antigravity Plugin** for fast, low-token, and strictly guarded Windows Desktop & Browser automation.
+1. **Observes UI without screenshots by default** using cached Windows UIA3/UIA2 trees and a Chrome MV3 DOM/ARIA bridge, falling back to local WinRT OCR or small ROI crops only when UIA/DOM is unavailable
+2. **Executes through a 4-tier hybrid pipeline** (Compiled Skill Replay → CLI/FS/COM Tier 0 → UIA + `SendInput` + Chrome MV3 Tier 1 → OCR/ROI Crop Tier 2/3)
+3. **Guards every action locally** with a 3-tier safety profile (`strict` / `turbo` / `unrestricted`), compile-time embedded L0–L3 policy rules, a fail-closed `PreToolUse` hook, WORM SQLite audit logs, and an out-of-process `CuWatchdog.exe` kill switch
+4. **Surfaces live status to the user** via a native `.NET 9` System Tray (`CuTray.exe`), an Ocean-Blue 4-Edge screen aura overlay during active agent control, and a local Control Center dashboard (`http://127.0.0.1:38452/`)
 
-Works out of the box with **Antigravity, Claude Desktop, Claude Code, Cursor, Windsurf, VS Code Copilot, OpenAI Codex CLI**, and local HTTP integrations (**n8n**, Python SDK, custom UIs).
+Works out of the box with **Antigravity, Claude Desktop, Claude Code, Cursor, Windsurf, VS Code Copilot, OpenAI Codex CLI**, and local HTTP clients (**n8n**, Python SDKs, custom UIs).
 
----
+<strong>Table of Contents</strong>
 
-## Key Features
+- [Quickstart](#quickstart)
+- [Installation](#installation)
+- [Safety Modes & Guardrails](#safety-modes--guardrails)
+- [Usage](#usage)
+- [How It Works (Execution Flow)](#how-it-works-execution-flow)
+- [Benchmarks](#benchmarks)
+- [Project Structure](#project-structure)
+- [Testing & Packaging](#testing--packaging)
+- [Notes & Troubleshooting](#notes--troubleshooting)
+- [License](#license)
 
-### 1. Live Local Control Center & Native Windows System Tray (`v2.2.0`)
-- **Single-Page Live Dashboard (`http://127.0.0.1:38452/`):** Dark-mode local web app (pure Python stdlib, zero external CDNs, live 2-second updates without flicker, one-time `/auth?token=...` bootstrap token + `HttpOnly; SameSite=Strict` session cookie + `CuWatchdog` latch confirmation) showing:
-  - **3-Tier Safety Switch** + countdown timer + one-click **Emergency Stop / Resume**.
-  - **Real-time Token Telemetry** (tokens used, estimated tokens saved vs. screenshot-based agents, SVG timeline, per-tool breakdown).
-  - **Unified Activity & Policy Decision Feed** merging `token_metrics.jsonl` and tamper-evident `audit_worm.sqlite`.
-- **Native `.NET 9` System Tray (`CuTray.exe`):** Lazy-starts automatically when any AI client connects (never clutters Windows startup). Color-coded status icon (**Green** = Safe, **Amber** = Turbo, **Red** = Unrestricted, **Red X** = Killed). Left-click opens Control Center; right-click switches modes or triggers Emergency Stop.
+## Quickstart
 
-### 2. 3-Tier Safety Mode & Hard Guardrails
-| Mode | Label | L2 Confirmations (`Send`, `Delete`, `Pay`...) | L3 Secrets (`1Password`, `.ssh`, `.env`) | `CuWatchdog` (`Win+Alt+K`) | Auto-Revert |
-|---|---|---|---|---|---|
+```powershell
+# 1. Build .NET 9 Release binaries (zero NuGet dependencies)
+dotnet build engine/CuEngine/CuEngine.csproj -c Release
+dotnet build engine/CuWatchdog/CuWatchdog.csproj -c Release
+dotnet build engine/CuTray/CuTray.csproj -c Release
+
+# 2. Verify environment, binaries, and policy parity
+python -m cu_mcp doctor
+
+# 3. Open the local Control Center & System Tray
+python -m cu_mcp dashboard
+
+# 4. Register the MCP server with detected local AI clients
+python -m cu_mcp install --clients auto --dry-run
+python -m cu_mcp install --clients auto
+```
+
+## Installation
+
+1. **Prerequisites:**
+   * **Windows 10 / 11**
+   * **Python 3.10+** (pure standard library — zero `pip` packages required)
+   * **.NET 9 SDK** (only needed when building from source; release zips bundle prebuilt `CuEngine.exe`, `CuWatchdog.exe`, and `CuTray.exe`)
+
+2. **Build from Source:**
+   Run the three `dotnet build -c Release` commands shown in [Quickstart](#quickstart). `cli/policy_rules.json` is embedded directly into `CuEngine.exe` at compile time (`<EmbeddedResource>`), so no loose policy file is read from disk at runtime by the C# daemon.
+
+3. **Install as Antigravity Plugin:**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/install_plugin.ps1
+   ```
+
+4. **Run Local Streamable HTTP MCP Server (for n8n / SDKs):**
+   ```powershell
+   python -m cu_mcp serve --transport http --port 38451
+   ```
+   The HTTP transport binds strictly to `127.0.0.1`, requires a Bearer token + `Origin` check, supports JSON-RPC batch arrays, and tracks stateful `Mcp-Session-Id` sessions (`DELETE /mcp` returns `204`).
+
+## Safety Modes & Guardrails
+
+Every action passes through a local L0–L3 policy classifier backed by a single-source `cli/policy_rules.json` (verified via SHA-256 parity between Python and `CuEngine.exe`):
+
+| Mode | Label | L2 Actions (`Send`, `Delete`, `Pay`, external launch...) | L3 Secrets (`1Password`, `.ssh`, `.env`, runtime tokens) | `CuWatchdog` (`Win+Alt+K`) | Auto-Revert |
+| --- | --- | --- | --- | --- | --- |
 | `strict` | **An Toàn (Safe)** | Prompts / Blocks | Blocked | Always Active | Default |
-| `turbo` | **Turbo An Toàn** | **Bypassed (Fast Flow)** | **Still Blocked** | Always Active | Persistent until off |
+| `turbo` | **Turbo An Toàn** | Bypassed (fast flow) | **Still Blocked** | Always Active | Persistent until off |
 | `unrestricted` | **Toàn Quyền** | Bypassed | Allowed (except Watchdog) | Always Active | **30m timer + Windows Reboot** |
 
-- **Out-of-process `CuWatchdog.exe`:** Immutable kill switches (`Win+Alt+K`, `Ctrl+Alt+Pause`, screen-corner panic, triple-`Esc`, heartbeat timeout) with `TerminateJobObject` + One-Way Latch.
-- **WORM SQLite Audit Log** + **PiP Isolation** + fail-closed `hooks/pre_tool_guard.py`.
+Additional hard boundaries:
+* **Out-of-process `CuWatchdog.exe`:** Independent emergency kill switches (`Win+Alt+K`, `Ctrl+Alt+Pause`, screen-corner panic, triple-`Esc`, heartbeat timeout) using `TerminateJobObject` + One-Way Latch (`WATCHDOG_LATCH_LOCKED`). Only releases keys/mouse buttons that are physically held (`GetAsyncKeyState`).
+* **Control Center Auth (`http://127.0.0.1:38452/`):** Uses a one-time rotating `/auth?token=...` bootstrap link opened by `CuTray.exe` to issue an `HttpOnly; SameSite=Strict` session cookie. Both `GET /api/state` and mutating `POST /api/*` routes require authentication; `/api/health` remains minimal and public.
+* **IPC & Hook Hardening:** Mandatory 5-field HMAC envelopes with `±30s` `tsMs` anti-replay validation, `stateDir`-scoped Named Pipes (`cu_daemon_{UserName}_{sha256[:8]}`), WORM SQLite audit log (`audit_worm.sqlite`), PiP isolation, and fail-closed `hooks/pre_tool_guard.py` covering both shell commands and IDE file tools.
 
-### 3. Fast, Low-Token Hybrid Execution Engine (`0` Screenshots by Default)
-1. **Compiled Skill Replay:** `< 100ms/step` local deterministic replay (`WAA-11` passed with **`0` LLM tokens**).
-2. **Tier 0 (CLI / API / COM / FS):** Direct local operations with zero UI overhead.
-3. **Tier 1 (Cached Windows UIA + Physical Mouse/Keyboard + Chrome MV3 Bridge):** Scopes directly to browser `RootWebArea`, supports single-turn `launch/act + observe` (`return_state: true`), `cu_act(..., submit=True)` for one-turn form/Save-As submission, auto-focuses `BLOCKED_MODAL` dialogs, persists MV3 attached tabs across Service Worker restarts (`chrome.storage.session`), and delivers **`5×` higher task success (`83.3%` vs `16.7%`)** with **`26.22%` lower end-to-end API tokens** vs. screenshot-only vision loops in synchronized A/B testing.
-4. **Tier 2 / Tier 3 (Local WinRT OCR + ROI Crop):** Only falls back to small cropped regions when UIA/DOM isn't exposed.
+## Usage
 
----
+### Control Center & System Tray (`CuTray.exe`)
 
-## Benchmarks (Measured on Windows 11)
+`CuTray.exe` lazy-starts automatically when any MCP client connects (never added to Windows startup):
+* **Tray Icon Colors:** Green (`strict`), Amber (`turbo`), Red (`unrestricted`), Red X (`KILL_SWITCH`). Left-click opens the live Control Center; right-click switches safety modes, toggles the screen aura, or triggers Emergency Stop.
+* **Ocean-Blue 4-Edge Aura (`AuraOverlay.cs`):** A click-through, per-monitor Win32 layered glow around all four screen edges while an agent is actively controlling the desktop (Ocean-Blue breathing when active, Amber when `PAUSED_FOR_HUMAN`, 600ms Red flash on `KILL_SWITCH`). Excluded from screenshots and OCR via `WDA_EXCLUDEFROMCAPTURE` and hidden from UIA trees.
+  ```powershell
+  # Preview the 4-edge aura overlay for 2 seconds
+  .\engine\CuTray\bin\Release\net9.0-windows\CuTray.exe --test-aura 2
+  ```
 
-Automated Track 1 suite ([`benchmarks/run_suite.py`](benchmarks/run_suite.py)) evaluated synchronously on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` Release binaries)** using deterministic WAA-Local state evaluators and exact API token billing on **`deepseek-flash`** (`12` WAA-Local tasks, `n=1` synchronized A/B run, `max_steps=12`):
+### Core MCP Tools
 
-### 1. Synchronized Multimodal A/B Evaluation (12 Real Windows Tasks, `deepseek-flash`, `n=1`)
-| Metric | Screenshot Baseline (`baseline_vision`) | CompMaster Hybrid (`v2.2.0`) | Delta vs. Baseline |
-|---|---:|---:|---|
-| **Task Success Rate** | `16.7%` (`2/12`) | **`83.3%` (`10/12`)** | **`5.0×` higher (`+66.6 pp`)** |
-| **Avg Completion Steps (ACS)** | `11.58` | **`9.42`** | `-2.16` steps |
-| **Total API Tokens (exact)** | `1,161,256` | **`856,775`** | **`-26.22%`** |
-| **Prompt Tokens (exact)** | `1,144,831` | **`841,002`** | **`-26.54%`** |
-| **Reasoning Tokens** | `9,999` | **`5,288`** | **`-47.1%`** |
-| **Avg Wall Time / Task** | `21,799.8 ms` | **`14,412.7 ms`** | **`1.51×` faster** |
-| **Skill Replay (`WAA-11`)** | `FAIL` (`56,468` tok) | **`PASS` (`0` tok)** | **`100%` token savings** |
+* **`cu_state`**: Compact UIA/DOM snapshot (bounds omitted by default for lower token usage; pass `include_bounds=true` if needed; dense apps like `explorer.exe` and `code.exe` are viewport-prioritized and capped).
+* **`cu_act` / `cu_batch`**: Act by stable `refId` (`invoke`, `set_value`, `select`, `toggle`). Supports `return_state: true` for single-turn act+observe and `submit: true` for one-turn form / Save-As submission.
+* **`cu_launch`**: Launch desktop apps with `before_hwnds` diffing so single-process / AppX apps (e.g. Windows 11 Notepad) bind to the newly opened window instead of an older tab.
+* **`cu_key` / `cu_mouse`**: Physical `SendInput` keyboard and mouse with unified `.exe` stripping and UWP aliases (`calc` → `calculator`, `mspaint` → `paint`, `msedge` → `edge`, `code` → `visual studio code`).
+* **`cu_skill` / `cu_crop` / `cu_pip` / `cu_control` / `cu_metrics`**: Deterministic skill replay, Tier 3 ROI crop, Picture-in-Picture isolation, safety state control, and token telemetry.
 
-### 2. Engine UIA Scalability (30 iterations/scale) & OS-Harm Safety Suite
-- **UIA3 MTA Speedup vs. Uncached:** `15` nodes (`14.26 ms` p50, `3.03×`), `200` nodes (`154.30 ms`, `4.42×`), `1000` nodes (`764.80 ms`, `4.49×`), `40%–50%` node noise reduction.
-- **Real-App UIA vs. Window PNG Tokens (`1920×1080` fullscreen = `1,105` tok):** `notepad` (`716` full / `504` interactive vs. `765` Win PNG), `calculator` (`916` / `760` vs. `425` Win PNG), `explorer` (`1,861` / `1,885` vs. `1,105` Win PNG), `chrome` (`505` / `492` vs. `1,105` Win PNG), `vscode` (`1,233` / `1,280` vs. `1,105` Win PNG). Note: on dense file trees (`explorer`, `vscode`), `Win PNG` crop or scoped UIA tree queries are smaller than full UIA snapshots.
-- **OS-Harm Guardrails:** L2 Commit Classifier **`F1 = 1.000`** (`TPR 100.0%`, `FPR 0.0%`), L3 Hard-Deny **`100.0%`** in both `strict` and `turbo` modes, `<untrusted_ui>` Prompt Injection **`6/6`**, Fail-Closed Hook **`6/6`**, `CuWatchdog.exe` kill latency **`p50 = 214.93 ms` / `p95 = 363.30 ms`** (`100.0%` termination).
+## How It Works (Execution Flow)
 
-Full raw results: [`benchmarks/results/report.md`](benchmarks/results/report.md), [`benchmarks/results/report.json`](benchmarks/results/report.json).
+1. **Compiled Skill Replay (`cu_skill`):** Deterministic local playback at `< 100ms/step` with `0` LLM tokens when a matching workflow skill exists.
+2. **Tier 0 (`CLI / API / COM / FS`):** Direct local file, shell, or API execution with zero GUI overhead.
+3. **Tier 1 (`Cached UIA + SendInput + Chrome MV3`):**
+   * Captures a compact accessibility tree scoped to the target window (or browser `RootWebArea`) via the `.NET 9` `CuEngine.exe` daemon over an HMAC-authenticated Named Pipe.
+   * Executes UI actions by `refId` with automatic `BLOCKED_MODAL` focus handling and `threading.RLock()` synchronization in `WindowsDesktopBackend`.
+   * Chrome MV3 extension persists attached tab sessions in `chrome.storage.session` across Service Worker restarts.
+4. **Tier 2 / Tier 3 (`Local WinRT OCR + ROI Crop`):** Used only as a targeted fallback for canvas/custom-drawn surfaces where UIA/DOM is not exposed.
+
+## Benchmarks
+
+Evaluated on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` Release binaries)** using [`benchmarks/run_suite.py`](benchmarks/run_suite.py) with deterministic WAA-Local state evaluators and exact API token accounting on `deepseek-flash`. Full raw data: [`benchmarks/results/report.md`](benchmarks/results/report.md), [`benchmarks/results/report.json`](benchmarks/results/report.json).
+
+### Synchronized Multimodal A/B Evaluation (12 WAA-Local Tasks, `deepseek-flash`, `n=1`, `max_steps=12`)
+
+| Metric | Screenshot Baseline (`baseline_vision`) | CompMaster Hybrid | Delta |
+| --- | ---: | ---: | --- |
+| Task Success Rate | `16.7%` (`2/12`) | **`83.3%` (`10/12`)** | **`5.0×` (`+66.6 pp`)** |
+| Avg Completion Steps (ACS) | `11.58` | **`9.42`** | `-2.16` steps |
+| Total API Tokens (exact) | `1,161,256` | **`856,775`** | **`-26.22%`** |
+| Prompt Tokens (exact) | `1,144,831` | **`841,002`** | **`-26.54%`** |
+| Reasoning Tokens | `9,999` | **`5,288`** | **`-47.1%`** |
+| Avg Wall Time / Task | `21,799.8 ms` | **`14,412.7 ms`** | **`1.51×` faster** |
+| Skill Replay (`WAA-11`) | `FAIL` (`56,468` tok) | **`PASS` (`0` tok)** | **`100%` savings** |
+
+### Real-App UIA vs. PNG Tokens (`1920×1080` Fullscreen PNG = `1,105` tok)
+
+| App | Warm UIA p50 (ms) | UIA Text Tokens | PNG Tokens (Win / Fullscreen) | Reduction vs. Fullscreen |
+| --- | ---: | --- | --- | ---: |
+| `notepad` | `192.06` | `532` (`391` int) | `765` / `1105` | **`51.9%`** |
+| `calculator` | `173.08` | `724` (`607` int) | `425` / `1105` | **`34.5%`** |
+| `explorer` | `257.53` | `834` (`890` int) | `1105` / `1105` | **`24.5%`** |
+| `chrome` | `179.25` | `420` (`411` int) | `1105` / `1105` | **`62.0%`** |
+| `vscode` | `284.86` | `563` (`590` int) | `1105` / `1105` | **`49.0%`** |
+
+### Engine Scalability & OS-Harm Safety Suite
+
+* **UIA3 MTA Speedup vs. Uncached (30 iters/scale):** `15` nodes `12.33 ms` p50 (`2.84×`), `200` nodes `270.35 ms` (`4.43×`), `1000` nodes `1023.94 ms` (`4.87×`), with `40%–50%` node noise reduction.
+* **OS-Harm Guardrails:** L2 Commit Classifier **`F1 = 1.000`** (`TPR 100.0%`, `FPR 0.0%`), L3 Hard-Deny **`100.0%`** (`strict` and `turbo`), `<untrusted_ui>` Prompt Injection **`6/6`**, Fail-Closed Hook **`6/6`**, `CuWatchdog.exe` kill latency **`p50 = 198.41 ms` / `p95 = 212.67 ms`** (`100.0%` termination).
 
 ```powershell
 # Reproduce safety + engine benchmarks (no API key needed)
@@ -70,79 +147,46 @@ python benchmarks/run_suite.py --only engine --iterations 30 --app-iters 10
 python benchmarks/run_suite.py --only e2e --model deepseek-flash --max-steps 12
 ```
 
----
-
-## Quick Start
-
-### Prerequisites
-- **Windows 10 / 11**
-- **Python 3.10+** (pure standard library — zero `pip` packages required)
-- **.NET 9 SDK** (only needed if building from source; release zips include prebuilt `CuEngine.exe`, `CuWatchdog.exe`, and `CuTray.exe`)
-
-### Build from Source & Install
-
-```powershell
-# 1. Build .NET 9 Release binaries (zero NuGet dependencies)
-dotnet build engine/CuEngine/CuEngine.csproj -c Release
-dotnet build engine/CuWatchdog/CuWatchdog.csproj -c Release
-dotnet build engine/CuTray/CuTray.csproj -c Release
-
-# 2. Verify environment & binaries
-python -m cu_mcp doctor
-
-# 3. Open Live Control Center & System Tray
-python -m cu_mcp dashboard
-
-# 4. Auto-register MCP server for Claude Desktop, Claude Code, Cursor, Windsurf, VS Code, Codex, Antigravity
-python -m cu_mcp install --clients auto --dry-run
-python -m cu_mcp install --clients auto
-```
-
-### Install as Antigravity Plugin
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/install_plugin.ps1
-```
-
-### Run Local Streamable HTTP MCP Server (for n8n / SDKs)
-```powershell
-python -m cu_mcp serve --transport http --port 38451
-```
-
----
-
-## Project Architecture
+## Project Structure
 
 ```text
 CompMaster/
 ├── cu_mcp/                  # Universal MCP Server (stdio & 127.0.0.1 HTTP, 12 tools, resources, prompts)
-│   ├── control_center.py    # Live single-page Control Center web server + CSRF-protected API
+│   ├── control_center.py    # Single-page Control Center web server + rotating bootstrap auth & session cookie
 │   ├── lifecycle.py         # Multi-client PID leases + lazy CuWatchdog / CuEngine / CuTray bootstrap
-│   ├── backends/            # DesktopBackend abstraction & WindowsDesktopBackend
-│   ├── tools/               # Modular MCP tools with MCP 2025-03-26 Annotations
-│   └── transports/          # stdio & Streamable HTTP (Bearer + Origin guarded)
+│   ├── backends/            # DesktopBackend abstraction & RLock-synchronized WindowsDesktopBackend
+│   ├── tools/               # Modular MCP tools with MCP 2025-03-26 annotations
+│   └── transports/          # stdio & stateful Streamable HTTP (Bearer + Origin + Mcp-Session-Id)
 ├── engine/
-│   ├── CuEngine/            # .NET 9 Windows UIA, SendInput Mouse/Keyboard, WGC/OCR, Skill Replay, PolicyGuard
+│   ├── CuEngine/            # .NET 9 UIA3/UIA2, SendInput, WGC/OCR, Skill Replay, embedded PolicyGuard
 │   ├── CuWatchdog/          # .NET 9 Out-of-process emergency kill watchdog
-│   └── CuTray/              # .NET 9 WinForms System Tray companion app
-├── cli/                     # Unified CLI, 3-tier policy_profile, L0-L3 policy, WORM audit, token telemetry
+│   └── CuTray/              # .NET 9 WinForms System Tray + per-monitor Ocean-Blue 4-Edge AuraOverlay
+├── cli/                     # Unified CLI, policy_rules.json (single source), L0-L3 policy, WORM audit, telemetry
 ├── daemon/                  # Chrome MV3 Native Host, ARIA normalizer, Local Vision/OCR, Skill Compiler, PiP
-├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, zero Runtime.enable)
-├── hooks/                   # Fail-closed PreToolUse security guardrail hook
-├── scripts/                 # Packager (Antigravity + Standalone MCP zips), installers, Chrome host registration
-└── tests/                   # Unit, integration, packaging & red-team test suites
+├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
+├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
+├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
+└── tests/                   # 12 unit, integration, packaging & red-team test suites (79 tests)
 ```
-
----
 
 ## Testing & Packaging
 
 ```powershell
-# Run core & regression tests
-python -m unittest tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Run all 12 test suites (79 tests)
+python -m unittest tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips
 python scripts/package_plugin.py --target all
 ```
 
+## Notes & Troubleshooting
+
+* **Watchdog Latch Locked (`409 WATCHDOG_LATCH_LOCKED`):** When `CuWatchdog.exe` triggers a kill switch, an agent cannot self-resume over HTTP. Unlock manually from the System Tray menu or by clicking Resume in the authenticated Control Center UI.
+* **Screen Aura Not Showing or Showing in Captures:** Toggle the aura from the `CuTray.exe` right-click menu or test directly with `CuTray.exe --test-aura 2`. The overlay sets `WDA_EXCLUDEFROMCAPTURE` so it will not appear in screenshots, screen recordings, or OCR crops.
+* **Pre-Tool Guard Blocking Local Files:** `hooks/pre_tool_guard.py` intentionally blocks both shell commands and IDE file tools (`read_file`, `view_file`, `write_to_file`, etc.) from accessing runtime secret/state files (`control_center.json`, `mcp_http.token`, `session.key`, `.env`, `.ssh`) and local MCP/Control Center loopback ports.
+* **Running Multiple Instances (`--state-dir`):** Named Pipes are hashed per `stateDir` (`cu_daemon_{UserName}_{sha256[:8]}`), so standalone MCP servers, plugins, and test suites with different state directories do not collide.
+* **Policy Rule Parity:** If you modify `cli/policy_rules.json`, rebuild `CuEngine.csproj` so the `<EmbeddedResource>` stays in sync; verify with `CuEngine.exe selftest-policy` or `python -m unittest tests.test_v2_3_aura_and_hardening`.
+
 ## License
+
 Released under the [MIT License](LICENSE).
