@@ -42,3 +42,9 @@ __pycache__/
 *.suo
 Thumbs.db
 Desktop.ini
+
+# Promo video dependencies & generated intermediates
+promo-video/node_modules/
+promo-video/out/
+promo-video/public/soundtrack.wav
+promo-video/public/soundtrack_raw.wav
