@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -1107,6 +1108,18 @@ def _render_locked_control_center_html() -> str:
 """
 
 
+class _ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+    def server_bind(self) -> None:
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except OSError:
+                pass
+        super().server_bind()
+
+
 def create_control_center_server(
     state_dir: Path,
     port: int = DEFAULT_CONTROL_CENTER_PORT,
@@ -1454,9 +1467,9 @@ def create_control_center_server(
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
 
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", int(port)), _Handler)
+        httpd = _ExclusiveThreadingHTTPServer(("127.0.0.1", int(port)), _Handler)
     except OSError:
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        httpd = _ExclusiveThreadingHTTPServer(("127.0.0.1", 0), _Handler)
 
     actual_port = httpd.server_address[1]
     base_url = f"http://127.0.0.1:{actual_port}"
@@ -1491,6 +1504,10 @@ def read_live_control_center(state_dir: Path, timeout_s: float = 0.4) -> Optiona
             return None
         with urllib.request.urlopen(f"{url}/api/health", timeout=timeout_s) as resp:
             if resp.status == 200:
+                body = json.loads(resp.read().decode("utf-8"))
+                expected_pid = meta.get("pid")
+                if expected_pid is not None and body.get("pid") != expected_pid:
+                    return None
                 return meta
     except Exception:
         return None
