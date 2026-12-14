@@ -44,6 +44,8 @@ from daemon.skill_compiler import (
     SkillTamperedError,
     TraceRecorder,
     compile_skill_from_traces,
+    export_skill_pack,
+    import_skill_pack,
     mine_compilable_skills,
     run_compiled_skill,
     validate_skill_id,
@@ -1945,6 +1947,64 @@ def cmd_skill(args: argparse.Namespace) -> int:
             print(json.dumps({"ok": False, "status": "INVALID_SKILL_ID", "detail": str(exc)}))
             return 1
 
+    if sub == "export":
+        try:
+            pack = export_skill_pack(state_dir, args.skill_id)
+        except SkillTamperedError as exc:
+            print(json.dumps({"ok": False, "status": "SKILL_TAMPERED", "detail": exc.detail}, ensure_ascii=False))
+            return 4
+        except (FileNotFoundError, ValueError) as exc:
+            print(json.dumps({"ok": False, "status": "SKILL_NOT_FOUND", "detail": str(exc)}, ensure_ascii=False))
+            return 2
+
+        if args.out:
+            out_p, err = tier0._validate_tier0_path(args.out)
+            if err is not None or out_p is None:
+                print(json.dumps({"ok": False, "status": "DENIED_L3", "detail": (err or {}).get("error", "Unsafe output path.")}, ensure_ascii=False))
+                return 4
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            audit.append("L0", "cu_cli", args.skill_id, "skill_export", "EXPORTED", {"out": str(out_p)})
+            print(json.dumps({"ok": True, "status": "EXPORTED", "skillId": pack["skillId"], "out": str(out_p), "contentSha256": pack["contentSha256"]}, ensure_ascii=False))
+            return 0
+
+        audit.append("L0", "cu_cli", args.skill_id, "skill_export", "EXPORTED", {})
+        print(json.dumps(pack, indent=2, ensure_ascii=False))
+        return 0
+
+    if sub == "import":
+        in_p = Path(args.file)
+        if not in_p.is_file():
+            print(json.dumps({"ok": False, "status": "FILE_NOT_FOUND", "detail": f"Pack file not found: {in_p}"}, ensure_ascii=False))
+            return 2
+        try:
+            raw_bytes = in_p.read_bytes()
+            if len(raw_bytes) > 512 * 1024:
+                print(json.dumps({"ok": False, "status": "PACK_TOO_LARGE", "detail": "Skill pack exceeds 512 KB limit."}))
+                return 3
+            raw_pack = json.loads(raw_bytes.decode("utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            print(json.dumps({"ok": False, "status": "INVALID_PACK", "detail": f"Cannot parse skill pack JSON: {exc}"}, ensure_ascii=False))
+            return 3
+
+        res = import_skill_pack(
+            state_dir,
+            raw_pack,
+            confirmed=bool(args.approved),
+            override_skill_id=args.name,
+            overwrite=bool(args.overwrite),
+            actor="cu_cli",
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        if res.get("ok"):
+            return 0
+        st = str(res.get("status") or "")
+        if st == "DENIED_L3":
+            return 4
+        if st in {"IMPORT_CONFIRM_REQUIRED", "SKILL_EXISTS"}:
+            return 2
+        return 3
+
     if sub == "mine":
         res = mine_compilable_skills(state_dir, min_runs=args.min_runs)
         audit.append("L1", "cu_cli", "skills", "skill_mine", res.get("status", "MINED"), {"compiled": len(res.get("compiled", []))})
@@ -2036,6 +2096,12 @@ def cmd_pip(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(prog="cu", description="Local-First Computer Use CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -2181,6 +2247,18 @@ def main() -> int:
     p_sk_del = skill_sub.add_parser("delete")
     p_sk_del.add_argument("skill_id")
     p_sk_del.set_defaults(func=cmd_skill)
+
+    p_sk_exp = skill_sub.add_parser("export")
+    p_sk_exp.add_argument("skill_id")
+    p_sk_exp.add_argument("--out", default=None)
+    p_sk_exp.set_defaults(func=cmd_skill)
+
+    p_sk_imp = skill_sub.add_parser("import")
+    p_sk_imp.add_argument("file")
+    p_sk_imp.add_argument("--name", default=None)
+    p_sk_imp.add_argument("--overwrite", action="store_true")
+    p_sk_imp.add_argument("--approved", action="store_true")
+    p_sk_imp.set_defaults(func=cmd_skill)
 
     p_pip = sub.add_parser("pip")
     pip_sub = p_pip.add_subparsers(dest="pip_cmd", required=True)

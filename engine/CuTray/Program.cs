@@ -84,6 +84,7 @@ internal static class Program
 
         private readonly ToolStripMenuItem _headerItem;
         private readonly ToolStripMenuItem _openItem;
+        private readonly ToolStripMenuItem _skillStudioItem;
         private readonly ToolStripMenuItem _safeItem;
         private readonly ToolStripMenuItem _turboItem;
         private readonly ToolStripMenuItem _unresItem;
@@ -108,6 +109,7 @@ internal static class Program
             var menu = new ContextMenuStrip();
             _headerItem = new ToolStripMenuItem("Local-First Computer Use") { Enabled = false };
             _openItem = new ToolStripMenuItem("Mở Control Center (Dashboard)", null, (_, _) => OpenDashboard());
+            _skillStudioItem = new ToolStripMenuItem("Mở Skill Studio (Ghi & Biên dịch)", null, (_, _) => OpenDashboard("skills"));
             _safeItem = new ToolStripMenuItem("Chế độ An Toàn (Safe)", null, async (_, _) => await PostModeAsync("strict"));
             _turboItem = new ToolStripMenuItem("Chế độ Turbo (Nhanh, vẫn khóa L3)", null, async (_, _) => await PostModeAsync("turbo"));
             _unresItem = new ToolStripMenuItem("Chế độ Toàn Quyền (30 phút)", null, async (_, _) => await PostModeAsync("unrestricted", 30));
@@ -124,6 +126,7 @@ internal static class Program
 
             menu.Items.Add(_headerItem);
             menu.Items.Add(_openItem);
+            menu.Items.Add(_skillStudioItem);
             menu.Items.Add(_auraItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_safeItem);
@@ -171,12 +174,24 @@ internal static class Program
             return (_explicitUrl?.TrimEnd('/'), null, null);
         }
 
-        private void OpenDashboard()
+        private void OpenDashboard(string? tab = null)
         {
             var (url, authUrl, _) = ReadControlCenterMeta();
-            string target = !string.IsNullOrWhiteSpace(authUrl)
-                ? authUrl
-                : (!string.IsNullOrWhiteSpace(url) ? url : Path.Combine(_stateDir, "token_dashboard.html"));
+            string target;
+            if (!string.IsNullOrWhiteSpace(authUrl))
+            {
+                target = !string.IsNullOrWhiteSpace(tab)
+                    ? $"{authUrl}{(authUrl.Contains('?') ? "&" : "?")}next={Uri.EscapeDataString(tab)}"
+                    : authUrl;
+            }
+            else if (!string.IsNullOrWhiteSpace(url))
+            {
+                target = !string.IsNullOrWhiteSpace(tab) ? $"{url}/#{tab}" : url;
+            }
+            else
+            {
+                target = Path.Combine(_stateDir, "token_dashboard.html");
+            }
             try
             {
                 Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });

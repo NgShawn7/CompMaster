@@ -33,16 +33,16 @@
 Hiện `daemon/skill_compiler/` đã có đủ `trace_recorder`, `compiler`, `self_healer`, `replay_engine` và `SkillStore` ký HMAC, nhưng vẫn thiên về CLI.
 
 ### 2.1 Record & Compile 1-click trên Control Center (`127.0.0.1:38452`) / `CuTray`
-- [ ] Gắn giao diện **Skill Studio** ngay trên Control Center (`cu_mcp/control_center.py`):
-  - **Đợt 1 (nhanh, tái dụng 100% `trace_recorder.py`):** Bấm `Start Recording` → cho agent chạy 2 lần → bấm `Compile Skill` 1-click thay vì gõ chuỗi lệnh `cu skill trace-start / end / mine / compile`.
-  - **Đợt 2 (mở rộng):** Ghi thao tác người dùng tự bấm chuột/phím thật (cần bổ sung input hook + UIA element-under-cursor ở tầng `CuEngine.exe`).
+- [x] Gắn giao diện **Skill Studio** ngay trên Control Center (`cu_mcp/control_center.py`) + lối tắt `Mở Skill Studio` trên `CuTray.exe`:
+  - **Đợt 1 (DONE — tái dụng 100% `trace_recorder.py`):** Bấm `Bắt đầu ghi` → cho agent chạy 2 lần → bấm `Biên dịch 1-Click` ngay trên web UI (kèm 9 endpoint `/api/skills/*` có cookie + CSRF + WORM audit và vá 4 lỗi lệch method ở `WindowsDesktopBackend.skill`).
+  - **Đợt 2 (mở rộng sau):** Ghi thao tác người dùng tự bấm chuột/phím thật (cần bổ sung input hook + UIA element-under-cursor ở tầng `CuEngine.exe`).
 
 ### 2.2 Chia sẻ Workflow Pack an toàn (`.cuskill.json`)
-- [ ] **Export:** Xuất skill ra file `.cuskill.json` trung lập (gỡ chữ ký HMAC cục bộ, giữ durable locators, postconditions và tham số `$arg_0..$arg_N`).
-- [ ] **Import an toàn:**
-  1. Chạy **static policy scan** toàn bộ steps/locators/args (từ chối ngay nếu chạm L3 hard-deny).
-  2. Hiển thị bản preview dễ đọc từng bước trên Control Center cho user duyệt.
-  3. Yêu cầu **L2 confirm** rõ ràng trước khi ký lại bằng `session.key` cục bộ.
+- [x] **Export (`daemon/skill_compiler/pack.py`, `cu skill export`, `GET /api/skills/export`):** Xuất skill ra file `.cuskill.json` trung lập (`schemaVersion: cuskill/1.0`, gỡ sạch `skillHmac` / `compiledFromTraces` / `stats`, giữ durable locators, postconditions và `$arg_0..$arg_N`).
+- [x] **Import an toàn (`daemon/skill_compiler/pack.py`, `cu skill import`, Control Center Modal):**
+  1. Chạy **static policy scan** ở chuẩn strict (`force_strict=True`, bất chấp Turbo/Unrestricted), chặn L3 hard-deny và tự tính lại `L2`/`requiresApproval` không tin file ngoài.
+  2. Hiển thị bản preview từng bước kèm khóa chống TOCTOU `previewHash` trên Control Center.
+  3. Yêu cầu **L2 confirm** rõ ràng (hoặc `--approved` qua `pre_tool_guard.py` `force_ask`) trước khi ký lại bằng `session.key` cục bộ và ghi WORM audit.
 
 ---
 

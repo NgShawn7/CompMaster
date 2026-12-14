@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: "1"
+
 jobs:
   build-test-package:
     runs-on: windows-latest
@@ -42,10 +45,11 @@ jobs:
           .\engine\CuEngine\bin\Release\net9.0-windows\CuEngine.exe selftest-policy
           .\engine\CuTray\bin\Release\net9.0-windows\CuTray.exe --self-check
 
-      - name: Run full test suite (12 suites)
+      - name: Run full test suite (13 suites)
         shell: pwsh
         run: |
           python -m unittest `
+            tests.test_v2_4_skill_studio_and_packs `
             tests.test_v2_3_aura_and_hardening `
             tests.test_v2_2_hardening `
             tests.test_v2_2_optimizations `

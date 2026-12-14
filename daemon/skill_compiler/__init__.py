@@ -21,6 +21,13 @@ from .compiler import (
 from .postconditions import evaluate_postcondition_py, substitute_slots
 from .self_healer import MAX_HEALS_PER_RUN, MAX_HEALS_PER_STEP, attempt_heal
 from .replay_engine import run_compiled_skill
+from .pack import (
+    SKILL_PACK_SCHEMA_VERSION,
+    SkillPackError,
+    export_skill_pack,
+    import_skill_pack,
+    inspect_skill_pack,
+)
 
 __all__ = [
     "CompiledSkill",
@@ -43,4 +50,9 @@ __all__ = [
     "attempt_heal",
     "run_compiled_skill",
     "validate_skill_id",
+    "SKILL_PACK_SCHEMA_VERSION",
+    "SkillPackError",
+    "export_skill_pack",
+    "inspect_skill_pack",
+    "import_skill_pack",
 ]

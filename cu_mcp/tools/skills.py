@@ -9,11 +9,11 @@ def register(registry: McpRegistry) -> None:
     registry.register_tool(
         ToolSpec(
             name="cu_skill",
-            description="List, mine, compile, run, or manage HMAC-signed deterministic zero-token UI skills.",
+            description="List, export, mine, compile, run, or manage HMAC-signed deterministic zero-token UI skills.",
             input_schema={
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["list", "show", "mine", "compile", "run", "delete", "trace_start", "trace_end"]},
+                    "action": {"type": "string", "enum": ["list", "show", "export", "mine", "compile", "run", "delete", "trace_start", "trace_end"]},
                     "skill_id": {"type": "string"},
                     "args": {"type": "array", "items": {}},
                     "app": {"type": "string"},

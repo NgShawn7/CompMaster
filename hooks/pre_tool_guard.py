@@ -15,7 +15,7 @@ from policy import classify_action, classify_launch_action, classify_mouse_actio
 from policy_profile import load_policy_profile
 
 _VALUE_FLAGS = {"--val", "--app", "--hwnd", "--limit", "--state-dir", "--rect", "--pad", "--max-dim", "--out", "--args", "--name", "--trace-ids", "--min-runs", "--desc", "--mode", "--exe", "--repeat", "--interval-ms", "--tab-id", "--x", "--y", "--end-x", "--end-y", "--delta", "--steps", "--working-dir", "--since-hours"}
-_BOOL_FLAGS = {"--approved", "--require-foreground", "--diff", "--verify", "--vision", "--som", "--kill-apps", "--browser", "--no-activate", "--reset-kill", "--horizontal", "--global", "--include-shell", "--dashboard", "--open", "-h", "--help"}
+_BOOL_FLAGS = {"--approved", "--overwrite", "--require-foreground", "--diff", "--verify", "--vision", "--som", "--kill-apps", "--browser", "--no-activate", "--reset-kill", "--horizontal", "--global", "--include-shell", "--dashboard", "--open", "-h", "--help"}
 _PROTECTED_STATE_RE = re.compile(
     r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|KILL_SWITCH|PAUSED_FOR_HUMAN|latest\.json|pip_session\.json|policy_profile\.json|watchdog\.pid|control_center\.json|mcp_http\.token|snapshots[\\/]|skills[\\/]|traces[\\/]",
     re.IGNORECASE,
@@ -307,6 +307,11 @@ def _evaluate_cu_segment(seg: List[str], cu_args: List[str], payload: Dict[str, 
             return {
                 "decision": "force_ask",
                 "reason": "HUMAN_CONFIRMATION_REQUIRED: Deleting a compiled skill requires user confirmation.",
+            }
+        if skill_sub == "import":
+            return {
+                "decision": "force_ask",
+                "reason": "HUMAN_CONFIRMATION_REQUIRED: Importing and signing an external skill pack requires user confirmation.",
             }
 
         if skill_sub == "run":

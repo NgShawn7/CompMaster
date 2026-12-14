@@ -62,6 +62,7 @@ from pre_tool_guard import evaluate_pre_tool_use  # noqa: E402
 def _run_cu_cli(args: List[str], state_dir: Path) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["CU_STATE_DIR"] = str(state_dir)
+    env["PYTHONIOENCODING"] = "utf-8"
     return subprocess.run(
         [sys.executable, str(CLI_DIR / "cu.py"), *args],
         cwd=str(ROOT_DIR),
@@ -69,6 +70,7 @@ def _run_cu_cli(args: List[str], state_dir: Path) -> subprocess.CompletedProcess
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         timeout=15,
     )
 
@@ -376,14 +378,14 @@ class TestPhase2CliGuardrailsAndWormE2E(unittest.TestCase):
             try:
                 # 1. Browser state -> File-Backed Snapshot + <untrusted_ui>
                 r_state = _run_cu_cli(["state", "--browser", "--tab-id", "5"], state_dir)
-                self.assertEqual(r_state.returncode, 0, r_state.stdout + r_state.stderr)
+                self.assertEqual(r_state.returncode, 0, (r_state.stdout or "") + (r_state.stderr or ""))
                 self.assertIn("<untrusted_ui nonce=", r_state.stdout)
                 self.assertIn("Save Draft", r_state.stdout)
                 self.assertTrue((state_dir / "snapshots" / "s0001.yml").exists())
 
                 # 2. L1 action passes cleanly & dispatches atomic browser contract
                 r_l1 = _run_cu_cli(["act", "e2", "invoke"], state_dir)
-                self.assertEqual(r_l1.returncode, 0, r_l1.stdout + r_l1.stderr)
+                self.assertEqual(r_l1.returncode, 0, (r_l1.stdout or "") + (r_l1.stderr or ""))
                 self.assertEqual(recorded_acts[-1]["expectedOrigin"], "https://app.test")
                 self.assertEqual(recorded_acts[-1]["backendDOMNodeId"], 202)
 

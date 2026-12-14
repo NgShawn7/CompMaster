@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 import hmac
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +25,19 @@ from cu_mcp.transports.http_local import is_allowed_origin
 ensure_sys_paths()
 
 from audit_worm import WormAuditLog  # noqa: E402
+from daemon.skill_compiler import (  # noqa: E402
+    SkillCompilationError,
+    SkillStore,
+    SkillTamperedError,
+    TraceRecorder,
+    compile_skill_from_traces,
+    export_skill_pack,
+    extract_structural_signature,
+    import_skill_pack,
+    inspect_skill_pack,
+    mine_compilable_skills,
+    validate_skill_id,
+)
 from daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
 from policy_profile import load_policy_profile, write_local_policy_profile  # noqa: E402
 from token_telemetry import reset_metrics, summarize_metrics  # noqa: E402
@@ -87,6 +101,96 @@ def _build_unified_log(metrics: Dict[str, Any], audit_rows: List[Dict[str, Any]]
     return items[:120]
 
 
+def _summarize_trace_steps(steps: List[Dict[str, Any]], limit: int = 8) -> List[str]:
+    out: List[str] = []
+    for st in (steps or [])[:limit]:
+        loc = st.get("locator") or {}
+        target = str(loc.get("name") or loc.get("automationId") or loc.get("controlType") or "target")
+        act = str(st.get("action") or "invoke")
+        val = st.get("val")
+        if val is not None and val != "":
+            out.append(f"{act}({target}={str(val)[:28]})")
+        else:
+            out.append(f"{act}({target})")
+    if len(steps or []) > limit:
+        out.append(f"+{len(steps) - limit} bước")
+    return out
+
+
+def collect_skill_studio_state(state_dir: Path) -> Dict[str, Any]:
+    sd = Path(state_dir)
+    sd.mkdir(parents=True, exist_ok=True)
+    rec = TraceRecorder(sd)
+    store = SkillStore(sd)
+
+    active_raw = rec._read_active()
+    active_info: Optional[Dict[str, Any]] = None
+    if isinstance(active_raw, dict):
+        act_steps = active_raw.get("steps") or []
+        active_info = {
+            "traceId": str(active_raw.get("traceId") or ""),
+            "label": str(active_raw.get("label") or ""),
+            "explicit": bool(active_raw.get("explicit", False)),
+            "stepCount": len(act_steps),
+            "targetWindow": active_raw.get("targetWindow") or {},
+            "startedAt": float(active_raw.get("startedAt") or 0.0),
+            "updatedAt": float(active_raw.get("updatedAt") or 0.0),
+            "stepsPreview": _summarize_trace_steps(act_steps),
+        }
+
+    all_traces = rec.list_traces(include_active=True)
+    groups: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    trace_summaries: List[Dict[str, Any]] = []
+    for tr in all_traces:
+        sig = extract_structural_signature(tr)
+        groups[sig].append(tr)
+        st_list = tr.get("steps") or []
+        trace_summaries.append(
+            {
+                "traceId": str(tr.get("traceId") or ""),
+                "label": str(tr.get("label") or ""),
+                "explicit": bool(tr.get("explicit", False)),
+                "signature": sig,
+                "stepCount": len(st_list),
+                "targetWindow": tr.get("targetWindow") or {},
+                "updatedAt": float(tr.get("updatedAt") or 0.0),
+                "stepsPreview": _summarize_trace_steps(st_list),
+            }
+        )
+    trace_summaries.sort(key=lambda x: x["updatedAt"], reverse=True)
+
+    candidates: List[Dict[str, Any]] = []
+    for sig, grp in sorted(groups.items(), key=lambda kv: len(kv[1]), reverse=True):
+        if len(grp) < 2:
+            continue
+        rep = grp[-1]
+        label_slug = "".join(ch if (ch.isalnum() or ch in "_-") else "_" for ch in str(rep.get("label") or "").strip())
+        label_slug = label_slug.strip("_-")[:32]
+        suggested_id = label_slug if (label_slug and label_slug[0].isalnum()) else f"skill_{sig[:8]}"
+        candidates.append(
+            {
+                "signature": sig,
+                "suggestedSkillId": suggested_id,
+                "traceCount": len(grp),
+                "traceIds": [str(t.get("traceId") or "") for t in grp if t.get("traceId")],
+                "stepCount": len(rep.get("steps") or []),
+                "targetWindow": rep.get("targetWindow") or {},
+                "stepsPreview": _summarize_trace_steps(rep.get("steps") or []),
+            }
+        )
+
+    skills = store.list_skills()
+    return {
+        "ok": True,
+        "tsMs": int(time.time() * 1000),
+        "activeTrace": active_info,
+        "recordingActive": bool(active_info and active_info.get("explicit")),
+        "traces": trace_summaries[:30],
+        "candidates": candidates,
+        "skills": skills,
+    }
+
+
 def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
     sd = Path(state_dir)
     sd.mkdir(parents=True, exist_ok=True)
@@ -123,6 +227,24 @@ def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
     except Exception:
         audit_recent = []
 
+    try:
+        st_studio = collect_skill_studio_state(sd)
+        skill_summary = {
+            "recordingActive": bool(st_studio.get("recordingActive")),
+            "activeTraceLabel": str((st_studio.get("activeTrace") or {}).get("label") or ""),
+            "activeTraceSteps": int((st_studio.get("activeTrace") or {}).get("stepCount") or 0),
+            "readyCandidatesCount": len(st_studio.get("candidates") or []),
+            "skillCount": len(st_studio.get("skills") or []),
+        }
+    except Exception:
+        skill_summary = {
+            "recordingActive": False,
+            "activeTraceLabel": "",
+            "activeTraceSteps": 0,
+            "readyCandidatesCount": 0,
+            "skillCount": 0,
+        }
+
     return {
         "ok": True,
         "version": __version__,
@@ -141,6 +263,7 @@ def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
         "metrics": metrics,
         "auditRecent": audit_recent,
         "unifiedLog": _build_unified_log(metrics, audit_recent),
+        "skillSummary": skill_summary,
     }
 
 
@@ -261,6 +384,40 @@ def _render_control_center_html(csrf_token: str) -> str:
     position:fixed; bottom:18px; right:18px; background:#1e293b; border:1px solid var(--border);
     color:var(--text); padding:10px 14px; border-radius:10px; font-size:13px; display:none; z-index:60;
   }}
+  .tabs {{ display:flex; gap:8px; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:10px; flex-wrap:wrap; }}
+  .tab-btn {{
+    border:1px solid var(--border); background:var(--panel); color:var(--muted); border-radius:10px;
+    padding:8px 14px; font-size:13px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:8px;
+  }}
+  .tab-btn:hover {{ color:var(--text); border-color:#475569; }}
+  .tab-btn.active {{ background:rgba(56,189,248,0.16); color:#7dd3fc; border-color:rgba(56,189,248,0.55); }}
+  .rec-dot {{ width:8px; height:8px; border-radius:50%; background:var(--red); display:none; animation:pulse 1s infinite; }}
+  .rec-dot.on {{ display:inline-block; }}
+  .btn-pri {{
+    border:none; border-radius:9px; padding:8px 14px; font-size:13px; font-weight:700; cursor:pointer;
+    background:#0284c7; color:#fff; transition:all .15s;
+  }}
+  .btn-pri:hover {{ background:#0369a1; }}
+  .btn-pri:disabled {{ opacity:0.45; cursor:not-allowed; }}
+  .btn-rec {{ background:#dc2626; color:#fff; }}
+  .btn-rec:hover {{ background:#b91c1c; }}
+  .btn-ok {{ background:#16a34a; color:#fff; }}
+  .btn-ok:hover {{ background:#15803d; }}
+  .step-chips {{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }}
+  .step-chip {{ font-size:11.5px; background:#0c1425; border:1px solid var(--border); color:#cbd5e1; padding:3px 8px; border-radius:6px; font-family:ui-monospace,Consolas,monospace; }}
+  .cand-card {{ background:#0c1425; border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; }}
+  .cand-row {{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }}
+  .modal-wide {{ max-width:680px; border-color:rgba(56,189,248,0.45); }}
+  .modal-wide h3 {{ color:#7dd3fc; }}
+  textarea.pack-inp {{
+    width:100%; min-height:110px; background:#0b1120; border:1px solid var(--border); color:var(--text);
+    border-radius:8px; padding:10px; font-family:ui-monospace,Consolas,monospace; font-size:12px; resize:vertical;
+  }}
+  .preview-box {{
+    margin-top:12px; background:#0b1120; border:1px solid var(--border); border-radius:10px; padding:12px; max-height:280px; overflow-y:auto;
+  }}
+  .err-box {{ background:rgba(239,68,68,0.16); border:1px solid rgba(239,68,68,0.5); color:#fecaca; padding:10px 12px; border-radius:8px; font-size:12.5px; margin-top:10px; }}
+  .warn-box {{ background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#fde68a; padding:8px 10px; border-radius:8px; font-size:12px; margin-bottom:8px; }}
 </style>
 </head>
 <body>
@@ -288,6 +445,16 @@ def _render_control_center_html(csrf_token: str) -> str:
 <div class="wrap">
   <div class="pills" id="statusPills"></div>
 
+  <div class="tabs" role="tablist">
+    <button id="tabMonitor" class="tab-btn active" onclick="switchTab('monitor')">📊 Giám Sát &amp; Bảo Mật</button>
+    <button id="tabSkills" class="tab-btn" onclick="switchTab('skills')">
+      <span id="recTabDot" class="rec-dot"></span>
+      ⚡ Skill Studio (0-Token Replay)
+      <span id="skillTabBadge" class="badge b-l0">0</span>
+    </button>
+  </div>
+
+  <div id="viewMonitor">
   <div class="kpis">
     <div class="card"><div class="kpi-lbl">Tổng Token Đã Dùng</div><div id="kpiUsed" class="kpi-val c-blue">0</div><div id="kpiInOut" class="kpi-sub">In: 0 • Out: 0</div></div>
     <div class="card"><div class="kpi-lbl">Tiết Kiệm Ước Tính</div><div id="kpiSaved" class="kpi-val c-green">0</div><div class="kpi-sub">So với chụp full-screen 1080p</div></div>
@@ -329,6 +496,70 @@ def _render_control_center_html(csrf_token: str) -> str:
       </table>
     </div>
   </div>
+  </div>
+
+  <div id="viewSkills" style="display:none;">
+    <div class="card" style="margin-bottom:16px;">
+      <h2>
+        <span>🎙️ Ghi &amp; Biên Dịch Skill 1-Click (Agent Trace Recorder)</span>
+        <div class="toolbar">
+          <button class="btn-ghost" onclick="openImportModal()">📥 Import .cuskill.json</button>
+          <button class="btn-ghost" onclick="mineSkills()">⛏️ Auto-Mine tất cả</button>
+        </div>
+      </h2>
+      <div class="toolbar" style="margin-bottom:10px;">
+        <input id="recLabelInp" class="filter-inp" type="text" placeholder="Tên tác vụ (vd: invoice_submit)..." />
+        <button id="btnRecToggle" class="btn-pri btn-rec" onclick="toggleRecording()">🔴 Bắt đầu ghi</button>
+        <span id="recStatusTxt" style="font-size:12.5px;color:var(--muted);">Chưa ghi — Bấm Bắt đầu ghi, cho agent chạy tác vụ 2 lần rồi bấm Biên dịch 1-Click.</span>
+      </div>
+      <div id="activeTraceBox"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <h2>
+        <span>✨ Ứng Viên Sẵn Sàng Biên Dịch (≥ 2 Traces tương thích)</span>
+        <span id="candCountLbl" style="font-size:12px;color:var(--muted);font-weight:400;">0 ứng viên</span>
+      </h2>
+      <div id="candidatesBox"></div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>🔐 Thư Viện Skill Đã Ký Cục Bộ (HMAC session.key)</span>
+        <span id="skillCountLbl" style="font-size:12px;color:var(--muted);font-weight:400;">0 skills</span>
+      </h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Skill ID</th><th>Mô tả</th><th>Tham số ($arg)</th><th class="num">Bước</th><th>Bảo mật / HMAC</th><th class="num">Chạy / Avg</th><th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="skillsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="importModal" class="modal-bg">
+  <div class="modal modal-wide">
+    <h3>📥 Import Workflow Pack (.cuskill.json) — Kiểm Duyệt L2</h3>
+    <p>Mọi gói skill ngoại lai đều bị quét tĩnh theo chuẩn <b>Strict L3</b> và tự tính lại cấp <b>L2</b> cục bộ trước khi ký lại bằng <code>session.key</code> của máy bạn.</p>
+    <div class="toolbar" style="margin-bottom:8px;">
+      <input type="file" id="packFileInp" accept=".json,.cuskill.json" onchange="loadPackFile(this)" style="font-size:12px;color:var(--muted);" />
+      <input type="text" id="importSkillIdInp" class="filter-inp" style="min-width:170px;" placeholder="Đổi Skill ID (tùy chọn)" />
+      <label style="margin:0;font-size:12px;"><input type="checkbox" id="chkOverwriteSkill" /> Ghi đè nếu trùng ID</label>
+    </div>
+    <textarea id="packJsonInp" class="pack-inp" placeholder="Chọn file .cuskill.json hoặc dán nội dung JSON vào đây..."></textarea>
+    <div id="importErrorBox" class="err-box" style="display:none;"></div>
+    <div id="importPreviewBox" class="preview-box" style="display:none;"></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeImportModal()">Đóng</button>
+      <button class="btn-pri" onclick="previewImportPack()">🔍 Quét bảo mật &amp; Xem trước</button>
+      <button id="btnConfirmImport" class="btn-pri btn-ok" onclick="confirmImportPack()" disabled>🛡️ Xác nhận L2 &amp; Ký cục bộ</button>
+    </div>
+  </div>
 </div>
 
 <div id="unresModal" class="modal-bg">
@@ -349,7 +580,10 @@ def _render_control_center_html(csrf_token: str) -> str:
 <script>
 window.__CU_CSRF__ = {json.dumps(csrf_token)};
 let lastState = null;
+let lastSkillState = null;
 let activeFilter = 'all';
+let activeTab = (window.location.hash === '#skills') ? 'skills' : 'monitor';
+let pendingImport = null;
 
 function esc(s) {{
   return String(s ?? '').replace(/[&<>"']/g, m => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[m]));
@@ -578,6 +812,253 @@ function renderState(s) {{
   renderTimeline(m.recentEvents || []);
   renderToolBars(m.byTool || {{}});
   renderTable();
+
+  const ss = s.skillSummary || {{}};
+  document.getElementById('recTabDot').classList.toggle('on', !!ss.recordingActive);
+  const badge = document.getElementById('skillTabBadge');
+  if (ss.readyCandidatesCount > 0) {{
+    badge.className = 'badge b-ok';
+    badge.textContent = `${{ss.skillCount || 0}} • +${{ss.readyCandidatesCount}} mới`;
+  }} else {{
+    badge.className = 'badge b-l0';
+    badge.textContent = String(ss.skillCount || 0);
+  }}
+}}
+
+function switchTab(tab) {{
+  activeTab = tab === 'skills' ? 'skills' : 'monitor';
+  document.getElementById('tabMonitor').classList.toggle('active', activeTab === 'monitor');
+  document.getElementById('tabSkills').classList.toggle('active', activeTab === 'skills');
+  document.getElementById('viewMonitor').style.display = activeTab === 'monitor' ? 'block' : 'none';
+  document.getElementById('viewSkills').style.display = activeTab === 'skills' ? 'block' : 'none';
+  if (activeTab === 'skills') {{
+    history.replaceState(null, '', '#skills');
+    fetchSkills();
+  }} else {{
+    history.replaceState(null, '', '#');
+  }}
+}}
+
+function renderSkillStudio(st) {{
+  lastSkillState = st;
+  const recOn = !!st.recordingActive;
+  const act = st.activeTrace;
+  const btn = document.getElementById('btnRecToggle');
+  const txt = document.getElementById('recStatusTxt');
+  const actBox = document.getElementById('activeTraceBox');
+  if (recOn) {{
+    btn.className = 'btn-pri btn-ok';
+    btn.textContent = '⏹ Dừng & Lưu Trace';
+    txt.innerHTML = `<b style="color:#fca5a5;">ĐANG GHI</b>: ${{esc(act.label || act.traceId)}} (${{act.stepCount || 0}} bước)`;
+  }} else {{
+    btn.className = 'btn-pri btn-rec';
+    btn.textContent = '🔴 Bắt đầu ghi';
+    txt.textContent = 'Chưa ghi — Bấm Bắt đầu ghi, cho agent chạy tác vụ 2 lần rồi bấm Biên dịch 1-Click.';
+  }}
+  if (act && (act.stepsPreview || []).length) {{
+    actBox.innerHTML = '<div class="step-chips">' + act.stepsPreview.map(p => `<span class="step-chip">${{esc(p)}}</span>`).join('') + '</div>';
+  }} else {{
+    actBox.innerHTML = '';
+  }}
+
+  const cands = st.candidates || [];
+  document.getElementById('candCountLbl').textContent = `${{cands.length}} ứng viên`;
+  const cBox = document.getElementById('candidatesBox');
+  if (!cands.length) {{
+    cBox.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:8px 0;">Chưa có nhóm ≥ 2 trace tương thích. Hãy ghi nhận hoặc chạy tác vụ ít nhất 2 lần để tự suy luận biến $arg_0..$arg_N.</div>';
+  }} else {{
+    cBox.innerHTML = cands.map((c, idx) => {{
+      const win = c.targetWindow || {{}};
+      const winLbl = [win.processName, win.title].filter(Boolean).join(' — ') || 'desktop';
+      const chips = (c.stepsPreview || []).map(p => `<span class="step-chip">${{esc(p)}}</span>`).join('');
+      return `<div class="cand-card">
+        <div class="cand-row">
+          <div>
+            <b>${{esc(winLbl)}}</b>
+            <span class="badge b-ok" style="margin-left:6px;">${{c.traceCount}} traces • ${{c.stepCount}} bước</span>
+          </div>
+          <div class="toolbar">
+            <input id="candId_${{idx}}" class="filter-inp" style="min-width:170px;" value="${{esc(c.suggestedSkillId)}}" />
+            <button class="btn-pri" onclick="compileCandidate(${{idx}})">⚡ Biên dịch 1-Click</button>
+          </div>
+        </div>
+        <div class="step-chips">${{chips}}</div>
+      </div>`;
+    }}).join('');
+  }}
+
+  const skills = st.skills || [];
+  document.getElementById('skillCountLbl').textContent = `${{skills.length}} skills`;
+  const tbody = document.getElementById('skillsBody');
+  if (!skills.length) {{
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">Chưa có skill nào được biên dịch hoặc import.</td></tr>';
+  }} else {{
+    tbody.innerHTML = skills.map(sk => {{
+      const slots = (sk.slots || []).map(x => '$' + x).join(', ') || '-';
+      const hmacBadge = sk.hmacValid ? '<span class="badge b-ok">HMAC Valid</span>' : '<span class="badge b-err">TAMPERED</span>';
+      const l2Badge = sk.requiresApproval ? ' <span class="badge b-l2">L2</span>' : ' <span class="badge b-l0">L1</span>';
+      const stObj = sk.stats || {{}};
+      const runTxt = `${{stObj.runs || 0}} lần${{stObj.avgStepMs ? ' • ' + Number(stObj.avgStepMs).toFixed(0) + 'ms' : ''}}`;
+      const sid = sk.skillId || '';
+      return `<tr>
+        <td><b>${{esc(sid)}}</b></td>
+        <td style="color:var(--muted);max-width:260px;">${{esc(sk.description || sk.error || '')}}</td>
+        <td><code>${{esc(slots)}}</code></td>
+        <td class="num">${{sk.steps || 0}}</td>
+        <td>${{hmacBadge}}${{l2Badge}}</td>
+        <td class="num">${{esc(runTxt)}}</td>
+        <td style="white-space:nowrap;">
+          <button class="btn-ghost" onclick="exportSkill(${{JSON.stringify(sid)}})" ${{sk.hmacValid ? '' : 'disabled'}}>⬇️ Export</button>
+          <button class="btn-ghost" style="color:#fca5a5;" onclick="deleteSkill(${{JSON.stringify(sid)}})">🗑️</button>
+        </td>
+      </tr>`;
+    }}).join('');
+  }}
+}}
+
+async function fetchSkills() {{
+  try {{
+    const res = await fetch('/api/skills', {{ cache: 'no-store' }});
+    if (res.ok) renderSkillStudio(await res.json());
+  }} catch (e) {{}}
+}}
+
+async function toggleRecording() {{
+  const recOn = !!(lastSkillState && lastSkillState.recordingActive);
+  if (recOn) {{
+    const d = await apiPost('/api/skills/trace/stop', {{}});
+    if (d.ok) showToast(`Đã lưu trace (${{d.stepCount || 0}} bước)`);
+  }} else {{
+    const label = (document.getElementById('recLabelInp').value || '').trim();
+    const d = await apiPost('/api/skills/trace/start', {{ label }});
+    if (d.ok) showToast('Đang ghi nhận trace mới 🔴');
+  }}
+  await fetchSkills();
+}}
+
+async function compileCandidate(idx) {{
+  const c = (lastSkillState && lastSkillState.candidates || [])[idx];
+  if (!c) return;
+  const inp = document.getElementById('candId_' + idx);
+  const skillId = (inp ? inp.value : c.suggestedSkillId || '').trim();
+  const d = await apiPost('/api/skills/compile', {{ skillId, traceIds: c.traceIds }});
+  if (d.ok) showToast(`Đã biên dịch & ký HMAC skill '${{d.skill.skillId}}' ⚡`);
+  await fetchSkills();
+}}
+
+async function mineSkills() {{
+  const d = await apiPost('/api/skills/mine', {{ minRuns: 2 }});
+  if (d.ok) showToast(`Auto-Mine xong: ${{(d.compiled || []).length}} skill mới`);
+  await fetchSkills();
+}}
+
+function exportSkill(skillId) {{
+  window.location.href = '/api/skills/export?id=' + encodeURIComponent(skillId);
+}}
+
+async function deleteSkill(skillId) {{
+  if (!confirm(`Xóa skill '${{skillId}}' khỏi thư viện cục bộ?`)) return;
+  const d = await apiPost('/api/skills/delete', {{ skillId }});
+  if (d.ok) showToast(`Đã xóa skill '${{skillId}}'`);
+  await fetchSkills();
+}}
+
+function openImportModal() {{
+  pendingImport = null;
+  document.getElementById('packFileInp').value = '';
+  document.getElementById('packJsonInp').value = '';
+  document.getElementById('importSkillIdInp').value = '';
+  document.getElementById('chkOverwriteSkill').checked = false;
+  document.getElementById('importErrorBox').style.display = 'none';
+  document.getElementById('importPreviewBox').style.display = 'none';
+  document.getElementById('btnConfirmImport').disabled = true;
+  document.getElementById('importModal').classList.add('open');
+}}
+
+function closeImportModal() {{
+  document.getElementById('importModal').classList.remove('open');
+}}
+
+function loadPackFile(inp) {{
+  const f = inp.files && inp.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {{
+    document.getElementById('packJsonInp').value = String(reader.result || '');
+    previewImportPack();
+  }};
+  reader.readAsText(f, 'utf-8');
+}}
+
+async function previewImportPack() {{
+  pendingImport = null;
+  const errBox = document.getElementById('importErrorBox');
+  const prevBox = document.getElementById('importPreviewBox');
+  const btn = document.getElementById('btnConfirmImport');
+  errBox.style.display = 'none';
+  prevBox.style.display = 'none';
+  btn.disabled = true;
+
+  let packObj = null;
+  try {{
+    packObj = JSON.parse(document.getElementById('packJsonInp').value || '');
+  }} catch (e) {{
+    errBox.textContent = 'JSON không hợp lệ: ' + e.message;
+    errBox.style.display = 'block';
+    return;
+  }}
+  const overrideId = (document.getElementById('importSkillIdInp').value || '').trim() || null;
+  const res = await fetch('/api/skills/import/preview', {{
+    method: 'POST',
+    headers: {{ 'Content-Type': 'application/json', 'X-CU-CSRF': window.__CU_CSRF__ }},
+    body: JSON.stringify({{ pack: packObj, skillId: overrideId }})
+  }});
+  const data = await res.json();
+  if (!res.ok || !data.ok) {{
+    errBox.innerHTML = `<b>Bị từ chối (${{esc(data.status || res.status)}}):</b> ${{esc(data.detail || data.error || 'Pack không an toàn')}}`;
+    errBox.style.display = 'block';
+    return;
+  }}
+
+  pendingImport = {{ pack: packObj, skillId: overrideId, previewHash: data.previewHash }};
+  const p = data.preview || {{}};
+  const warns = (p.warnings || []).map(w => `<div class="warn-box">⚠️ ${{esc(w)}}</div>`).join('');
+  const conflictWarn = data.overwriteConflict ? '<div class="warn-box">⚠️ Skill ID này đã tồn tại cục bộ — bật "Ghi đè" hoặc đổi Skill ID mới.</div>' : '';
+  const win = p.targetWindow || {{}};
+  const stepRows = (p.steps || []).map(s => {{
+    const cls = s.policyLevel === 'L2' ? 'b-l2' : 'b-l0';
+    return `<tr><td>#${{s.stepIndex}}</td><td><span class="badge ${{cls}}">${{esc(s.policyLevel)}}</span></td><td>${{esc(s.summary)}}</td><td style="color:var(--muted);">${{esc(s.postcondition || '-')}}</td></tr>`;
+  }}).join('');
+  prevBox.innerHTML = `${{warns}}${{conflictWarn}}
+    <div style="font-size:12.5px;margin-bottom:8px;">
+      <b>${{esc(p.skillId)}}</b> • Đích: <code>${{esc(win.processName || win.origin || 'desktop')}}</code> •
+      Tham số: <code>${{esc((p.slots || []).map(x => '$' + x).join(', ') || 'không có')}}</code> •
+      Yêu cầu duyệt L2 khi chạy: <b>${{p.requiresApproval ? 'Có (L2)' : 'Không (L1)'}}</b>
+    </div>
+    <table><thead><tr><th>#</th><th>Cấp</th><th>Hành động</th><th>Postcondition</th></tr></thead><tbody>${{stepRows}}</tbody></table>`;
+  prevBox.style.display = 'block';
+  btn.disabled = false;
+}}
+
+async function confirmImportPack() {{
+  if (!pendingImport) return;
+  const overwrite = document.getElementById('chkOverwriteSkill').checked;
+  const d = await apiPost('/api/skills/import/confirm', {{
+    pack: pendingImport.pack,
+    skillId: pendingImport.skillId,
+    previewHash: pendingImport.previewHash,
+    overwrite,
+    confirmed: true
+  }});
+  if (d.ok) {{
+    closeImportModal();
+    showToast(`Đã import & ký cục bộ skill '${{d.skillId}}' 🔐`);
+    await fetchSkills();
+  }} else {{
+    const errBox = document.getElementById('importErrorBox');
+    errBox.textContent = `${{d.status || 'ERROR'}}: ${{d.detail || d.error || 'Import thất bại'}}`;
+    errBox.style.display = 'block';
+  }}
 }}
 
 async function fetchState() {{
@@ -587,8 +1068,12 @@ async function fetchState() {{
   }} catch (e) {{}}
 }}
 
+switchTab(activeTab);
 fetchState();
-setInterval(fetchState, 2000);
+setInterval(() => {{
+  fetchState();
+  if (activeTab === 'skills') fetchSkills();
+}}, 2000);
 </script>
 </body>
 </html>
@@ -740,9 +1225,11 @@ def create_control_center_server(
                             )
                         except OSError:
                             pass
+                next_tab = (qs.get("next") or [""])[0].strip().lower()
+                redirect_loc = "/#skills" if next_tab == "skills" else "/"
                 self.send_response(302)
                 self.send_header("Set-Cookie", f"cu_cc_session={session_token}; HttpOnly; SameSite=Strict; Path=/")
-                self.send_header("Location", "/")
+                self.send_header("Location", redirect_loc)
                 self.send_header("Content-Length", "0")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -764,6 +1251,35 @@ def create_control_center_server(
                     self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
                     return
                 self._send_json(200, collect_control_center_state(sd))
+                return
+            if path == "/api/skills":
+                if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
+                    self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
+                    return
+                self._send_json(200, collect_skill_studio_state(sd))
+                return
+            if path == "/api/skills/export":
+                if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
+                    self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
+                    return
+                qs = parse_qs(parsed_url.query)
+                sid = (qs.get("id") or [""])[0].strip()
+                try:
+                    pack = export_skill_pack(sd, sid)
+                except SkillTamperedError as exc:
+                    self._send_json(409, {"ok": False, "status": "SKILL_TAMPERED", "detail": exc.detail})
+                    return
+                except (FileNotFoundError, ValueError) as exc:
+                    self._send_json(404, {"ok": False, "status": "SKILL_NOT_FOUND", "detail": str(exc)})
+                    return
+                raw = (json.dumps(pack, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{pack["skillId"]}.cuskill.json"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
                 return
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
 
@@ -841,6 +1357,98 @@ def create_control_center_server(
                 res = reset_metrics(sd)
                 audit.append("L1", "control_center_ui", "metrics", "reset", "METRICS_RESET", {})
                 self._send_json(200, res)
+                return
+
+            if path == "/api/skills/trace/start":
+                label = str(body.get("label") or "").strip()[:80]
+                res = TraceRecorder(sd).start_trace(label=label)
+                audit.append("L1", "control_center_ui", "skill_trace", "trace_start", "TRACE_STARTED", {"label": label})
+                self._send_json(200, res)
+                return
+
+            if path == "/api/skills/trace/stop":
+                res = TraceRecorder(sd).end_trace()
+                audit.append("L1", "control_center_ui", "skill_trace", "trace_stop", str(res.get("status") or "STOPPED"), {"steps": res.get("stepCount", 0)})
+                self._send_json(200 if res.get("ok") else 409, res)
+                return
+
+            if path == "/api/skills/mine":
+                try:
+                    min_runs = max(2, int(body.get("minRuns") or 2))
+                except (TypeError, ValueError):
+                    min_runs = 2
+                res = mine_compilable_skills(sd, min_runs=min_runs)
+                audit.append("L1", "control_center_ui", "skills", "skill_mine", "MINED", {"compiled": len(res.get("compiled") or [])})
+                self._send_json(200, res)
+                return
+
+            if path == "/api/skills/compile":
+                rec = TraceRecorder(sd)
+                raw_ids = body.get("traceIds")
+                if isinstance(raw_ids, list) and raw_ids:
+                    traces = rec.get_traces_by_ids([str(x) for x in raw_ids], include_active=True)
+                else:
+                    all_tr = rec.list_traces(include_active=True)
+                    traces = all_tr[-2:] if len(all_tr) >= 2 else all_tr
+                sid = str(body.get("skillId") or f"skill_{int(time.time())}").strip()
+                desc = str(body.get("description") or "").strip()
+                try:
+                    sk = compile_skill_from_traces(sid, traces, description=desc)
+                    saved = SkillStore(sd).save(sk)
+                    audit.append("L1", "control_center_ui", sk["skillId"], "skill_compile", "COMPILED", {"traces": sk["compiledFromTraces"]})
+                    self._send_json(200, {"ok": True, "status": "COMPILED", "path": str(saved), "skill": sk})
+                except (SkillCompilationError, ValueError) as exc:
+                    code = getattr(exc, "code", "COMPILE_FAILED")
+                    detail = getattr(exc, "detail", str(exc))
+                    audit.append("L1", "control_center_ui", sid, "skill_compile", code, {"detail": detail})
+                    self._send_json(400, {"ok": False, "status": code, "detail": detail})
+                return
+
+            if path == "/api/skills/import/preview":
+                raw_pack = body.get("pack")
+                override_id = body.get("skillId")
+                res = inspect_skill_pack(raw_pack, state_dir=sd, override_skill_id=override_id)
+                res.pop("_candidateSkill", None)
+                code = 200 if res.get("ok") else (403 if res.get("status") == "DENIED_L3" else 400)
+                self._send_json(code, res)
+                return
+
+            if path == "/api/skills/import/confirm":
+                raw_pack = body.get("pack")
+                override_id = body.get("skillId")
+                preview_hash = body.get("previewHash")
+                confirmed = bool(body.get("confirmed", False))
+                overwrite = bool(body.get("overwrite", False))
+                res = import_skill_pack(
+                    sd,
+                    raw_pack,
+                    confirmed=confirmed,
+                    expected_preview_hash=str(preview_hash) if preview_hash is not None else "",
+                    override_skill_id=override_id,
+                    overwrite=overwrite,
+                    actor="control_center_ui",
+                )
+                st = str(res.get("status") or "")
+                if res.get("ok"):
+                    code = 200
+                elif st == "DENIED_L3":
+                    code = 403
+                elif st in {"IMPORT_CONFIRM_REQUIRED", "PREVIEW_HASH_MISMATCH", "SKILL_EXISTS"}:
+                    code = 409
+                else:
+                    code = 400
+                self._send_json(code, res)
+                return
+
+            if path == "/api/skills/delete":
+                sid = str(body.get("skillId") or "").strip()
+                try:
+                    validate_skill_id(sid)
+                    deleted = SkillStore(sd).delete(sid)
+                    audit.append("L2", "control_center_ui", sid, "skill_delete", "DELETED" if deleted else "NOT_FOUND", {})
+                    self._send_json(200 if deleted else 404, {"ok": deleted, "status": "DELETED" if deleted else "NOT_FOUND", "skillId": sid})
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "status": "INVALID_SKILL_ID", "detail": str(exc)})
                 return
 
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})

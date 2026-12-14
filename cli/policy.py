@@ -79,7 +79,11 @@ def is_watchdog_target(text: str) -> bool:
     return "cuwatchdog" in norm.lower()
 
 
-def is_l3_window(win: Optional[Dict[str, Any]], state_dir: Optional[Path] = None) -> bool:
+def is_l3_window(
+    win: Optional[Dict[str, Any]],
+    state_dir: Optional[Path] = None,
+    force_strict: bool = False,
+) -> bool:
     if not win:
         return False
     combined = " ".join(
@@ -88,7 +92,7 @@ def is_l3_window(win: Optional[Dict[str, Any]], state_dir: Optional[Path] = None
     )
     if is_watchdog_target(combined):
         return True
-    if load_policy_profile(state_dir).get("allowL3Targets"):
+    if not force_strict and load_policy_profile(state_dir).get("allowL3Targets"):
         return False
     if win.get("l3Redacted"):
         return True
@@ -423,11 +427,16 @@ def classify_keyboard_action(
     action_type: str,
     keys_or_text: str = "",
     state_dir: Optional[Path] = None,
+    force_strict: bool = False,
 ) -> Tuple[str, str]:
     """Classify press_key/hotkey/type_text matching PolicyGuard.ClassifyKeyboardAction 1-to-1."""
-    profile = load_policy_profile(state_dir)
-    allow_l3 = bool(profile.get("allowL3Targets"))
-    allow_l2 = bool(profile.get("allowL2WithoutApproval"))
+    if force_strict:
+        allow_l3 = False
+        allow_l2 = False
+    else:
+        profile = load_policy_profile(state_dir)
+        allow_l3 = bool(profile.get("allowL3Targets"))
+        allow_l2 = bool(profile.get("allowL2WithoutApproval"))
 
     win_blob = " ".join(
         str((window_info or {}).get(k, "") or "")
@@ -440,7 +449,7 @@ def classify_keyboard_action(
     if is_watchdog_target(f"{win_blob} {el_blob_raw}"):
         return ("L3", "L3_WATCHDOG_PROTECTED: CuWatchdog emergency stop process cannot be controlled by the agent.")
 
-    if is_l3_window(window_info, state_dir=state_dir):
+    if is_l3_window(window_info, state_dir=state_dir, force_strict=force_strict):
         return ("L3", "L3_SENSITIVE_WINDOW: Password manager or privileged credential UI is blocked.")
 
     el_name = ""
@@ -505,21 +514,33 @@ def classify_action(
     action_type: str,
     raw_cmd: str = "",
     state_dir: Optional[Path] = None,
+    force_strict: bool = False,
 ) -> Tuple[str, str]:
     """
     Deterministic L0-L3 policy classifier.
     Returns (level, reason) where level in {'L0', 'L1', 'L2', 'L3'}.
     """
-    profile = load_policy_profile(state_dir)
-    allow_l3 = bool(profile.get("allowL3Targets"))
-    allow_l2 = bool(profile.get("allowL2WithoutApproval"))
+    if force_strict:
+        allow_l3 = False
+        allow_l2 = False
+    else:
+        profile = load_policy_profile(state_dir)
+        allow_l3 = bool(profile.get("allowL3Targets"))
+        allow_l2 = bool(profile.get("allowL2WithoutApproval"))
 
     act = (action_type or "").strip().lower()
     if act in {"press_key", "hotkey", "type_text", "key"}:
         payload = "" if raw_cmd is None else str(raw_cmd)
         if act in {"press_key", "hotkey"} and payload.lower().startswith(f"{act} "):
             payload = payload[len(act) + 1 :]
-        return classify_keyboard_action(window_info, element_info, act, payload, state_dir=state_dir)
+        return classify_keyboard_action(
+            window_info,
+            element_info,
+            act,
+            payload,
+            state_dir=state_dir,
+            force_strict=force_strict,
+        )
 
     raw_cmd_norm = normalize_for_policy(raw_cmd or "")
     el_text = ""
@@ -544,7 +565,7 @@ def classify_action(
         return ("L3", "L3_WATCHDOG_PROTECTED: CuWatchdog emergency stop process cannot be controlled by the agent.")
 
     # 1. Check L3 hard-block boundaries first
-    if is_l3_window(window_info, state_dir=state_dir):
+    if is_l3_window(window_info, state_dir=state_dir, force_strict=force_strict):
         return ("L3", "L3_SENSITIVE_WINDOW: Password manager or privileged credential UI is blocked.")
 
     if not allow_l3 and (el_redacted or any(is_l3_sensitive_text(s) for s in (el_name, el_auto_id, el_val, el_text, raw_cmd_norm))):

@@ -29,6 +29,7 @@ from daemon.skill_compiler import (  # noqa: E402
     SkillTamperedError,
     TraceRecorder,
     compile_skill_from_traces,
+    export_skill_pack,
     mine_compilable_skills,
     run_compiled_skill,
     validate_skill_id,
@@ -579,8 +580,17 @@ class WindowsDesktopBackend:
         if sub == "show":
             sid = str(args.get("skill_id") or "")
             try:
-                sk = store.load_skill(sid, verify_hmac=True)
+                sk = store.load(sid, verify_hmac=True)
                 return {"ok": True, "skill": sk}, False
+            except (ValueError, SkillTamperedError, FileNotFoundError) as exc:
+                return {"ok": False, "status": "SKILL_ERROR", "detail": str(exc)}, True
+
+        if sub == "export":
+            sid = str(args.get("skill_id") or "")
+            try:
+                pack = export_skill_pack(state_dir, sid)
+                audit.append("L0", "cu_mcp", f"skill:{sid}", "export", "EXPORTED", {"steps": len(pack.get("steps") or [])})
+                return {"ok": True, "status": "EXPORTED", "pack": pack}, False
             except (ValueError, SkillTamperedError, FileNotFoundError) as exc:
                 return {"ok": False, "status": "SKILL_ERROR", "detail": str(exc)}, True
 
@@ -592,12 +602,19 @@ class WindowsDesktopBackend:
             if isinstance(trace_ids, str):
                 trace_ids = [t.strip() for t in trace_ids.split(",") if t.strip()]
             try:
+                rec = TraceRecorder(state_dir)
+                if trace_ids:
+                    traces = rec.get_traces_by_ids(list(trace_ids), include_active=True)
+                else:
+                    all_tr = rec.list_traces(include_active=True)
+                    traces = all_tr[-2:] if len(all_tr) >= 2 else all_tr
+                sid = str(args.get("name") or f"skill_{int(time.time())}")
                 sk = compile_skill_from_traces(
-                    state_dir=state_dir,
-                    name=args.get("name"),
-                    trace_ids=trace_ids,
+                    sid,
+                    traces,
                     description=str(args.get("desc") or ""),
                 )
+                store.save(sk)
                 audit.append("L1", "cu_mcp", f"skill:{sk['skillId']}", "compile", "COMPILED", {"steps": len(sk["steps"])})
                 return {"ok": True, "status": "COMPILED", "skill": sk}, False
             except (SkillCompilationError, ValueError) as exc:
@@ -629,21 +646,21 @@ class WindowsDesktopBackend:
             sid = str(args.get("skill_id") or "")
             try:
                 validate_skill_id(sid)
-                deleted = store.delete_skill(sid)
-                audit.append("L1", "cu_mcp", f"skill:{sid}", "delete", "DELETED" if deleted else "NOT_FOUND", {})
+                deleted = store.delete(sid)
+                audit.append("L2", "cu_mcp", f"skill:{sid}", "delete", "DELETED" if deleted else "NOT_FOUND", {})
                 return {"ok": deleted, "status": "DELETED" if deleted else "NOT_FOUND"}, False
             except ValueError as exc:
                 return {"ok": False, "status": "INVALID_SKILL_ID", "detail": str(exc)}, True
 
         if sub == "trace_start":
             rec = TraceRecorder(state_dir)
-            meta = rec.start_session(name=str(args.get("name") or ""))
-            return {"ok": True, "status": "TRACE_STARTED", **meta}, False
+            meta = rec.start_trace(label=str(args.get("name") or ""))
+            return meta, not bool(meta.get("ok", False))
 
         if sub == "trace_end":
             rec = TraceRecorder(state_dir)
-            meta = rec.end_session()
-            return {"ok": True, "status": "TRACE_ENDED", **(meta or {"traceId": None})}, False
+            meta = rec.end_trace()
+            return meta, not bool(meta.get("ok", False))
 
         return {"ok": False, "status": "UNKNOWN_SKILL_CMD", "detail": sub}, True
 
