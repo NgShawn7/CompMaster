@@ -1,0 +1,76 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in CompMaster
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please search existing issues first.
+        **Note:** Do NOT report security vulnerabilities here — use [GitHub Security Advisories](https://github.com/unhuconlon-afk/CompMaster/security/advisories/new) instead.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what went wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to reproduce the behavior.
+      placeholder: |
+        1. Run `...`
+        2. Call MCP tool `cu_...` on app `...`
+        3. Observe error `...`
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: safety_mode
+    attributes:
+      label: Safety Mode
+      options:
+        - strict (default)
+        - turbo
+        - unrestricted
+        - N/A
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: MCP Client / Usage Mode
+      description: e.g., Antigravity, Claude Desktop, Claude Code, Cursor, VS Code Copilot, Codex CLI, Streamable HTTP, or CLI (`cu`)
+      placeholder: "Cursor / stdio MCP"
+    validations:
+      required: false
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment & `python -m cu_mcp doctor` Output
+      description: Paste Windows version, Python/.NET versions, and `python -m cu_mcp doctor` output (redact any sensitive paths or tokens).
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots
+      description: Relevant error logs, stack traces, or screenshots (never attach `.cu_state/` secrets or tokens).
+    validations:
+      required: false

@@ -1,0 +1,49 @@
+name: Feature Request
+description: Suggest an improvement, new capability, or platform backend
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to improve CompMaster? Share the problem you're solving and your proposed direction below.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What limitation or use case does this address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the feature, API/tool behavior, or workflow you would like to see.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - MCP Server / Tools (`cu_mcp`)
+        - Native Engine (`CuEngine` / UIA / OCR / Vision)
+        - Safety & Watchdog (`CuWatchdog` / Policy / Hooks)
+        - Control Center & System Tray (`CuTray` / Aura / Skill Studio)
+        - Chrome MV3 Extension (`browser-extension`)
+        - Cross-Platform Backend (macOS / Linux)
+        - Benchmarks & Testing
+        - Documentation / Accessibility
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered & additional context
+      description: Any workarounds, design tradeoffs, or links to related issues/references.
+    validations:
+      required: false
