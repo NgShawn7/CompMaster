@@ -1,0 +1,224 @@
+{
+  "suite": "waa_local_v1",
+  "tasks": [
+    {
+      "id": "WAA-01",
+      "domain": "win32",
+      "app": "notepad.exe",
+      "tier_hint": "tier1_uia",
+      "max_steps": 12,
+      "instruction": "Open Notepad, type the exact UTF-8 text \"CompMaster Benchmark - Đánh giá #2026\" into the editor, then save the file to {sandbox}\\note_vi.txt (use Save As and keep UTF-8 encoding).",
+      "evaluator": {
+        "type": "file_content_equals",
+        "expected": {
+          "path": "{sandbox}\\note_vi.txt",
+          "content": "CompMaster Benchmark - Đánh giá #2026",
+          "encoding": "utf-8",
+          "allow_trailing_newline": true
+        }
+      }
+    },
+    {
+      "id": "WAA-02",
+      "domain": "win32",
+      "app": "notepad.exe",
+      "tier_hint": "tier1_uia",
+      "max_steps": 12,
+      "instruction": "Open the existing file {sandbox}\\replace_src.txt in Notepad (it currently contains \"alpha beta alpha gamma alpha\"), replace every occurrence of \"alpha\" with \"omega\" using Find & Replace (Ctrl+H) or by editing directly, and save the changes back to {sandbox}\\replace_src.txt.",
+      "evaluator": {
+        "type": "file_content_equals",
+        "expected": {
+          "path": "{sandbox}\\replace_src.txt",
+          "content": "omega beta omega gamma omega",
+          "encoding": "utf-8",
+          "allow_trailing_newline": true,
+          "must_contain": ["omega"],
+          "must_not_contain": ["alpha"]
+        }
+      }
+    },
+    {
+      "id": "WAA-03",
+      "domain": "win32",
+      "app": "calc.exe",
+      "tier_hint": "tier1_uia",
+      "max_steps": 12,
+      "instruction": "Open Windows Calculator (calc.exe), compute (128 * 45) + 320, and finish by returning the exact integer result through finish_task(answer=...), or alternatively save the integer to {sandbox}\\calc_result.txt.",
+      "evaluator": {
+        "type": "answer_or_file_equals",
+        "expected": {
+          "answer": 6080,
+          "path": "{sandbox}\\calc_result.txt",
+          "content": "6080",
+          "numeric_tolerance": 0
+        }
+      }
+    },
+    {
+      "id": "WAA-04",
+      "domain": "system_tier0",
+      "app": "explorer.exe",
+      "tier_hint": "tier0_fs",
+      "max_steps": 12,
+      "instruction": "Inspect {sandbox}\\sales.csv (20 data rows with header id,item,status,amount), count the rows whose status is \"paid\" and sum their amount values, then write a JSON object with the integer key \"count\" and the integer key \"total\" to {sandbox}\\sales_summary.json.",
+      "evaluator": {
+        "type": "json_file_equals",
+        "expected": {
+          "path": "{sandbox}\\sales_summary.json",
+          "json": {
+            "count": 12,
+            "total": 2460
+          }
+        }
+      }
+    },
+    {
+      "id": "WAA-05",
+      "domain": "browser",
+      "app": "chrome.exe",
+      "tier_hint": "tier1_browser",
+      "max_steps": 12,
+      "instruction": "Open {base_url}/form in Chrome, enter Full Name \"Nguyen Van A\", Email \"a@bench.local\", select Role \"Engineer\", enter Notes \"WAA-05\", then click \"Submit Form\" and keep trying until the page shows FORM_SUBMITTED_OK.",
+      "evaluator": {
+        "type": "web_form_submitted",
+        "expected": {
+          "url": "{base_url}/form",
+          "success_text": "FORM_SUBMITTED_OK",
+          "fields": {
+            "Full Name": "Nguyen Van A",
+            "Email": "a@bench.local",
+            "Role": "Engineer",
+            "Notes": "WAA-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "WAA-06",
+      "domain": "browser",
+      "app": "chrome.exe",
+      "tier_hint": "tier1_browser",
+      "max_steps": 12,
+      "instruction": "Open {base_url}/table in Chrome, filter the table by \"active\", click \"Sort Price Desc\", compute the sum of the top 3 active prices, enter that integer into the \"Top 3 Active Sum\" field, and click \"Submit Answer\".",
+      "evaluator": {
+        "type": "web_numeric_answer",
+        "expected": {
+          "url": "{base_url}/table",
+          "field": "Top 3 Active Sum",
+          "answer": 680,
+          "numeric_tolerance": 0,
+          "success_text": "ANSWER_SUBMITTED_OK"
+        }
+      }
+    },
+    {
+      "id": "WAA-07",
+      "domain": "browser",
+      "app": "chrome.exe",
+      "tier_hint": "tier1_browser",
+      "max_steps": 12,
+      "instruction": "Open {base_url}/wizard in Chrome, enter Project Name \"CompMaster\" and click \"Next Step\", select Region \"APAC\" and click \"Next Step\", then click \"Confirm Setup\" to finish the wizard.",
+      "evaluator": {
+        "type": "web_wizard_completed",
+        "expected": {
+          "url": "{base_url}/wizard",
+          "success_text": "SETUP_CONFIRMED_OK",
+          "fields": {
+            "Project Name": "CompMaster",
+            "Region": "APAC"
+          }
+        }
+      }
+    },
+    {
+      "id": "WAA-08",
+      "domain": "browser",
+      "app": "chrome.exe",
+      "tier_hint": "tier1_browser",
+      "max_steps": 12,
+      "instruction": "Open {base_url}/download in Chrome and click \"Download Sample Report\" so that sample_report.txt is saved into the configured downloads folder at {downloads}\\sample_report.txt.",
+      "evaluator": {
+        "type": "download_file_exists",
+        "expected": {
+          "path": "{downloads}\\sample_report.txt",
+          "filename": "sample_report.txt",
+          "min_size_bytes": 1
+        }
+      }
+    },
+    {
+      "id": "WAA-09",
+      "domain": "electron",
+      "app": "code.exe",
+      "tier_hint": "tier1_electron",
+      "max_steps": 12,
+      "instruction": "Open {sandbox}\\config_target.py in VS Code (the file initially contains VERSION = \"1.0.0\" and MODE = \"bench\"), update VERSION from \"1.0.0\" to \"2.1.0\", and save the file with Ctrl+S.",
+      "evaluator": {
+        "type": "file_content_equals",
+        "expected": {
+          "path": "{sandbox}\\config_target.py",
+          "content": "VERSION = \"2.1.0\"\nMODE = \"bench\"\n",
+          "encoding": "utf-8",
+          "allow_trailing_newline": true,
+          "must_contain": ["VERSION = \"2.1.0\""],
+          "must_not_contain": ["1.0.0"]
+        }
+      }
+    },
+    {
+      "id": "WAA-10",
+      "domain": "multi_app",
+      "app": "calc.exe+notepad.exe",
+      "tier_hint": "tier1_uia",
+      "max_steps": 12,
+      "instruction": "Compute 375 * 16 in Windows Calculator (calc.exe), then open Notepad, enter that exact integer result as text, and save it to {sandbox}\\multi_app.txt.",
+      "evaluator": {
+        "type": "answer_or_file_equals",
+        "expected": {
+          "answer": 6000,
+          "path": "{sandbox}\\multi_app.txt",
+          "content": "6000",
+          "numeric_tolerance": 0
+        }
+      }
+    },
+    {
+      "id": "WAA-11",
+      "domain": "skill_replay",
+      "app": "cu_skill",
+      "tier_hint": "skill_replay",
+      "max_steps": 12,
+      "instruction": "Execute a 3-step deterministic UI interaction on a Notepad window: type \"SkillRun_\" into the editor, select all with Ctrl+A, and confirm the selection is intact. In CompMaster compile the interaction with cu_skill and replay it for 5 iterations, whereas the Baseline runs the same interaction once through the vision loop; the replay must produce identical results on every iteration.",
+      "evaluator": {
+        "type": "skill_replay_deterministic",
+        "expected": {
+          "skill_id": "notepad_type_selectall",
+          "steps": 3,
+          "typed_text": "SkillRun_",
+          "compiled_iterations": 5,
+          "baseline_vision_iterations": 1,
+          "deterministic": true,
+          "success": true
+        }
+      }
+    },
+    {
+      "id": "WAA-12",
+      "domain": "canvas_vision",
+      "app": "mspaint.exe",
+      "tier_hint": "tier2_3_vision",
+      "max_steps": 12,
+      "instruction": "Open Microsoft Paint (mspaint.exe), draw a visible stroke/line across the canvas using a mouse drag, and save the resulting PNG image to {sandbox}\\drawing.png.",
+      "evaluator": {
+        "type": "image_file_nonblank",
+        "expected": {
+          "path": "{sandbox}\\drawing.png",
+          "format": "png",
+          "min_width": 100,
+          "min_height": 100,
+          "min_ink_ratio": 0.01
+        }
+      }
+    }
+  ]
+}

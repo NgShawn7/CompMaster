@@ -788,6 +788,7 @@ def capture_post_action_state(
     interactive_only: bool = False,
     browser_tab_id: Optional[int] = None,
     use_latest_if_missing: bool = True,
+    auto_interactive_threshold: int = 0,
 ) -> Optional[str]:
     """Capture and render compact post-action snapshot for single-turn act+observe flows."""
     try:
@@ -836,13 +837,22 @@ def capture_post_action_state(
         pip_ok, _, _ = validate_pip_window_py(state_dir, snap_win.get("hwnd"), snap_win.get("pid"))
         if not pip_ok:
             return None
+        eff_interactive = bool(interactive_only)
+        if (
+            not eff_interactive
+            and auto_interactive_threshold > 0
+            and not query
+            and len(snap.get("elements") or []) > auto_interactive_threshold
+            and any(_is_interactive_element(el) for el in (snap.get("elements") or []))
+        ):
+            eff_interactive = True
         return save_snapshot_and_render(
             state_dir,
             snap,
             diff_only=diff_only,
             max_inline=max_inline,
             query=query,
-            interactive_only=interactive_only,
+            interactive_only=eff_interactive,
         )
     except Exception:
         return None
@@ -1556,11 +1566,12 @@ def cmd_batch(args: argparse.Namespace) -> int:
                 break
             continue
 
-        if "key" in step:
+        step_type = str(step.get("type") or "").strip().lower()
+        if "key" in step or step_type == "key" or "keys_or_text" in step:
             res = _execute_key_action(
                 state_dir=state_dir,
                 audit=audit,
-                keys_or_text=str(step["key"]),
+                keys_or_text=str(step.get("key") if "key" in step else step.get("keys_or_text", "")),
                 mode=str(step.get("mode") or "hotkey"),
                 hwnd=step.get("hwnd"),
                 app=step.get("app"),
@@ -1570,6 +1581,33 @@ def cmd_batch(args: argparse.Namespace) -> int:
                 interval_ms=int(step.get("interval_ms", 15)),
                 require_fg=bool(step.get("require_foreground", False)),
                 allow_activate=not bool(step.get("no_activate", False)),
+                approved=args.approved,
+            )
+            results.append({"step": idx, **res})
+            if not res.get("ok") or res.get("status") == "BLOCKED_MODAL":
+                break
+            continue
+
+        if step_type == "mouse" or (
+            "ref" not in step
+            and "x" in step
+            and "y" in step
+            and str(step.get("action") or "").lower()
+            in {"move", "hover", "click", "left_click", "right_click", "double_click", "middle_click", "drag", "scroll"}
+        ):
+            res = _execute_mouse_action(
+                state_dir=state_dir,
+                audit=audit,
+                action=str(step.get("action") or "click"),
+                x=int(step.get("x", 0)),
+                y=int(step.get("y", 0)),
+                end_x=int(step.get("end_x", 0)),
+                end_y=int(step.get("end_y", 0)),
+                delta=int(step.get("delta", -3)),
+                horizontal=bool(step.get("horizontal", False)),
+                steps=int(step.get("steps", 10)),
+                hwnd=step.get("hwnd"),
+                require_fg=bool(step.get("require_foreground", False)),
                 approved=args.approved,
             )
             results.append({"step": idx, **res})

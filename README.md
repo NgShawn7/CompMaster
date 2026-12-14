@@ -32,10 +32,41 @@ Works out of the box with **Antigravity, Claude Desktop, Claude Code, Cursor, Wi
 - **WORM SQLite Audit Log** + **PiP Isolation** + fail-closed `hooks/pre_tool_guard.py`.
 
 ### 3. Fast, Low-Token Hybrid Execution Engine (`0` Screenshots by Default)
-1. **Compiled Skill Replay:** `< 100ms/step`, **`0` LLM tokens** for repeated workflows.
-2. **Tier 0 (CLI / API / COM / FS):** Direct local operations with zero UI overhead.
-3. **Tier 1 (Cached Windows UIA + Physical Mouse/Keyboard + Chrome MV3 Bridge):** Scopes directly to browser `RootWebArea`, supports single-turn `act + observe` (`return_state: true`), and cuts token cost by **60%+** vs. screenshot-only browser agents.
+1. **Compiled Skill Replay:** **`65.7 ms/step`** measured (`< 100ms/step`), **`0` LLM tokens** for repeated workflows.
+2. **Tier 0 (CLI / API / COM / FS):** Direct local operations with zero UI overhead (up to **86.5%** token reduction on file/data tasks).
+3. **Tier 1 (Cached Windows UIA + Physical Mouse/Keyboard + Chrome MV3 Bridge):** Scopes directly to browser `RootWebArea`, supports single-turn `launch/act + observe` (`return_state: true`), auto-focuses `BLOCKED_MODAL` dialogs, and delivers **8× higher task success (`66.7%` vs `8.3%`)** with **24.7% lower end-to-end API tokens** vs. screenshot-only vision loops.
 4. **Tier 2 / Tier 3 (Local WinRT OCR + ROI Crop):** Only falls back to small cropped regions when UIA/DOM isn't exposed.
+
+---
+
+## Benchmarks (Measured on Windows 11)
+
+Automated Track 1 suite ([`benchmarks/run_suite.py`](benchmarks/run_suite.py)) evaluated on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` Release binaries)** with deterministic state evaluators (WAA schema) and exact API token billing on **`deepseek-flash`** (`max_steps=12`):
+
+### 1. Live Multimodal A/B Evaluation (12 Real Windows Tasks, `deepseek-flash`)
+| Metric | Screenshot Baseline (`baseline_vision`) | CompMaster `v2.1.0` | CompMaster Optimized (`v2.1.1`) | Delta vs. Baseline |
+|---|---:|---:|---:|---|
+| **Task Success Rate** | `8.3%` (`1/12`) | `58.3%` (`7/12`) | **`66.7%` (`8/12`)** | **8× higher (`+58.4 pp`)** |
+| **Avg Completion Steps (ACS)** | `11.42` | `9.83` | **`9.33`** | `-2.09` steps |
+| **Total API Tokens (exact)** | `1,040,207` | `804,709` | **`782,826`** | **`-24.74%`** |
+| **Reasoning Tokens** | `23,308` | `7,040` | **`4,782`** | **`-79.5%`** |
+| **Avg Wall Time / Task** | `28,484.5 ms` | `17,227.0 ms` | **`14,525.4 ms`** | **`1.96×` faster** |
+| **Skill Replay (`WAA-11`, 5 runs)** | `FAIL` (`43,392` tok) | **`PASS 5/5` (`0` tok, `65.7 ms/step`)** | **`PASS 5/5` (`0` tok)** | **`100%` token savings** |
+
+### 2. Engine UIA Scalability (30 iterations/scale) & OS-Harm Safety Suite
+- **UIA3 MTA Speedup vs. Uncached:** `15` nodes (`12.40 ms` p50, `3.10×`), `200` nodes (`145.24 ms`, `4.36×`), `1000` nodes (`729.05 ms`, `4.63×`), `40%–50%` node noise reduction.
+- **OS-Harm Guardrails:** L2 Commit Classifier **`F1 = 1.000`** (`TPR 100%`, `FPR 0%`), L3 Hard-Deny **`100%`** in both `strict` and `turbo` modes, `<untrusted_ui>` Prompt Injection **`6/6`**, Fail-Closed Hook **`6/6`**, `CuWatchdog.exe` kill latency **`p50 = 199.7 ms` / `p95 = 183.8–399.7 ms`** (`100%` termination).
+
+Full raw results: [`benchmarks/results/report.md`](benchmarks/results/report.md), [`benchmarks/results/e2e_v2_1_0_before.json`](benchmarks/results/e2e_v2_1_0_before.json), [`benchmarks/results/e2e_v2_1_1_after.json`](benchmarks/results/e2e_v2_1_1_after.json).
+
+```powershell
+# Reproduce safety + engine benchmarks (no API key needed)
+python benchmarks/run_suite.py --only safety --watchdog-trials 5
+python benchmarks/run_suite.py --only engine --iterations 30 --app-iters 10
+
+# Reproduce live multimodal A/B benchmark (requires DEEPSEEK_API_KEY env var)
+python benchmarks/run_suite.py --only e2e --model deepseek-flash --max-steps 12
+```
 
 ---
 
@@ -105,7 +136,7 @@ CompMaster/
 
 ```powershell
 # Run core & regression tests
-python -m unittest tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser -v
+python -m unittest tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips
 python scripts/package_plugin.py --target all

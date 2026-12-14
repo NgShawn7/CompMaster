@@ -86,6 +86,56 @@ class WindowsDesktopBackend:
         return resolved, None
 
     @staticmethod
+    def _get_foreground_hwnd_hex() -> Optional[str]:
+        try:
+            import ctypes
+            hwnd_val = int(ctypes.windll.user32.GetForegroundWindow())
+            return f"0x{hwnd_val:08X}" if hwnd_val else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _resolve_launched_window(
+        state_dir: Path,
+        pid: int,
+        target: str,
+        wait_ms: int,
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Poll briefly for a newly launched window matching pid or target stem."""
+        t_clean = target.strip().strip('"\'')
+        is_uri = t_clean.lower().startswith(("http://", "https://", "ms-settings:"))
+        stem = "" if is_uri else Path(t_clean).stem.lower()
+        match_terms = [stem] if stem else []
+        if stem == "calc":
+            match_terms.append("calculator")
+
+        total_s = max(0.0, min(float(wait_ms or 600), 3000.0)) / 1000.0
+        deadline = time.time() + total_s
+        while True:
+            try:
+                ipc = cu._try_ipc(state_dir, "list-windows", {})
+                if ipc and ipc.get("ok") and ipc.get("resultJson"):
+                    wins = json.loads(ipc["resultJson"])
+                    if isinstance(wins, list):
+                        if pid > 0:
+                            for w in wins:
+                                if int(w.get("pid") or 0) == pid and w.get("hwnd"):
+                                    return str(w["hwnd"]), None
+                        if match_terms:
+                            for w in wins:
+                                hay = f"{w.get('processName', '')} {w.get('title', '')}".lower()
+                                if any(m in hay for m in match_terms) and w.get("hwnd"):
+                                    return str(w["hwnd"]), None
+            except Exception:
+                pass
+            if time.time() >= deadline:
+                break
+            time.sleep(0.15)
+        if stem:
+            return None, stem
+        return WindowsDesktopBackend._get_foreground_hwnd_hex(), None
+
+    @staticmethod
     def _attach_post_state(
         res: Any,
         state_dir: Path,
@@ -96,19 +146,38 @@ class WindowsDesktopBackend:
         wait_ms: int = 0,
         browser_tab_id: Optional[int] = None,
         use_latest_if_missing: bool = True,
+        scope: str = "content",
+        interactive_only: bool = False,
+        max_inline: int = 50,
     ) -> Any:
         if not return_state or not isinstance(res, dict) or not res.get("ok"):
             return res
         delay_ms = max(0, min(int(wait_ms or 0), 3000))
         if delay_ms > 0:
             time.sleep(delay_ms / 1000.0)
+
+        # Auto-focus foreground modal dialog (e.g. Save As) when BLOCKED_MODAL occurs.
+        is_modal = str(res.get("status") or "").upper() == "BLOCKED_MODAL"
+        if is_modal:
+            fg_hwnd = WindowsDesktopBackend._get_foreground_hwnd_hex()
+            if fg_hwnd:
+                hwnd = fg_hwnd
+                app = None
+                scope = "window"
+                interactive_only = True
+                use_latest_if_missing = False
+
         snap_text = cu.capture_post_action_state(
             state_dir=state_dir,
             hwnd=hwnd,
             app=app,
             diff_only=state_diff,
+            scope=scope,
+            max_inline=max_inline,
+            interactive_only=interactive_only,
             browser_tab_id=browser_tab_id,
             use_latest_if_missing=use_latest_if_missing,
+            auto_interactive_threshold=50,
         )
         if not snap_text:
             return res
@@ -186,13 +255,16 @@ class WindowsDesktopBackend:
         if boot_err is not None:
             return boot_err, True
         audit = WormAuditLog(state_dir)
+        act_name = str(args.get("action") or "")
+        if act_name.lower() == "value":
+            act_name = "set_value"
         buf = io.StringIO()
         with redirect_stdout(buf):
             res = cu._execute_single_action(
                 state_dir=state_dir,
                 audit=audit,
                 ref=str(args.get("ref") or ""),
-                action=str(args.get("action") or ""),
+                action=act_name,
                 val=args.get("val"),
                 approved=bool(args.get("approved", False)),
                 require_fg=bool(args.get("require_foreground", False)),
@@ -297,12 +369,24 @@ class WindowsDesktopBackend:
             )
         ok = bool(res.get("ok", False))
         wait_ms = int(args.get("wait_ms", 600) if "wait_ms" in args else 600)
+        return_state = bool(args.get("return_state", True))
+        resolved_hwnd: Optional[str] = None
+        resolved_app: Optional[str] = None
+        if ok and return_state:
+            resolved_hwnd, resolved_app = self._resolve_launched_window(
+                state_dir=state_dir,
+                pid=int(res.get("pid") or 0),
+                target=target,
+                wait_ms=wait_ms,
+            )
         payload = self._attach_post_state(
             res,
             state_dir=state_dir,
-            return_state=bool(args.get("return_state", True)),
+            return_state=return_state,
             state_diff=bool(args.get("state_diff", False)),
-            wait_ms=wait_ms,
+            hwnd=resolved_hwnd,
+            app=resolved_app,
+            wait_ms=0,
             use_latest_if_missing=False,
         )
         return payload, not ok

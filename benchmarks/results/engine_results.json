@@ -1,0 +1,267 @@
+{
+  "timestampUtc": "2026-12-14T01:07:03.811149+00:00",
+  "engineExe": "C:\\Users\\ADMIN\\Desktop\\CompMaster\\engine\\CuEngine\\bin\\Release\\net9.0-windows\\CuEngine.exe",
+  "iterations": 30,
+  "scales": [
+    15,
+    200,
+    1000
+  ],
+  "synthetic_scalability": {
+    "15": {
+      "timestampUtc": "2026-12-14T01:02:00.6419493Z",
+      "engine": "CuEngine (.NET 9 UIA2 + COM UIA3)",
+      "dpiAwarenessV2": true,
+      "systemDpi": 96,
+      "windowDpi": 96,
+      "targetNodeCount": 15,
+      "rawNodesSeen": 15,
+      "filteredNodesKept": 9,
+      "noiseReductionPct": 40,
+      "estimatedRawTokens": 570,
+      "estimatedFilteredTokens": 154,
+      "coldFirstScanMs": 28.18,
+      "uia2Uncached": {
+        "meanMs": 39.15,
+        "p50Ms": 38.66,
+        "p95Ms": 45.3,
+        "minMs": 33.5,
+        "maxMs": 50.41
+      },
+      "uia2Cached": {
+        "meanMs": 16.9,
+        "p50Ms": 15.78,
+        "p95Ms": 22.48,
+        "minMs": 14.54,
+        "maxMs": 28.26
+      },
+      "uia3Mta": {
+        "meanMs": 12.64,
+        "p50Ms": 12.4,
+        "p95Ms": 14.23,
+        "minMs": 11.59,
+        "maxMs": 15.64
+      },
+      "uia3Sta": {
+        "meanMs": 11.25,
+        "p50Ms": 11.01,
+        "p95Ms": 13.46,
+        "minMs": 10.08,
+        "maxMs": 14.76
+      },
+      "warmP50Ms": 15.78,
+      "warmP95Ms": 22.48,
+      "speedupUia2VsUncached": 2.32,
+      "speedupUia3MtaVsUncached": 3.1,
+      "uia3Note": null
+    },
+    "200": {
+      "timestampUtc": "2026-12-14T01:02:36.3452837Z",
+      "engine": "CuEngine (.NET 9 UIA2 + COM UIA3)",
+      "dpiAwarenessV2": true,
+      "systemDpi": 96,
+      "windowDpi": 96,
+      "targetNodeCount": 200,
+      "rawNodesSeen": 200,
+      "filteredNodesKept": 114,
+      "noiseReductionPct": 43,
+      "estimatedRawTokens": 7600,
+      "estimatedFilteredTokens": 378,
+      "coldFirstScanMs": 283.44,
+      "uia2Uncached": {
+        "meanMs": 640.04,
+        "p50Ms": 642.44,
+        "p95Ms": 677.06,
+        "minMs": 596.84,
+        "maxMs": 680
+      },
+      "uia2Cached": {
+        "meanMs": 184.03,
+        "p50Ms": 182.9,
+        "p95Ms": 206.94,
+        "minMs": 168.66,
+        "maxMs": 210.77
+      },
+      "uia3Mta": {
+        "meanMs": 146.64,
+        "p50Ms": 145.24,
+        "p95Ms": 165.83,
+        "minMs": 131.15,
+        "maxMs": 175.83
+      },
+      "uia3Sta": {
+        "meanMs": 143.74,
+        "p50Ms": 142.72,
+        "p95Ms": 159.24,
+        "minMs": 130.34,
+        "maxMs": 164.75
+      },
+      "warmP50Ms": 182.9,
+      "warmP95Ms": 206.94,
+      "speedupUia2VsUncached": 3.48,
+      "speedupUia3MtaVsUncached": 4.36,
+      "uia3Note": null
+    },
+    "1000": {
+      "timestampUtc": "2026-12-14T01:05:37.3202865Z",
+      "engine": "CuEngine (.NET 9 UIA2 + COM UIA3)",
+      "dpiAwarenessV2": true,
+      "systemDpi": 96,
+      "windowDpi": 96,
+      "targetNodeCount": 1000,
+      "rawNodesSeen": 1000,
+      "filteredNodesKept": 500,
+      "noiseReductionPct": 50,
+      "estimatedRawTokens": 38000,
+      "estimatedFilteredTokens": 378,
+      "coldFirstScanMs": 1225.34,
+      "uia2Uncached": {
+        "meanMs": 3376.78,
+        "p50Ms": 3324.83,
+        "p95Ms": 3673.4,
+        "minMs": 3244.01,
+        "maxMs": 3814.51
+      },
+      "uia2Cached": {
+        "meanMs": 946.47,
+        "p50Ms": 941.88,
+        "p95Ms": 990.72,
+        "minMs": 893.14,
+        "maxMs": 1009.93
+      },
+      "uia3Mta": {
+        "meanMs": 729.32,
+        "p50Ms": 729.05,
+        "p95Ms": 766.97,
+        "minMs": 677.46,
+        "maxMs": 801.15
+      },
+      "uia3Sta": {
+        "meanMs": 745.18,
+        "p50Ms": 742.41,
+        "p95Ms": 815.69,
+        "minMs": 693.29,
+        "maxMs": 835.02
+      },
+      "warmP50Ms": 941.88,
+      "warmP95Ms": 990.72,
+      "speedupUia2VsUncached": 3.57,
+      "speedupUia3MtaVsUncached": 4.63,
+      "uia3Note": null
+    }
+  },
+  "fullscreen_baseline": {
+    "width": 1920,
+    "height": 1080,
+    "pngBytes": 173229,
+    "imageTokens": 1105
+  },
+  "real_apps": {
+    "notepad": {
+      "ok": false,
+      "error": "no matching window appeared within 10.0s"
+    },
+    "calculator": {
+      "ok": true,
+      "hwnd": "0x00A20B52",
+      "title": "Calculator",
+      "processName": "ApplicationFrameHost.exe",
+      "coldScanMs": 283.531,
+      "warmMeanMs": 271.014,
+      "warmP50Ms": 270.236,
+      "warmP95Ms": 302.525,
+      "uncachedScanMs": 336.61,
+      "speedupCachedVsUncached": 1.242,
+      "rawNodeCount": 59,
+      "filteredNodeCount": 49,
+      "noiseReductionPct": 16.95,
+      "uiaTextChars": 3664,
+      "uiaTextBytes": 3664,
+      "uiaEstTokens": 916,
+      "windowPngWidth": 0,
+      "windowPngHeight": 0,
+      "windowPngBytes": 0,
+      "windowImageTokens": 0,
+      "tokenReductionVsFullscreenPct": 17.1,
+      "tokenReductionVsWindowPngPct": 0.0
+    },
+    "explorer": {
+      "ok": true,
+      "hwnd": "0x000E0F8E",
+      "title": "folder_sample - File Explorer",
+      "processName": "explorer.exe",
+      "coldScanMs": 386.552,
+      "warmMeanMs": 362.518,
+      "warmP50Ms": 359.518,
+      "warmP95Ms": 404.959,
+      "uncachedScanMs": 653.755,
+      "speedupCachedVsUncached": 1.803,
+      "rawNodeCount": 166,
+      "filteredNodeCount": 127,
+      "noiseReductionPct": 23.49,
+      "uiaTextChars": 7365,
+      "uiaTextBytes": 7435,
+      "uiaEstTokens": 1859,
+      "windowPngWidth": 0,
+      "windowPngHeight": 0,
+      "windowPngBytes": 0,
+      "windowImageTokens": 0,
+      "tokenReductionVsFullscreenPct": -68.24,
+      "tokenReductionVsWindowPngPct": 0.0
+    },
+    "chrome": {
+      "ok": true,
+      "hwnd": "0x003D0EA6",
+      "title": "CompMaster Bench Page - Google Chrome",
+      "processName": "chrome.exe",
+      "coldScanMs": 291.983,
+      "warmMeanMs": 304.25,
+      "warmP50Ms": 299.739,
+      "warmP95Ms": 358.737,
+      "uncachedScanMs": 410.714,
+      "speedupCachedVsUncached": 1.35,
+      "rawNodeCount": 21,
+      "filteredNodeCount": 21,
+      "noiseReductionPct": 0.0,
+      "uiaTextChars": 2020,
+      "uiaTextBytes": 2020,
+      "uiaEstTokens": 505,
+      "windowPngWidth": 0,
+      "windowPngHeight": 0,
+      "windowPngBytes": 0,
+      "windowImageTokens": 0,
+      "tokenReductionVsFullscreenPct": 54.3,
+      "tokenReductionVsWindowPngPct": 0.0
+    },
+    "vscode": {
+      "ok": true,
+      "hwnd": "0x00130E58",
+      "title": "bench_code.py - Visual Studio Code",
+      "processName": "Code.exe",
+      "coldScanMs": 358.229,
+      "warmMeanMs": 359.554,
+      "warmP50Ms": 330.312,
+      "warmP95Ms": 477.774,
+      "uncachedScanMs": 1065.298,
+      "speedupCachedVsUncached": 2.963,
+      "rawNodeCount": 245,
+      "filteredNodeCount": 215,
+      "noiseReductionPct": 12.24,
+      "uiaTextChars": 4911,
+      "uiaTextBytes": 4929,
+      "uiaEstTokens": 1233,
+      "windowPngWidth": 0,
+      "windowPngHeight": 0,
+      "windowPngBytes": 0,
+      "windowImageTokens": 0,
+      "tokenReductionVsFullscreenPct": -11.58,
+      "tokenReductionVsWindowPngPct": 0.0
+    }
+  },
+  "summary": {
+    "appsSucceeded": 4,
+    "appsTotal": 5,
+    "avgWarmP50Ms": 314.951,
+    "avgTokenReductionVsFullscreenPct": -2.1
+  }
+}

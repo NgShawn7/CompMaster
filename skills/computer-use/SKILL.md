@@ -41,4 +41,12 @@ Always **prefer calling the bundled MCP tools directly** (server `desktop`, auto
 - **L3 (Hard Deny)**: Password managers (`1Password`, `Bitwarden`, `KeePass`, Credential Manager), `.ssh`, `.env`, `CuWatchdog`, `Win+Alt+K`, `Ctrl+Alt+Pause`, `Ctrl+Alt+Delete`, and UAC prompts are blocked.
 - **Out-of-Process `CuWatchdog.exe`**: Supervises `CuEngine.exe` inside a Win32 Job Object with 3 one-way emergency stop triggers (`Win+Alt+K` / `Ctrl+Alt+Pause`, cursor `(0,0)` for `350ms` or `3x Esc` within `600ms`, and `>5s` heartbeat hang detection). Clear a triggered watchdog latch only after confirming safety via `cu_control(action="resume_kill", approved=true)`.
 
+## Fast Execution Recipes
+
+- **Zero extra `cu_state` after launch:** `cu_launch(..., return_state=true)` automatically resolves and returns the newly opened window's `<untrusted_ui>` snapshot.
+- **Instant Save As / Modal handling:** When an action returns `BLOCKED_MODAL` (e.g., `Ctrl+S` opening `Save as`), the attached `<untrusted_ui>` snapshot automatically switches to the foreground modal dialog — fill `File name` and invoke `Save` / `Enter` directly.
+- **HTML `<select>` dropdowns:** Use `cu_act(ref, "expand")` followed by `cu_act(option_ref, "select")`.
+- **Dense windows (Explorer, VS Code, large tables):** Pass `interactive_only: true` or `query: "..."` to keep snapshots compact and avoid truncating actionable buttons behind static labels.
+- **Batch multi-step input:** Combine up to 5 UIA (`{"ref","action","val"}`), keyboard (`{"key","mode"}`), or mouse (`{"type":"mouse","action","x","y"}`) steps in a single `cu_batch` call.
+
 See [cli-and-guardrails.md](./references/cli-and-guardrails.md) for CLI fallback flags, snapshot schema, and status codes.
