@@ -1,3 +1,8 @@
+---
+commit: 95588a0
+updated: 2026-12-17
+---
+
 # CompMaster — Chiến Thuật Phát Triển & Phân Phối (v2.3.0+)
 
 > **Ngày lập:** 2026-12-14  

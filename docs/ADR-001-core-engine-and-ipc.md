@@ -1,3 +1,8 @@
+---
+commit: 95588a0
+updated: 2026-12-17
+---
+
 # ADR-001: Core UIA Engine Choice and Dual-Transport IPC Architecture
 
 ## Status

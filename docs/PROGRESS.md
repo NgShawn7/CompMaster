@@ -1,3 +1,8 @@
+---
+commit: 95588a0
+updated: 2026-12-17
+---
+
 # Computer-Use Skill — R&D Checkpoint (`docs/PROGRESS.md`)
 
 > File này lưu trạng thái checkpoint sau mỗi mốc nhỏ để bất kỳ session nào cũng có thể nối tiếp ngay mà không phải làm lại từ đầu.
