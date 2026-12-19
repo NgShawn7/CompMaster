@@ -148,6 +148,19 @@ class WindowsDesktopBackend:
         return set()
 
     @staticmethod
+    def _load_latest_snapshot(state_dir: Path) -> Optional[Dict[str, Any]]:
+        try:
+            latest = state_dir / "snapshots" / "latest.json"
+            if not latest.exists():
+                return None
+            data = json.loads(latest.read_text(encoding="utf-8-sig"))
+            if isinstance(data, dict) and cu._verify_snapshot_integrity(state_dir, data):
+                return data
+        except Exception:
+            pass
+        return None
+
+    @staticmethod
     def _resolve_launched_window(
         state_dir: Path,
         pid: int,
@@ -229,7 +242,33 @@ class WindowsDesktopBackend:
         scope: str = "content",
         interactive_only: bool = False,
         max_inline: int = 50,
+        post_snapshot: Optional[Dict[str, Any]] = None,
+        prev_snapshot: Optional[Dict[str, Any]] = None,
     ) -> Any:
+        if (
+            isinstance(res, dict)
+            and not res.get("ok")
+            and isinstance(post_snapshot, dict)
+            and post_snapshot.get("window")
+        ):
+            # The engine produced a post snapshot but the action failed; persist
+            # it once (the caller deferred saving while awaiting this attach).
+            try:
+                win = post_snapshot.get("window") or {}
+                is_browser_snap = str(win.get("source") or "") == "browser"
+                cu.finalize_post_action_snapshot(
+                    state_dir,
+                    post_snapshot,
+                    prev_snapshot=prev_snapshot,
+                    diff_only=state_diff,
+                    max_inline=max_inline,
+                    interactive_only=interactive_only,
+                    auto_interactive_threshold=0 if is_browser_snap else 50,
+                    apply_pip_validation=not is_browser_snap,
+                    apply_blindspot=not is_browser_snap,
+                )
+            except Exception:
+                pass
         if not return_state or not isinstance(res, dict) or not res.get("ok"):
             return res
         delay_ms = max(0, min(int(wait_ms or 0), 3000))
@@ -247,19 +286,84 @@ class WindowsDesktopBackend:
                 interactive_only = True
                 use_latest_if_missing = False
 
-        snap_text = cu.capture_post_action_state(
-            state_dir=state_dir,
-            hwnd=hwnd,
-            app=app,
-            diff_only=state_diff,
-            scope=scope,
-            max_inline=max_inline,
-            interactive_only=interactive_only,
-            browser_tab_id=browser_tab_id,
-            use_latest_if_missing=use_latest_if_missing,
-            auto_interactive_threshold=50,
-            include_bounds=bool(res.get("visionTriggered", False)),
+        # Reuse the engine-produced postSnapshot only when it is provably the
+        # same target and no explicit wait/scope override was requested.
+        use_reused = bool(
+            isinstance(post_snapshot, dict)
+            and isinstance(post_snapshot.get("window"), dict)
+            and not is_modal
+            and delay_ms == 0
+            and scope == "content"
         )
+        if use_reused:
+            win = post_snapshot.get("window") or {}
+            post_hwnd = str(win.get("hwnd") or "").strip().lower()
+            if browser_tab_id is not None and post_hwnd != f"tab:{int(browser_tab_id)}".lower():
+                use_reused = False
+            if use_reused and hwnd:
+                if post_hwnd != str(hwnd).strip().lower():
+                    use_reused = False
+            if use_reused and app:
+                try:
+                    if not cu.window_matches_app(win, app):
+                        use_reused = False
+                except Exception:
+                    use_reused = False
+
+        if use_reused:
+            is_browser_snap = str((post_snapshot.get("window") or {}).get("source") or "") == "browser"
+            snap_text = cu.finalize_post_action_snapshot(
+                state_dir,
+                post_snapshot,
+                prev_snapshot=prev_snapshot,
+                diff_only=state_diff,
+                max_inline=max_inline,
+                interactive_only=interactive_only,
+                include_bounds=bool(res.get("visionTriggered", False)),
+                auto_interactive_threshold=0 if is_browser_snap else 50,
+                apply_pip_validation=not is_browser_snap,
+                apply_blindspot=not is_browser_snap,
+            )
+            if not snap_text:
+                # Preserve the previous "latest.json is always refreshed after a
+                # successful action" behavior even if post-processing failed,
+                # but never bypass a PiP window-fence rejection.
+                allow_fallback = True
+                if not is_browser_snap:
+                    try:
+                        win = post_snapshot.get("window") or {}
+                        pip_ok, _, _ = cu.validate_pip_window_py(state_dir, win.get("hwnd"), win.get("pid"))
+                        allow_fallback = bool(pip_ok)
+                    except Exception:
+                        allow_fallback = False
+                if allow_fallback:
+                    try:
+                        snap_text = cu.save_snapshot_and_render(
+                            state_dir,
+                            post_snapshot,
+                            diff_only=state_diff,
+                            max_inline=max_inline,
+                            interactive_only=interactive_only,
+                            include_bounds=bool(res.get("visionTriggered", False)),
+                            prev_snapshot=prev_snapshot,
+                        )
+                    except Exception:
+                        snap_text = None
+        else:
+            snap_text = cu.capture_post_action_state(
+                state_dir=state_dir,
+                hwnd=hwnd,
+                app=app,
+                diff_only=state_diff,
+                scope=scope,
+                max_inline=max_inline,
+                interactive_only=interactive_only,
+                browser_tab_id=browser_tab_id,
+                use_latest_if_missing=use_latest_if_missing,
+                auto_interactive_threshold=50,
+                include_bounds=bool(res.get("visionTriggered", False)),
+                prev_snapshot=prev_snapshot,
+            )
         if not snap_text:
             return res
         compact_res = dict(res)
@@ -349,6 +453,9 @@ class WindowsDesktopBackend:
         act_name = str(args.get("action") or "")
         if act_name.lower() == "value":
             act_name = "set_value"
+        return_state = bool(args.get("return_state", True))
+        prev_snapshot = self._load_latest_snapshot(state_dir) if return_state else None
+        post_holder: Dict[str, Any] = {}
         buf = io.StringIO()
         with redirect_stdout(buf):
             res = cu._execute_single_action(
@@ -359,9 +466,13 @@ class WindowsDesktopBackend:
                 val=args.get("val"),
                 approved=bool(args.get("approved", False)),
                 require_fg=bool(args.get("require_foreground", False)),
+                post_snapshot_holder=post_holder if return_state else None,
+                defer_post_save=return_state,
             )
         ok = bool(res.get("ok", False))
+        submit_performed = False
         if ok and bool(args.get("submit", False)) and act_name == "set_value":
+            submit_performed = True
             submit_hwnd = str(args.get("hwnd") or "").strip() or self._get_foreground_hwnd_hex()
             time.sleep(0.10)
             with redirect_stdout(io.StringIO()):
@@ -373,6 +484,8 @@ class WindowsDesktopBackend:
                     hwnd=submit_hwnd,
                     allow_activate=True,
                     approved=bool(args.get("approved", False)),
+                    post_snapshot_holder=post_holder if return_state else None,
+                    defer_post_save=return_state,
                 )
             res = dict(res)
             res["submitEnter"] = {
@@ -386,8 +499,12 @@ class WindowsDesktopBackend:
         payload = self._attach_post_state(
             res,
             state_dir=state_dir,
-            return_state=bool(args.get("return_state", True)),
+            return_state=return_state,
             state_diff=bool(args.get("state_diff", False)),
+            # A submit Enter may open a modal dialog; the holder may then hold
+            # the parent-window snapshot while the dialog is foreground.
+            post_snapshot=post_holder.get("post_snapshot") if (return_state and not submit_performed) else None,
+            prev_snapshot=prev_snapshot,
         )
         self._touch_aura(state_dir, "cu_act")
         return payload, not ok
@@ -399,6 +516,8 @@ class WindowsDesktopBackend:
             return boot_err, True
         audit = WormAuditLog(state_dir)
         self._touch_aura(state_dir, "cu_mouse")
+        return_state = bool(args.get("return_state", True))
+        prev_snapshot = self._load_latest_snapshot(state_dir) if return_state else None
         buf = io.StringIO()
         with redirect_stdout(buf):
             res = cu._execute_mouse_action(
@@ -420,9 +539,10 @@ class WindowsDesktopBackend:
         payload = self._attach_post_state(
             res,
             state_dir=state_dir,
-            return_state=bool(args.get("return_state", True)),
+            return_state=return_state,
             state_diff=bool(args.get("state_diff", False)),
             hwnd=args.get("hwnd"),
+            prev_snapshot=prev_snapshot,
         )
         self._touch_aura(state_dir, "cu_mouse")
         return payload, not ok
@@ -440,6 +560,9 @@ class WindowsDesktopBackend:
 
         audit = WormAuditLog(state_dir)
         self._touch_aura(state_dir, "cu_key")
+        return_state = bool(args.get("return_state", True))
+        prev_snapshot = self._load_latest_snapshot(state_dir) if return_state else None
+        post_holder: Dict[str, Any] = {}
         buf = io.StringIO()
         with redirect_stdout(buf):
             res = cu._execute_key_action(
@@ -457,16 +580,20 @@ class WindowsDesktopBackend:
                 allow_activate=not bool(args.get("no_activate", False)),
                 approved=bool(args.get("approved", False)),
                 allow_global=bool(args.get("global_hotkey", False)),
+                post_snapshot_holder=post_holder if return_state else None,
+                defer_post_save=return_state,
             )
         ok = bool(res.get("ok", False))
         payload = self._attach_post_state(
             res,
             state_dir=state_dir,
-            return_state=bool(args.get("return_state", True)),
+            return_state=return_state,
             state_diff=bool(args.get("state_diff", False)),
             hwnd=args.get("hwnd"),
             app=args.get("app"),
             browser_tab_id=args.get("tab_id") if is_browser else None,
+            post_snapshot=post_holder.get("post_snapshot") if return_state else None,
+            prev_snapshot=prev_snapshot,
         )
         self._touch_aura(state_dir, "cu_key")
         return payload, not ok
@@ -480,6 +607,7 @@ class WindowsDesktopBackend:
         self._touch_aura(state_dir, "cu_launch")
         target = str(args.get("target") or "")
         return_state = bool(args.get("return_state", True))
+        prev_snapshot = self._load_latest_snapshot(state_dir) if return_state else None
         before_hwnds = self._list_window_hwnds(state_dir) if return_state else set()
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -512,6 +640,7 @@ class WindowsDesktopBackend:
             app=resolved_app,
             wait_ms=0,
             use_latest_if_missing=False,
+            prev_snapshot=prev_snapshot,
         )
         self._touch_aura(state_dir, "cu_launch")
         return payload, not ok
@@ -529,14 +658,17 @@ class WindowsDesktopBackend:
             tf.write(json.dumps(actions, ensure_ascii=False))
             tmp_path = Path(tf.name)
         try:
+            return_state = bool(args.get("return_state", True))
+            prev_snapshot = self._load_latest_snapshot(state_dir) if return_state else None
             ns = argparse.Namespace(file=str(tmp_path), approved=bool(args.get("approved", False)))
             res = _run_captured(cu.cmd_batch, ns)
             ok = bool(res.get("ok", False))
             payload = self._attach_post_state(
                 res,
                 state_dir=state_dir,
-                return_state=bool(args.get("return_state", True)),
+                return_state=return_state,
                 state_diff=bool(args.get("state_diff", False)),
+                prev_snapshot=prev_snapshot,
             )
             self._touch_aura(state_dir, "cu_batch")
             return payload, not ok

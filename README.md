@@ -219,14 +219,14 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 14 unit, integration, packaging & red-team test suites (92 tests)
+└── tests/                   # 15 unit, integration, packaging & red-team test suites (100 tests)
 ```
 
 ## Testing & Packaging
 
 ```powershell
-# Run all 14 test suites (92 tests)
-python -m unittest tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Run all 15 test suites (100 tests)
+python -m unittest tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all
@@ -236,7 +236,7 @@ Get-FileHash .\local-computer-use-v2.5.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
 ```
 
-Automated builds, full 14-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
+Automated builds, full 15-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
 
 ## Notes & Troubleshooting
 
@@ -244,6 +244,7 @@ Automated builds, full 14-suite Windows tests, and release zip packaging also ru
 * **Screen Aura Not Showing or Showing in Captures:** Toggle the aura from the `CuTray.exe` right-click menu or test directly with `CuTray.exe --test-aura 2`. The overlay sets `WDA_EXCLUDEFROMCAPTURE` so it will not appear in screenshots, screen recordings, or OCR crops.
 * **Pre-Tool Guard Blocking Local Files:** `hooks/pre_tool_guard.py` intentionally blocks both shell commands and IDE file tools (`read_file`, `view_file`, `write_to_file`, etc.) from accessing runtime secret/state files (`control_center.json`, `mcp_http.token`, `session.key`, `.env`, `.ssh`) and local MCP/Control Center loopback ports.
 * **Running Multiple Instances (`--state-dir`):** Named Pipes are hashed per `stateDir` (`cu_daemon_{UserName}_{sha256[:8]}`), so standalone MCP servers, plugins, and test suites with different state directories do not collide.
+* **Experimental Persistent IPC & Profiling:** Set `CU_IPC_PERSISTENT=1` to opt into one byte-stream NDJSON Named Pipe connection per MCP process (off by default; benchmarks did not show a clear speedup over one request per connection). `CU_IPC_READ_TIMEOUT_S` overrides the per-request pipe read deadline. `cu state --profile` and engine `profile: true` snapshot requests include a per-stage timing breakdown, while engine action requests with `profile: true` return settle scan/poll counters.
 * **Policy Rule Parity:** If you modify `cli/policy_rules.json`, rebuild `CuEngine.csproj` so the `<EmbeddedResource>` stays in sync; verify with `CuEngine.exe selftest-policy` or `python -m unittest tests.test_v2_3_aura_and_hardening`.
 
 ## License

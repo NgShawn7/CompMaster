@@ -484,7 +484,7 @@ def _evaluate_cu_segment(seg: List[str], cu_args: List[str], payload: Dict[str, 
             return {"decision": "deny", "reason": "HOOK_INVALID_BATCH: Batch must be a JSON list of 1..5 step objects."}
         first_force_ask: Optional[Dict[str, Any]] = None
         for step in steps:
-            if "wait_for" in step:
+            if "wait_for" in step or "wait_for_idle" in step:
                 continue
             if "key" in step:
                 k_mode = str(step.get("mode") or "hotkey")

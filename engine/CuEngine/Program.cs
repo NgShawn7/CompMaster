@@ -55,13 +55,14 @@ internal static class Program
                 string? app = GetArg(args, "--app");
                 string scope = GetArg(args, "--scope") ?? "content";
                 bool uncached = HasFlag(args, "--uncached");
+                bool profile = HasFlag(args, "--profile");
                 var el = UiaService.ResolveWindow(hwnd, app);
                 if (el == null)
                 {
                     Console.WriteLine(JsonSerializer.Serialize(new { error = "No visible matching window found (if running in isolated sandbox, start scripts/start_daemon.cmd on desktop)." }, JsonOpts));
                     return 2;
                 }
-                var snap = uncached ? UiaService.ScanWindowUncached(el, 250) : UiaService.ScanWindowCached(el, 250, scope);
+                var snap = uncached ? UiaService.ScanWindowUncached(el, 250) : UiaService.ScanWindowCached(el, 250, scope, profile);
                 Console.WriteLine(JsonSerializer.Serialize(snap, JsonOpts));
                 return 0;
             }

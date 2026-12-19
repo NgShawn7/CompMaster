@@ -145,7 +145,7 @@ def register(registry: McpRegistry) -> None:
                     "actions": {
                         "type": "array",
                         "items": {"type": "object"},
-                        "description": "List of 1..5 action step dicts. Supported shapes: UIA {'ref':'e1','action':'set_value|invoke|click|select|expand','val':'...'}, Key {'key':'Ctrl+S','mode':'hotkey|press_key|type_text'} (or {'type':'key','keys_or_text':'...','mode':'...'}), Mouse {'type':'mouse','action':'click|drag','x':100,'y':200,'end_x':300,'end_y':400}, Wait {'wait_for':{'nameContains':'...','timeoutMs':2000}}.",
+                        "description": "List of 1..5 action step dicts. Supported shapes: UIA {'ref':'e1','action':'set_value|invoke|click|select|expand','val':'...'}, Key {'key':'Ctrl+S','mode':'hotkey|press_key|type_text'} (or {'type':'key','keys_or_text':'...','mode':'...'}), Mouse {'type':'mouse','action':'click|drag','x':100,'y':200,'end_x':300,'end_y':400}, Wait {'wait_for':{'nameContains':'...','timeoutMs':2000}}, Idle {'wait_for_idle':{'stableMs':120,'timeoutMs':2000}}.",
                     },
                     "approved": {"type": "boolean"},
                     "return_state": {"type": "boolean", "default": True, "description": "Append compact post-batch <untrusted_ui> snapshot in the same response (default true)."},

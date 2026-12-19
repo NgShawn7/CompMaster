@@ -1,4 +1,5 @@
 import argparse
+import atexit
 import ctypes
 from ctypes import wintypes
 import getpass
@@ -10,6 +11,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -126,25 +128,20 @@ def _pipe_name_for_state_dir(state_dir: Path) -> str:
     return f"cu_daemon_{_get_windows_username()}_{digest}"
 
 
-def _try_named_pipe_ipc(
-    env: Dict[str, Any],
-    timeout_s: float = 5.0,
-    expected_pid: Optional[int] = None,
-    state_dir: Optional[Path] = None,
-) -> Optional[Dict[str, Any]]:
-    if os.name != "nt":
-        return None
+_PIPE_IO_LOCK = threading.RLock()
+_PIPE_CACHE: Optional[Dict[str, Any]] = None
+_GENERIC_READ = 0x80000000
+_GENERIC_WRITE = 0x40000000
+_OPEN_EXISTING = 3
+_FILE_ATTRIBUTE_NORMAL = 0x80
+_INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+_ERROR_FILE_NOT_FOUND = 2
+_ERROR_PIPE_BUSY = 231
+_ERROR_BROKEN_PIPE = 109
+_ERROR_MORE_DATA = 234
 
-    GENERIC_READ = 0x80000000
-    GENERIC_WRITE = 0x40000000
-    OPEN_EXISTING = 3
-    FILE_ATTRIBUTE_NORMAL = 0x80
-    INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
-    ERROR_FILE_NOT_FOUND = 2
-    ERROR_PIPE_BUSY = 231
-    ERROR_BROKEN_PIPE = 109
-    ERROR_MORE_DATA = 234
 
+def _get_pipe_kernel32():
     try:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.CreateFileW.argtypes = [
@@ -161,6 +158,15 @@ def _try_named_pipe_ipc(
         kernel32.WaitNamedPipeW.restype = wintypes.BOOL
         kernel32.GetNamedPipeServerProcessId.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG)]
         kernel32.GetNamedPipeServerProcessId.restype = wintypes.BOOL
+        kernel32.PeekNamedPipe.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.DWORD),
+            ctypes.c_void_p,
+        ]
+        kernel32.PeekNamedPipe.restype = wintypes.BOOL
         kernel32.WriteFile.argtypes = [
             wintypes.HANDLE,
             ctypes.c_void_p,
@@ -179,79 +185,212 @@ def _try_named_pipe_ipc(
         kernel32.ReadFile.restype = wintypes.BOOL
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel32.CloseHandle.restype = wintypes.BOOL
+        return kernel32
     except Exception:
         return None
 
-    pipe_name = _pipe_name_for_state_dir(state_dir) if state_dir is not None else f"cu_daemon_{_get_windows_username()}"
-    pipe_path = rf"\\.\pipe\{pipe_name}"
-    handle = INVALID_HANDLE_VALUE
+
+def _pipe_read_timeout_s(connect_timeout_s: float) -> float:
+    override = os.environ.get("CU_IPC_READ_TIMEOUT_S")
+    if override:
+        try:
+            return max(1.0, min(600.0, float(override)))
+        except ValueError:
+            pass
+    try:
+        return max(5.0, min(120.0, float(connect_timeout_s) * 12.0))
+    except (TypeError, ValueError):
+        return 60.0
+
+
+def _close_cached_pipe_locked() -> None:
+    global _PIPE_CACHE
+    conn = _PIPE_CACHE
+    _PIPE_CACHE = None
+    if conn is None:
+        return
+    try:
+        conn["kernel32"].CloseHandle(conn["handle"])
+    except Exception:
+        pass
+
+
+def _close_cached_pipe() -> None:
+    with _PIPE_IO_LOCK:
+        _close_cached_pipe_locked()
+
+
+atexit.register(_close_cached_pipe)
+
+
+def _pipe_write_all(kernel32, handle, data: bytes) -> bool:
+    offset = 0
+    written = wintypes.DWORD(0)
+    while offset < len(data):
+        rem = len(data) - offset
+        wbuf = (ctypes.c_ubyte * rem).from_buffer_copy(data[offset:])
+        ok = kernel32.WriteFile(handle, wbuf, rem, ctypes.byref(written), None)
+        if not ok or written.value == 0:
+            return False
+        offset += written.value
+    return True
+
+
+def _pipe_read_line(kernel32, handle, buffer: bytes, deadline: float) -> tuple[Optional[bytes], bytes, bool]:
+    buf = buffer
+    rbuf = (ctypes.c_ubyte * 65536)()
+    sleep_s = 0.0002
+    while True:
+        idx = buf.find(b"\n")
+        if idx >= 0:
+            return buf[:idx], buf[idx + 1:], True
+        avail = wintypes.DWORD(0)
+        if not kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(avail), None):
+            return None, b"", False
+        if avail.value == 0:
+            if time.time() >= deadline:
+                return None, buf, False
+            time.sleep(sleep_s)
+            sleep_s = min(0.005, sleep_s * 1.5)
+            continue
+        nread = wintypes.DWORD(0)
+        to_read = min(65536, int(avail.value))
+        ok = kernel32.ReadFile(handle, rbuf, to_read, ctypes.byref(nread), None)
+        if nread.value > 0:
+            buf += bytes(rbuf[: nread.value])
+            idx = buf.find(b"\n")
+            if idx >= 0:
+                return buf[:idx], buf[idx + 1:], True
+        if not ok:
+            err = ctypes.get_last_error()
+            if err == _ERROR_MORE_DATA:
+                continue
+            return None, b"", False
+
+
+def _pipe_exchange(kernel32, handle, env: Dict[str, Any], read_timeout_s: float, buffer: bytes = b"") -> tuple[Optional[Dict[str, Any]], bytes, bool]:
+    try:
+        data = (json.dumps(env, ensure_ascii=False) + "\n").encode("utf-8")
+        if not _pipe_write_all(kernel32, handle, data):
+            return None, b"", False
+        line, rest, ok = _pipe_read_line(kernel32, handle, buffer, time.time() + read_timeout_s)
+        if not ok or line is None:
+            return None, rest, False
+        raw = line.decode("utf-8-sig").strip()
+        if not raw:
+            return None, rest, False
+        return json.loads(raw), rest, True
+    except (UnicodeDecodeError, json.JSONDecodeError, OSError):
+        return None, b"", False
+
+
+def _open_pipe_handle(kernel32, pipe_path: str, timeout_s: float):
+    handle = _INVALID_HANDLE_VALUE
     deadline = time.time() + min(timeout_s, 1.5)
     while True:
         handle = kernel32.CreateFileW(
             pipe_path,
-            GENERIC_READ | GENERIC_WRITE,
+            _GENERIC_READ | _GENERIC_WRITE,
             0,
             None,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
+            _OPEN_EXISTING,
+            _FILE_ATTRIBUTE_NORMAL,
             None,
         )
-        if handle not in (None, 0, INVALID_HANDLE_VALUE):
-            break
+        if handle not in (None, 0, _INVALID_HANDLE_VALUE):
+            return handle
         err = ctypes.get_last_error()
-        if err == ERROR_PIPE_BUSY:
+        if err == _ERROR_PIPE_BUSY:
             wait_ms = max(50, min(int(timeout_s * 1000), 1000))
             kernel32.WaitNamedPipeW(pipe_path, wait_ms)
-        elif err == ERROR_FILE_NOT_FOUND and time.time() < deadline:
+        elif err == _ERROR_FILE_NOT_FOUND and time.time() < deadline:
             time.sleep(0.02)
         else:
-            return None
+            return _INVALID_HANDLE_VALUE
         if time.time() >= deadline:
-            return None
+            return _INVALID_HANDLE_VALUE
 
-    try:
-        if expected_pid is not None and expected_pid > 0:
-            server_pid = wintypes.ULONG(0)
-            if not kernel32.GetNamedPipeServerProcessId(handle, ctypes.byref(server_pid)) or int(server_pid.value) != expected_pid:
-                return None
 
-        data = (json.dumps(env, ensure_ascii=False) + "\n").encode("utf-8")
-        offset = 0
-        written = wintypes.DWORD(0)
-        while offset < len(data):
-            rem = len(data) - offset
-            wbuf = (ctypes.c_ubyte * rem).from_buffer_copy(data[offset:])
-            ok = kernel32.WriteFile(handle, wbuf, rem, ctypes.byref(written), None)
-            if not ok or written.value == 0:
-                return None
-            offset += written.value
-
-        chunks: List[bytes] = []
-        rbuf = (ctypes.c_ubyte * 65536)()
-        nread = wintypes.DWORD(0)
-        while True:
-            ok = kernel32.ReadFile(handle, rbuf, 65536, ctypes.byref(nread), None)
-            if nread.value > 0:
-                chunks.append(bytes(rbuf[: nread.value]))
-            if ok:
-                if nread.value == 0 or (chunks and b"\n" in chunks[-1]):
-                    break
-            else:
-                err = ctypes.get_last_error()
-                if err == ERROR_MORE_DATA:
-                    continue
-                if err == ERROR_BROKEN_PIPE:
-                    break
-                return None
-
-        raw = b"".join(chunks).decode("utf-8-sig").strip()
-        if not raw:
-            return None
-        return json.loads(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError, OSError):
+def _try_named_pipe_ipc(
+    env: Dict[str, Any],
+    timeout_s: float = 5.0,
+    expected_pid: Optional[int] = None,
+    state_dir: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    if os.name != "nt":
         return None
-    finally:
-        kernel32.CloseHandle(handle)
+    kernel32 = _get_pipe_kernel32()
+    if kernel32 is None:
+        return None
+
+    pipe_name = _pipe_name_for_state_dir(state_dir) if state_dir is not None else f"cu_daemon_{_get_windows_username()}"
+    pipe_path = rf"\\.\pipe\{pipe_name}"
+    exp_pid = int(expected_pid) if expected_pid is not None and int(expected_pid) > 0 else None
+    # Opt-in: benchmarked replay/ping did not show a clear win over one
+    # request per connection, so keep-alive stays off unless explicitly enabled.
+    persistent = os.environ.get("CU_IPC_PERSISTENT", "0").strip().lower() in {"1", "true", "yes", "on"}
+    if exp_pid is None:
+        persistent = False
+    state_key = str(Path(state_dir).resolve()).lower() if state_dir is not None else f"default:{pipe_name}"
+    read_timeout_s = _pipe_read_timeout_s(timeout_s)
+
+    global _PIPE_CACHE
+    with _PIPE_IO_LOCK:
+        conn = _PIPE_CACHE
+        if conn is not None and (
+            not persistent
+            or conn.get("state_key") != state_key
+            or conn.get("expected_pid") != exp_pid
+            or conn.get("pipe_name") != pipe_name
+        ):
+            _close_cached_pipe_locked()
+            conn = None
+        if conn is not None:
+            resp, rest, ok = _pipe_exchange(kernel32, conn["handle"], env, read_timeout_s, conn.get("buffer", b""))
+            if ok and resp is not None:
+                conn["buffer"] = rest
+                return resp
+            # Do not resend on a fresh connection here: the first request may
+            # already have been processed. Fall through to the file queue.
+            _close_cached_pipe_locked()
+            return None
+
+        handle = _open_pipe_handle(kernel32, pipe_path, timeout_s)
+        if handle in (None, 0, _INVALID_HANDLE_VALUE):
+            return None
+        try:
+            if exp_pid is not None:
+                server_pid = wintypes.ULONG(0)
+                if not kernel32.GetNamedPipeServerProcessId(handle, ctypes.byref(server_pid)) or int(server_pid.value) != exp_pid:
+                    kernel32.CloseHandle(handle)
+                    return None
+        except Exception:
+            kernel32.CloseHandle(handle)
+            return None
+
+        if persistent:
+            _PIPE_CACHE = {
+                "kernel32": kernel32,
+                "handle": handle,
+                "state_key": state_key,
+                "expected_pid": exp_pid,
+                "pipe_name": pipe_name,
+                "buffer": b"",
+            }
+            resp, rest, ok = _pipe_exchange(kernel32, handle, env, read_timeout_s)
+            if ok and resp is not None:
+                _PIPE_CACHE["buffer"] = rest
+                return resp
+            _close_cached_pipe_locked()
+            return None
+
+        try:
+            resp, _rest, ok = _pipe_exchange(kernel32, handle, env, read_timeout_s)
+            if ok and resp is not None:
+                return resp
+            return None
+        finally:
+            kernel32.CloseHandle(handle)
 
 
 def _build_signed_envelope(key: bytes, command: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -584,11 +723,15 @@ def save_snapshot_and_render(
     query: Optional[str] = None,
     interactive_only: bool = False,
     include_bounds: bool = False,
+    prev_snapshot: Optional[Dict[str, Any]] = None,
 ) -> str:
     snap_dir = state_dir / "snapshots"
     snap_dir.mkdir(parents=True, exist_ok=True)
     latest_path = snap_dir / "latest.json"
-    prev_snap = json.loads(latest_path.read_text(encoding="utf-8-sig")) if latest_path.exists() else None
+    if isinstance(prev_snapshot, dict):
+        prev_snap: Optional[Dict[str, Any]] = prev_snapshot
+    else:
+        prev_snap = json.loads(latest_path.read_text(encoding="utf-8-sig")) if latest_path.exists() else None
 
     if is_l3_window(snap.get("window"), state_dir=state_dir):
         snap = {
@@ -777,6 +920,7 @@ def cmd_state(args: argparse.Namespace) -> int:
     interactive_only = bool(getattr(args, "interactive_only", False))
     include_bounds = bool(getattr(args, "include_bounds", False))
     scope = str(getattr(args, "scope", None) or "content")
+    profile = bool(getattr(args, "profile", False))
 
     if getattr(args, "browser", False):
         ipc = _try_browser_ipc(state_dir, "browser_snapshot", {"tabId": args.tab_id})
@@ -835,6 +979,8 @@ def cmd_state(args: argparse.Namespace) -> int:
         return 0
 
     payload = {"app": args.app, "hwnd": args.hwnd, "scope": scope}
+    if profile:
+        payload["profile"] = True
     ipc = _try_ipc(state_dir, "snapshot", payload)
     if ipc is not None:
         if ipc.get("ok"):
@@ -850,6 +996,8 @@ def cmd_state(args: argparse.Namespace) -> int:
                 cli_args += ["--hwnd", args.hwnd]
             if args.app:
                 cli_args += ["--app", args.app]
+            if profile:
+                cli_args.append("--profile")
             snap = _run_engine(cli_args)
     else:
         cli_args = ["snapshot", "--scope", scope]
@@ -857,6 +1005,8 @@ def cmd_state(args: argparse.Namespace) -> int:
             cli_args += ["--hwnd", args.hwnd]
         if args.app:
             cli_args += ["--app", args.app]
+        if profile:
+            cli_args.append("--profile")
         snap = _run_engine(cli_args)
 
     if "error" in snap and not snap.get("window"):
@@ -963,6 +1113,7 @@ def capture_post_action_state(
     use_latest_if_missing: bool = True,
     auto_interactive_threshold: int = 0,
     include_bounds: bool = False,
+    prev_snapshot: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
     """Capture and render compact post-action snapshot for single-turn act+observe flows."""
     try:
@@ -1000,6 +1151,7 @@ def capture_post_action_state(
                     query=query,
                     interactive_only=interactive_only,
                     include_bounds=include_bounds,
+                    prev_snapshot=prev_snapshot,
                 )
 
         ipc = _try_ipc(state_dir, "snapshot", {"app": app, "hwnd": hwnd, "scope": scope or "content"})
@@ -1008,23 +1160,62 @@ def capture_post_action_state(
         snap = json.loads(ipc["resultJson"])
         if "error" in snap and not snap.get("window"):
             return None
+        return finalize_post_action_snapshot(
+            state_dir,
+            snap,
+            prev_snapshot=prev_snapshot,
+            diff_only=diff_only,
+            max_inline=max_inline,
+            query=query,
+            interactive_only=interactive_only,
+            include_bounds=include_bounds,
+            auto_interactive_threshold=auto_interactive_threshold,
+        )
+    except Exception:
+        return None
+
+
+def finalize_post_action_snapshot(
+    state_dir: Path,
+    snap: Dict[str, Any],
+    prev_snapshot: Optional[Dict[str, Any]] = None,
+    diff_only: bool = False,
+    max_inline: Optional[int] = 80,
+    query: Optional[str] = None,
+    interactive_only: bool = False,
+    include_bounds: bool = False,
+    auto_interactive_threshold: int = 0,
+    apply_pip_validation: bool = True,
+    apply_blindspot: bool = True,
+) -> Optional[str]:
+    """Persist and render a post-action snapshot that was already captured.
+
+    Used to avoid a second full UIA scan when the engine already returned a
+    trustworthy postSnapshot. ``prev_snapshot`` is the pre-action snapshot so
+    state_diff is always computed against the right baseline.
+    """
+    try:
         snap_win = snap.get("window") or {}
-        pip_ok, _, _ = validate_pip_window_py(state_dir, snap_win.get("hwnd"), snap_win.get("pid"))
-        if not pip_ok:
-            return None
+        hwnd_val = str(snap_win.get("hwnd") or "")
+        if apply_pip_validation and not hwnd_val.startswith("tab:"):
+            pip_ok, _, _ = validate_pip_window_py(state_dir, snap_win.get("hwnd"), snap_win.get("pid"))
+            if not pip_ok:
+                return None
         eff_interactive = bool(interactive_only)
         if (
-            not eff_interactive
+            apply_blindspot
+            and not eff_interactive
             and auto_interactive_threshold > 0
             and not query
             and len(snap.get("elements") or []) > auto_interactive_threshold
             and any(_is_interactive_element(el) for el in (snap.get("elements") or []))
         ):
             eff_interactive = True
-        blindspot = analyze_uia_blindspot(snap, grounding_configured=bool(get_grounding_config()["configured"]))
-        if blindspot.get("needed"):
-            snap = dict(snap)
-            snap["escalationHint"] = blindspot
+        if apply_blindspot:
+            blindspot = analyze_uia_blindspot(snap, grounding_configured=bool(get_grounding_config()["configured"]))
+            if blindspot.get("needed"):
+                snap = dict(snap)
+                snap["escalationHint"] = blindspot
         return save_snapshot_and_render(
             state_dir,
             snap,
@@ -1033,6 +1224,7 @@ def capture_post_action_state(
             query=query,
             interactive_only=eff_interactive,
             include_bounds=include_bounds,
+            prev_snapshot=prev_snapshot,
         )
     except Exception:
         return None
@@ -1057,7 +1249,17 @@ def _safe_record_trace(
         pass
 
 
-def _execute_single_action(state_dir: Path, audit: WormAuditLog, ref: str, action: str, val: Optional[str], approved: bool, require_fg: bool) -> Dict[str, Any]:
+def _execute_single_action(
+    state_dir: Path,
+    audit: WormAuditLog,
+    ref: str,
+    action: str,
+    val: Optional[str],
+    approved: bool,
+    require_fg: bool,
+    post_snapshot_holder: Optional[Dict[str, Any]] = None,
+    defer_post_save: bool = False,
+) -> Dict[str, Any]:
     paused = get_paused_for_human(state_dir)
     if paused is not None:
         return {
@@ -1132,7 +1334,10 @@ def _execute_single_action(state_dir: Path, audit: WormAuditLog, ref: str, actio
 
         post_snap = res.pop("postSnapshot", None)
         if post_snap and post_snap.get("window"):
-            save_snapshot_and_render(state_dir, post_snap)
+            if post_snapshot_holder is not None:
+                post_snapshot_holder["post_snapshot"] = post_snap
+            if not defer_post_save:
+                save_snapshot_and_render(state_dir, post_snap)
         audit.append(level, "cu_cli", f"chrome:{el.get('backendDOMNodeId') or ref}", action, res.get("status", "UNKNOWN"), {"origin": browser_req["expectedOrigin"]})
         _safe_record_trace(state_dir, snap, el, action, val, level, res, post_snap)
         return res
@@ -1164,7 +1369,10 @@ def _execute_single_action(state_dir: Path, audit: WormAuditLog, ref: str, actio
             # M9 Hardening: Re-fuse live vision state instead of blindly carrying forward stale vK refs.
             if snap.get("visionTriggered") and post_snap.get("window", {}).get("hwnd") == win.get("hwnd"):
                 post_snap = _capture_and_fuse_tier2(state_dir, post_snap, "POST_VISION_ACTION_REFRESH", render_som=False)
-            save_snapshot_and_render(state_dir, post_snap)
+            if post_snapshot_holder is not None:
+                post_snapshot_holder["post_snapshot"] = post_snap
+            if not defer_post_save:
+                save_snapshot_and_render(state_dir, post_snap)
 
         audit.append(level, "cu_cli", f"{win.get('processName')}:{ref}", action, res.get("status", "UNKNOWN"), {"pre": res.get("preHash"), "post": res.get("postHash"), "vision": True})
         _safe_record_trace(state_dir, snap, el, action, val, level, res, post_snap)
@@ -1197,7 +1405,10 @@ def _execute_single_action(state_dir: Path, audit: WormAuditLog, ref: str, actio
     if post_snap and post_snap.get("window"):
         if snap.get("visionTriggered") and post_snap.get("window", {}).get("hwnd") == win.get("hwnd"):
             post_snap = _capture_and_fuse_tier2(state_dir, post_snap, "POST_UIA_ACTION_REFRESH", render_som=False)
-        save_snapshot_and_render(state_dir, post_snap)
+        if post_snapshot_holder is not None:
+            post_snapshot_holder["post_snapshot"] = post_snap
+        if not defer_post_save:
+            save_snapshot_and_render(state_dir, post_snap)
 
     audit.append(level, "cu_cli", f"{win.get('processName')}:{el.get('automationId') or ref}", action, res.get("status", "UNKNOWN"), {"pre": res.get("preHash"), "post": res.get("postHash")})
     _safe_record_trace(state_dir, snap, el, action, val, level, res, post_snap)
@@ -1315,6 +1526,8 @@ def _execute_key_action(
     approved: bool = False,
     settle_timeout_ms: int = 200,
     allow_global: bool = False,
+    post_snapshot_holder: Optional[Dict[str, Any]] = None,
+    defer_post_save: bool = False,
 ) -> Dict[str, Any]:
     if (state_dir / "KILL_SWITCH").exists():
         return {"ok": False, "status": "KILLED_BY_USER", "detail": "KILL_SWITCH file is active."}
@@ -1448,6 +1661,8 @@ def _execute_key_action(
                 approved=approved,
                 settle_timeout_ms=0,
                 allow_global=True,
+                post_snapshot_holder=post_snapshot_holder,
+                defer_post_save=defer_post_save,
             )
         return {"ok": False, "status": "WINDOW_NOT_FOUND", "detail": win_err or "Target window not found."}
 
@@ -1490,7 +1705,10 @@ def _execute_key_action(
     if post_snap and post_snap.get("window"):
         if pre_snap and pre_snap.get("visionTriggered") and post_snap.get("window", {}).get("hwnd") == win.get("hwnd"):
             post_snap = _capture_and_fuse_tier2(state_dir, post_snap, "POST_KEY_ACTION_REFRESH", render_som=False)
-        save_snapshot_and_render(state_dir, post_snap)
+        if post_snapshot_holder is not None:
+            post_snapshot_holder["post_snapshot"] = post_snap
+        if not defer_post_save:
+            save_snapshot_and_render(state_dir, post_snap)
 
     audit.append(
         level,
@@ -1715,6 +1933,27 @@ def cmd_batch(args: argparse.Namespace) -> int:
 
     results = []
     for idx, step in enumerate(steps):
+        if "wait_for_idle" in step:
+            idle_cfg = step.get("wait_for_idle")
+            if not isinstance(idle_cfg, dict):
+                idle_cfg = {}
+            pred = dict(idle_cfg)
+            try:
+                stable_ms = int(pred.get("stableMs", 120))
+            except (TypeError, ValueError):
+                stable_ms = 120
+            if stable_ms <= 0:
+                stable_ms = 120
+            pred["stableMs"] = stable_ms
+            try:
+                timeout_ms = int(pred.get("timeoutMs", 2000))
+            except (TypeError, ValueError):
+                timeout_ms = 2000
+            if timeout_ms <= 0:
+                timeout_ms = 2000
+            pred["timeoutMs"] = timeout_ms
+            step = {k: v for k, v in step.items() if k != "wait_for_idle"}
+            step["wait_for"] = pred
         if "wait_for" in step:
             if not latest_path.exists():
                 results.append({"step": idx, "ok": False, "status": "NO_SNAPSHOT"})
@@ -2237,6 +2476,7 @@ def main() -> int:
     p_state.add_argument("--include-bounds", action="store_true")
     p_state.add_argument("--max-inline", type=int, default=None)
     p_state.add_argument("--ground", default=None)
+    p_state.add_argument("--profile", action="store_true")
     p_state.set_defaults(func=cmd_state)
 
     p_crop = sub.add_parser("crop")

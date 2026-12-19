@@ -22,6 +22,10 @@ internal static class DaemonServer
     private static readonly object s_nonceLock = new();
     private static readonly Dictionary<string, long> s_seenNonces = new(StringComparer.Ordinal);
     private static readonly object s_auditLock = new();
+    private static readonly object s_dispatchLock = new();
+    private static readonly SemaphoreSlim s_pipeWorkers = new(8, 8);
+    private const int PipeMaxLineChars = 8 * 1024 * 1024;
+    private const int DefaultPipeIdleTimeoutMs = 120_000;
     private static string s_lastAuditHash = new('0', 64);
     private static bool s_supervisedByWatchdog = false;
 
@@ -308,13 +312,14 @@ internal static class DaemonServer
                     string? app = doc.RootElement.TryGetProperty("app", out var aProp) ? aProp.GetString() : null;
                     string scope = doc.RootElement.TryGetProperty("scope", out var sProp) ? (sProp.GetString() ?? "content") : "content";
                     bool uncached = doc.RootElement.TryGetProperty("uncached", out var uProp) && uProp.GetBoolean();
+                    bool profile = doc.RootElement.TryGetProperty("profile", out var pProp) && pProp.ValueKind == JsonValueKind.True;
                     var el = UiaService.ResolveWindow(hwnd, app);
                     if (el == null)
                         return new IpcResponse(env.Id, false, "{}", "No matching visible window found.");
                     var winCheck = UiaService.BuildWindowDto(el);
                     if (!PipSessionService.ValidateWindowAccess(stateDir, UiaService.ParseHwnd(winCheck.Hwnd), winCheck.Pid, out string pipStatus, out string pipDetail))
                         return new IpcResponse(env.Id, false, JsonSerializer.Serialize(new { ok = false, status = pipStatus, error = pipDetail }, JsonOpts), pipDetail);
-                    var snap = uncached ? UiaService.ScanWindowUncached(el, 250) : UiaService.ScanWindowCached(el, 250, scope);
+                    var snap = uncached ? UiaService.ScanWindowUncached(el, 250) : UiaService.ScanWindowCached(el, 250, scope, profile);
                     return new IpcResponse(env.Id, true, JsonSerializer.Serialize(snap, JsonOpts));
                 }
 
@@ -556,20 +561,30 @@ internal static class DaemonServer
                     }
                     else
                     {
-                        server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 4, PipeTransmissionMode.Message, PipeOptions.None);
+                        server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 16, PipeTransmissionMode.Byte, PipeOptions.None);
                     }
 
                     server.WaitForConnection();
                     // Pre-create next listening handle before closing this connection so clients do not hit ERROR_FILE_NOT_FOUND.
                     nextHandle = Win32Native.CreateLowIntegrityNamedPipeHandle(fullPipePath, out _, out _, firstInstance: false);
-                    using var reader = new StreamReader(server, Utf8NoBom, leaveOpen: true);
-                    using var writer = new StreamWriter(server, Utf8NoBom, leaveOpen: true) { AutoFlush = true };
-                    string? line = reader.ReadLine();
-                    if (!string.IsNullOrWhiteSpace(line))
+
+                    if (!s_pipeWorkers.Wait(0))
                     {
-                        var env = JsonSerializer.Deserialize<IpcEnvelope>(line, JsonOpts);
-                        IpcResponse resp = ProcessValidatedEnvelope(key, stateDir, env, "");
-                        writer.WriteLine(JsonSerializer.Serialize(resp, JsonOpts));
+                        // Too many live clients: close so callers retry or use the file queue.
+                        server.Dispose();
+                        server = null;
+                        continue;
+                    }
+                    var connected = server;
+                    server = null;
+                    try
+                    {
+                        ThreadPool.QueueUserWorkItem(_ => HandlePipeConnection(connected, key, stateDir));
+                    }
+                    catch
+                    {
+                        connected.Dispose();
+                        s_pipeWorkers.Release();
                     }
                 }
                 catch
@@ -588,6 +603,146 @@ internal static class DaemonServer
             IsBackground = true
         };
         t.Start();
+    }
+
+    private static string? ReadLineLimited(StreamReader reader, int maxChars)
+    {
+        var sb = new StringBuilder();
+        while (true)
+        {
+            int ch = reader.Read();
+            if (ch < 0)
+                return sb.Length > 0 ? sb.ToString() : null;
+            if (ch == '\n')
+                return sb.ToString();
+            if (ch == '\r')
+                continue;
+            if (sb.Length >= maxChars)
+                throw new InvalidDataException("PIPE_LINE_TOO_LONG");
+            sb.Append((char)ch);
+        }
+    }
+
+    private static void HandlePipeConnection(NamedPipeServerStream server, byte[] key, string stateDir)
+    {
+        IntPtr pipeThreadHandle = IntPtr.Zero;
+        int idleTimeoutMs = DefaultPipeIdleTimeoutMs;
+        if (int.TryParse(Environment.GetEnvironmentVariable("CU_PIPE_IDLE_TIMEOUT_MS"), out int parsedIdle) &&
+            parsedIdle >= 100 && parsedIdle <= 3_600_000)
+        {
+            idleTimeoutMs = parsedIdle;
+        }
+        object cancelLock = new();
+        bool closed = false;
+        bool processing = false;
+        System.Threading.Timer? idleTimer = null;
+        try
+        {
+            pipeThreadHandle = Win32Native.OpenThread(
+                Win32Native.THREAD_TERMINATE,
+                false,
+                Win32Native.GetCurrentThreadId());
+            using var reader = new StreamReader(server, Utf8NoBom, detectEncodingFromByteOrderMarks: false, bufferSize: 65536, leaveOpen: true);
+            using var writer = new StreamWriter(server, Utf8NoBom, bufferSize: 65536, leaveOpen: true) { AutoFlush = true };
+            idleTimer = new System.Threading.Timer(_ =>
+            {
+                lock (cancelLock)
+                {
+                    if (closed || processing)
+                        return;
+                    try
+                    {
+                        // A synchronous handle blocks ReadFile; CancelSynchronousIo
+                        // wakes the worker thread so it can exit and free its slot.
+                        if (pipeThreadHandle != IntPtr.Zero)
+                            Win32Native.CancelSynchronousIo(pipeThreadHandle);
+                        Win32Native.CancelIoEx(server.SafePipeHandle.DangerousGetHandle(), IntPtr.Zero);
+                    }
+                    catch { }
+                    try { server.Dispose(); } catch { }
+                }
+            }, null, Timeout.Infinite, Timeout.Infinite);
+
+            while (true)
+            {
+                idleTimer.Change(idleTimeoutMs, Timeout.Infinite);
+                string? line;
+                try
+                {
+                    line = ReadLineLimited(reader, PipeMaxLineChars);
+                }
+                catch (InvalidDataException ex)
+                {
+                    try
+                    {
+                        var err = new IpcResponse("", false, "{}", ex.Message);
+                        writer.WriteLine(JsonSerializer.Serialize(err, JsonOpts));
+                    }
+                    catch { }
+                    break;
+                }
+                // Disarm before command processing; a racing timer callback must
+                // never cancel UIA/COM I/O on this worker thread.
+                lock (cancelLock)
+                {
+                    processing = true;
+                    try { idleTimer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+                }
+                if (line == null)
+                    break;
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    lock (cancelLock)
+                    {
+                        processing = false;
+                    }
+                    continue;
+                }
+
+                IpcResponse resp;
+                try
+                {
+                    var env = JsonSerializer.Deserialize<IpcEnvelope>(line, JsonOpts);
+                    lock (s_dispatchLock)
+                        resp = ProcessValidatedEnvelope(key, stateDir, env, "");
+                }
+                catch (Exception ex)
+                {
+                    resp = new IpcResponse("", false, "{}", ex.Message);
+                }
+                try
+                {
+                    writer.WriteLine(JsonSerializer.Serialize(resp, JsonOpts));
+                    writer.Flush();
+                }
+                catch
+                {
+                    break;
+                }
+                lock (cancelLock)
+                {
+                    processing = false;
+                }
+            }
+        }
+        catch
+        {
+            // Client disconnected, timed out, or the pipe was closed.
+        }
+        finally
+        {
+            try { idleTimer?.Dispose(); } catch { }
+            lock (cancelLock)
+            {
+                closed = true;
+            }
+            try { server.Dispose(); } catch { }
+            if (pipeThreadHandle != IntPtr.Zero)
+            {
+                try { Win32Native.CloseHandle(pipeThreadHandle); } catch { }
+            }
+            s_pipeWorkers.Release();
+        }
     }
 
     public static int Run(string stateDir, bool supervisedByWatchdog = false)
@@ -665,7 +820,9 @@ internal static class DaemonServer
                         }
 
                         var env = JsonSerializer.Deserialize<IpcEnvelope>(raw, JsonOpts);
-                        IpcResponse resp = ProcessValidatedEnvelope(key, stateDir, env, Path.GetFileNameWithoutExtension(file));
+                        IpcResponse resp;
+                        lock (s_dispatchLock)
+                            resp = ProcessValidatedEnvelope(key, stateDir, env, Path.GetFileNameWithoutExtension(file));
 
                         string outPath = Path.Combine(respDir, $"{resp.Id}.json");
                         string tmpPath = outPath + ".tmp";

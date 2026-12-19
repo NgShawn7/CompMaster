@@ -859,12 +859,17 @@ internal static class KeyboardService
         AutomationElement? windowEl = null;
         SnapshotDto? preSnap = null;
         string preHash = string.Empty;
+        long tPreStart = Stopwatch.GetTimestamp();
+        long tPreDone = tPreStart;
+        int scanCount = 0;
         if (req.SettleTimeoutMs > 0)
         {
             try
             {
                 windowEl = AutomationElement.FromHandle(hwnd);
                 preSnap = UiaService.ScanWindowCached(windowEl);
+                scanCount = 1;
+                tPreDone = Stopwatch.GetTimestamp();
                 preHash = preSnap.TreeHash;
             }
             catch
@@ -872,6 +877,8 @@ internal static class KeyboardService
                 preSnap = null;
             }
         }
+        if (req.SettleTimeoutMs <= 0)
+            tPreDone = Stopwatch.GetTimestamp();
 
         // 9. Atomic SendInput Execution
         if (!SendToFocusedWindow(hwnd, normMode, keysOrText, req.Repeat, req.IntervalMs, req.StateDir, out string sendStatus, out string sendDetail))
@@ -888,6 +895,7 @@ internal static class KeyboardService
         int maxWaitMs = Math.Clamp(req.SettleTimeoutMs, 20, 2000);
         int[] pollDelays = { 8, 15, 25, 40, 60 };
         int pollIdx = 0;
+        double PMs(long a, long b) => (b - a) * 1000.0 / Stopwatch.Frequency;
         var waitSw = Stopwatch.StartNew();
         SnapshotDto postSnap = preSnap;
         string postHash = preHash;
@@ -901,6 +909,7 @@ internal static class KeyboardService
                     return new ActionResult(true, "CHANGED", preHash, "WINDOW_CLOSED", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Window closed after key action.");
 
                 postSnap = UiaService.ScanWindowCached(windowEl);
+                scanCount++;
                 postHash = postSnap.TreeHash;
                 if (postHash != preHash)
                 {
@@ -909,14 +918,17 @@ internal static class KeyboardService
                         new PropertyCondition(WindowPattern.IsModalProperty, true));
                     var modalEl = windowEl.FindFirst(TreeScope.Children, modalCond);
                     if (modalEl != null)
-                        return new ActionResult(true, "BLOCKED_MODAL", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Modal dialog detected after key action.", postSnap);
+                        return new ActionResult(true, "BLOCKED_MODAL", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Modal dialog detected after key action.", postSnap,
+                            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "BLOCKED_MODAL") : null);
 
-                    return new ActionResult(true, "CHANGED", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail, postSnap);
+                    return new ActionResult(true, "CHANGED", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail, postSnap,
+                        req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "CHANGED") : null);
                 }
             }
             catch { }
         }
 
-        return new ActionResult(true, "NO_EFFECT", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail, postSnap);
+        return new ActionResult(true, "NO_EFFECT", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail, postSnap,
+            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "NO_EFFECT") : null);
     }
 }

@@ -60,30 +60,34 @@ internal static class UiaService
     {
         try
         {
-            var docs = window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+            // Mode.Full keeps the returned Document elements live so one can be
+            // used as the scan root; only Document nodes receive the cache.
             AutomationElement? best = null;
             double bestArea = -1.0;
             bool bestIsRootWebArea = false;
-
-            for (int i = 0; i < docs.Count; i++)
+            using (GetDocumentCacheRequest().Activate())
             {
-                try
+                var docs = window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+                for (int i = 0; i < docs.Count; i++)
                 {
-                    var d = docs[i];
-                    var c = d.Current;
-                    if (c.IsOffscreen) continue;
-                    var r = ToRectDto(c.BoundingRectangle);
-                    if (r.W <= 0 || r.H <= 0) continue;
-                    bool isRootWeb = string.Equals(c.AutomationId, "RootWebArea", StringComparison.OrdinalIgnoreCase);
-                    double area = r.W * r.H;
-                    if (best == null || (isRootWeb && !bestIsRootWebArea) || (isRootWeb == bestIsRootWebArea && area > bestArea))
+                    try
                     {
-                        best = d;
-                        bestArea = area;
-                        bestIsRootWebArea = isRootWeb;
+                        var d = docs[i];
+                        var c = d.Cached;
+                        if (c.IsOffscreen) continue;
+                        var r = ToRectDto(c.BoundingRectangle);
+                        if (r.W <= 0 || r.H <= 0) continue;
+                        bool isRootWeb = string.Equals(c.AutomationId, "RootWebArea", StringComparison.OrdinalIgnoreCase);
+                        double area = r.W * r.H;
+                        if (best == null || (isRootWeb && !bestIsRootWebArea) || (isRootWeb == bestIsRootWebArea && area > bestArea))
+                        {
+                            best = d;
+                            bestArea = area;
+                            bestIsRootWebArea = isRootWeb;
+                        }
                     }
+                    catch { }
                 }
-                catch { }
             }
 
             if (best != null)
@@ -124,10 +128,27 @@ internal static class UiaService
     private static CacheRequest? t_windowCacheRequest;
     [ThreadStatic]
     private static CacheRequest? t_targetCacheRequest;
+    [ThreadStatic]
+    private static CacheRequest? t_documentCacheRequest;
 
     private static CacheRequest GetScanCacheRequest() => t_scanCacheRequest ??= BuildScanCacheRequest();
     private static CacheRequest GetWindowCacheRequest() => t_windowCacheRequest ??= BuildWindowCacheRequest();
     internal static CacheRequest GetTargetCacheRequest() => t_targetCacheRequest ??= BuildTargetCacheRequest();
+    private static CacheRequest GetDocumentCacheRequest() => t_documentCacheRequest ??= BuildDocumentCacheRequest();
+
+    private static CacheRequest BuildDocumentCacheRequest()
+    {
+        var req = new CacheRequest
+        {
+            TreeScope = TreeScope.Element,
+            AutomationElementMode = AutomationElementMode.Full
+        };
+        req.Add(AutomationElement.ControlTypeProperty);
+        req.Add(AutomationElement.AutomationIdProperty);
+        req.Add(AutomationElement.BoundingRectangleProperty);
+        req.Add(AutomationElement.IsOffscreenProperty);
+        return req;
+    }
 
     private static CacheRequest BuildScanCacheRequest()
     {
@@ -295,17 +316,53 @@ internal static class UiaService
 
         if (!string.IsNullOrWhiteSpace(appFilter))
         {
-            string raw = appFilter.Trim().Trim('"', '\'');
-            string stem = raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                ? raw[..^4]
-                : raw;
-            var terms = new List<string>();
-            if (!string.IsNullOrWhiteSpace(stem)) terms.Add(stem);
-            if (!string.Equals(raw, stem, StringComparison.OrdinalIgnoreCase)) terms.Add(raw);
-            if (stem.Equals("calc", StringComparison.OrdinalIgnoreCase)) terms.Add("calculator");
-            else if (stem.Equals("mspaint", StringComparison.OrdinalIgnoreCase)) terms.Add("paint");
-            else if (stem.Equals("msedge", StringComparison.OrdinalIgnoreCase)) terms.Add("edge");
-            else if (stem.Equals("code", StringComparison.OrdinalIgnoreCase)) terms.Add("visual studio code");
+            var terms = BuildAppMatchTerms(appFilter);
+
+            // Fast path: resolve by plain Win32 enumeration instead of a UIA
+            // top-window walk. Falls back to ListTopWindows if nothing matches.
+            IntPtr fastHwnd = IntPtr.Zero;
+            IntPtr emptyTitleHwnd = IntPtr.Zero;
+            try
+            {
+                Win32Native.EnumWindows((h, _) =>
+                {
+                    try
+                    {
+                        if (!Win32Native.IsWindowVisible(h)) return true;
+                        if (Win32Native.IsIconic(h)) return true;
+                        if (Win32Native.IsWindowCloaked(h)) return true;
+                        if (!Win32Native.GetWindowRect(h, out var r)) return true;
+                        if (r.Right - r.Left <= 0 || r.Bottom - r.Top <= 0) return true;
+                        string titleStr = Win32Native.SafeGetWindowText(h);
+                        if (titleStr.StartsWith("__CuAura", StringComparison.Ordinal)) return true;
+                        Win32Native.GetWindowThreadProcessId(h, out uint pidU);
+                        int pid = (int)pidU;
+                        if (pid <= 0) return true;
+                        string procStr = Win32Native.SafeGetProcessName(pid);
+                        foreach (string term in terms)
+                        {
+                            if (procStr.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                titleStr.Contains(term, StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (!string.IsNullOrWhiteSpace(titleStr))
+                                {
+                                    fastHwnd = h;
+                                    return false;
+                                }
+                                if (emptyTitleHwnd == IntPtr.Zero)
+                                    emptyTitleHwnd = h;
+                            }
+                        }
+                    }
+                    catch { }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            if (fastHwnd == IntPtr.Zero)
+                fastHwnd = emptyTitleHwnd;
+            if (fastHwnd != IntPtr.Zero && Win32Native.IsWindow(fastHwnd))
+                return AutomationElement.FromHandle(fastHwnd);
 
             var windows = ListTopWindows();
             var match = windows.FirstOrDefault(w =>
@@ -321,6 +378,22 @@ internal static class UiaService
             return AutomationElement.FromHandle(fg);
 
         return null;
+    }
+
+    private static List<string> BuildAppMatchTerms(string appFilter)
+    {
+        string raw = appFilter.Trim().Trim('"', '\'');
+        string stem = raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? raw[..^4]
+            : raw;
+        var terms = new List<string>();
+        if (!string.IsNullOrWhiteSpace(stem)) terms.Add(stem);
+        if (!string.Equals(raw, stem, StringComparison.OrdinalIgnoreCase)) terms.Add(raw);
+        if (stem.Equals("calc", StringComparison.OrdinalIgnoreCase)) terms.Add("calculator");
+        else if (stem.Equals("mspaint", StringComparison.OrdinalIgnoreCase)) terms.Add("paint");
+        else if (stem.Equals("msedge", StringComparison.OrdinalIgnoreCase)) terms.Add("edge");
+        else if (stem.Equals("code", StringComparison.OrdinalIgnoreCase)) terms.Add("visual studio code");
+        return terms;
     }
 
     internal static WindowDto BuildWindowDto(AutomationElement window)
@@ -377,10 +450,13 @@ internal static class UiaService
         return Math.Round(maxRatio, 3);
     }
 
-    public static SnapshotDto ScanWindowCached(AutomationElement window, int maxElements = 250, string scope = "content")
+    public static SnapshotDto ScanWindowCached(AutomationElement window, int maxElements = 250, string scope = "content", bool profile = false)
     {
         var sw = Stopwatch.StartNew();
+        long t0 = Stopwatch.GetTimestamp();
+        double Ms(long a, long b) => (b - a) * 1000.0 / Stopwatch.Frequency;
         WindowDto winDto = BuildWindowDto(window);
+        long tWindow = Stopwatch.GetTimestamp();
         AutomationElement scanRoot = window;
         if (IsBrowserProcess(winDto.ProcessName) && !string.Equals(scope, "window", StringComparison.OrdinalIgnoreCase))
         {
@@ -389,15 +465,19 @@ internal static class UiaService
             if (!string.IsNullOrWhiteSpace(docUrl))
                 winDto = winDto with { Url = docUrl };
         }
+        long tBrowser = Stopwatch.GetTimestamp();
 
         var elements = new List<ElementDto>();
         var containers = new List<RectDto>();
         int rawCount = 0;
+        long tFind = tBrowser;
+        long tExtract = tBrowser;
 
         using (GetScanCacheRequest().Activate())
         {
             var all = scanRoot.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition);
             rawCount = all.Count;
+            tFind = Stopwatch.GetTimestamp();
             int idx = 1;
             for (int i = 0; i < all.Count; i++)
             {
@@ -516,12 +596,29 @@ internal static class UiaService
                     // Element became unavailable mid-scan.
                 }
             }
+            tExtract = Stopwatch.GetTimestamp();
         }
 
         sw.Stop();
         string hash = ComputeTreeHash(winDto, elements);
+        long tHash = Stopwatch.GetTimestamp();
         double maxEmptyRatio = ComputeMaxEmptyContainerRatio(winDto.Bounds, containers, elements);
-        return new SnapshotDto(winDto, rawCount, elements.Count, Math.Round(sw.Elapsed.TotalMilliseconds, 2), true, hash, elements, null, maxEmptyRatio);
+        long tEnd = Stopwatch.GetTimestamp();
+        Dictionary<string, double>? prof = null;
+        if (profile)
+        {
+            prof = new Dictionary<string, double>
+            {
+                ["windowDtoMs"] = Math.Round(Ms(t0, tWindow), 3),
+                ["browserRootMs"] = Math.Round(Ms(tWindow, tBrowser), 3),
+                ["findAllMs"] = Math.Round(Ms(tBrowser, tFind), 3),
+                ["extractMs"] = Math.Round(Ms(tFind, tExtract), 3),
+                ["hashMs"] = Math.Round(Ms(tExtract, tHash), 3),
+                ["containerRatioMs"] = Math.Round(Ms(tHash, tEnd), 3),
+                ["totalMs"] = Math.Round(Ms(t0, tEnd), 3)
+            };
+        }
+        return new SnapshotDto(winDto, rawCount, elements.Count, Math.Round(sw.Elapsed.TotalMilliseconds, 2), true, hash, elements, null, maxEmptyRatio, prof);
     }
 
     public static SnapshotDto ScanWindowUncached(AutomationElement window, int maxElements = 250)
@@ -851,7 +948,10 @@ internal static class UiaService
             return new ActionResult(false, "HALTED_L2_CONFIRM_REQUIRED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), policyReason);
         }
 
+        long tPreStart = Stopwatch.GetTimestamp();
         var preSnap = ScanWindowCached(window);
+        long tPreDone = Stopwatch.GetTimestamp();
+        int scanCount = 1;
         string preHash = preSnap.TreeHash;
 
         // 6. Execute non-intrusive UIA Pattern (0 mouse movement)
@@ -973,6 +1073,7 @@ internal static class UiaService
         var waitSw = Stopwatch.StartNew();
         int[] pollDelays = { 15, 25, 40, 60, 75 };
         int pollIdx = 0;
+        double PMs(long a, long b) => (b - a) * 1000.0 / Stopwatch.Frequency;
 
         while (waitSw.ElapsedMilliseconds < maxWaitMs)
         {
@@ -985,6 +1086,7 @@ internal static class UiaService
                     return new ActionResult(true, "CHANGED", preHash, "WINDOW_CLOSED", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Window closed after action.");
 
                 postSnap = ScanWindowCached(window);
+                scanCount++;
                 postHash = postSnap.TreeHash;
                 if (postHash != preHash)
                 {
@@ -994,16 +1096,19 @@ internal static class UiaService
                         new PropertyCondition(WindowPattern.IsModalProperty, true));
                     var modalEl = window.FindFirst(TreeScope.Children, modalCond);
                     if (modalEl != null)
-                        return new ActionResult(true, "BLOCKED_MODAL", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Modal dialog detected after action.", postSnap);
+                        return new ActionResult(true, "BLOCKED_MODAL", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Modal dialog detected after action.", postSnap,
+                            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "BLOCKED_MODAL") : null);
 
-                    return new ActionResult(true, "CHANGED", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), null, postSnap);
+                    return new ActionResult(true, "CHANGED", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), null, postSnap,
+                        req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "CHANGED") : null);
                 }
             }
             catch { }
         }
 
         return new ActionResult(true, "NO_EFFECT", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-            "UIA tree hash unchanged after settle window.", postSnap);
+            "UIA tree hash unchanged after settle window.", postSnap,
+            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "NO_EFFECT") : null);
     }
 
     public static ActionResult WaitForCondition(IntPtr hwnd, WaitForPredicate pred)
@@ -1015,12 +1120,28 @@ internal static class UiaService
         var window = AutomationElement.FromHandle(hwnd);
         int timeout = Math.Clamp(pred.TimeoutMs, 100, 15000);
         SnapshotDto? latest = null;
+        string stableHash = "";
+        long stableSinceMs = 0;
 
         while (true)
         {
             latest = ScanWindowCached(window);
             bool matched;
-            if (!string.IsNullOrWhiteSpace(pred.TreeHashChangedFrom))
+            if (pred.StableMs > 0)
+            {
+                long nowMs = sw.ElapsedMilliseconds;
+                if (string.IsNullOrEmpty(stableHash) || !string.Equals(latest.TreeHash, stableHash, StringComparison.Ordinal))
+                {
+                    stableHash = latest.TreeHash;
+                    stableSinceMs = nowMs;
+                    matched = false;
+                }
+                else
+                {
+                    matched = (nowMs - stableSinceMs) >= pred.StableMs;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(pred.TreeHashChangedFrom))
             {
                 matched = !string.Equals(latest.TreeHash, pred.TreeHashChangedFrom, StringComparison.Ordinal);
             }

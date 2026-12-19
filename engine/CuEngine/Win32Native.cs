@@ -16,6 +16,7 @@ internal static class Win32Native
     public const uint MOD_WIN = 0x0008;
     public const uint VK_K = 0x4B;
     public const uint WM_HOTKEY = 0x0312;
+    public const uint THREAD_TERMINATE = 0x0001;
 
     public const uint INPUT_KEYBOARD = 1;
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
@@ -30,6 +31,8 @@ internal static class Win32Native
     public const uint SDDL_REVISION_1 = 1;
     public const uint PIPE_ACCESS_DUPLEX = 0x00000003;
     public const uint FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000;
+    public const uint PIPE_TYPE_BYTE = 0x00000000;
+    public const uint PIPE_READMODE_BYTE = 0x00000000;
     public const uint PIPE_TYPE_MESSAGE = 0x00000004;
     public const uint PIPE_READMODE_MESSAGE = 0x00000002;
     public const uint PIPE_WAIT = 0x00000000;
@@ -326,6 +329,20 @@ internal static class Win32Native
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr OpenThread(
+        uint dwDesiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle,
+        uint dwThreadId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CancelSynchronousIo(IntPtr hThread);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CancelIoEx(IntPtr hFile, IntPtr lpOverlapped);
+
     public static int GetClientTopOffset(IntPtr hwnd, RECT winRect)
     {
         var origin = new POINT { X = 0, Y = 0 };
@@ -602,7 +619,7 @@ internal static class Win32Native
             IntPtr hPipe = CreateNamedPipeW(
                 fullPipePath,
                 openMode,
-                PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
                 16,
                 65536,
                 65536,
@@ -905,6 +922,21 @@ internal static class Win32Native
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmUpdateThumbnailProperties(IntPtr hThumbnailId, ref DWM_THUMBNAIL_PROPERTIES ptnProperties);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    public static bool IsWindowCloaked(IntPtr hwnd)
+    {
+        try
+        {
+            // DWMWA_CLOAKED = 14
+            if (DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) == 0)
+                return cloaked != 0;
+        }
+        catch { }
+        return false;
+    }
 
     public static bool ProbeSecondaryDesktopCreation(out string diagnostic)
     {

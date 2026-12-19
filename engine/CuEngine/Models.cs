@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CuEngine;
 
 public sealed record RectDto(double X, double Y, double W, double H);
@@ -36,7 +38,16 @@ public sealed record SnapshotDto(
     string TreeHash,
     List<ElementDto> Elements,
     string? Error = null,
-    double MaxEmptyContainerRatio = 0.0
+    double MaxEmptyContainerRatio = 0.0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, double>? Profile = null
+);
+
+public sealed record ActionProfileDto(
+    int ScanCount,
+    int PollCount,
+    double SettleMs,
+    double PreScanMs,
+    string SettleStatus
 );
 
 public sealed record WaitForPredicate(
@@ -45,7 +56,8 @@ public sealed record WaitForPredicate(
     string? ControlType = null,
     int TimeoutMs = 2000,
     string? TreeHashChangedFrom = null,
-    bool Disappeared = false
+    bool Disappeared = false,
+    int StableMs = 0
 );
 
 public sealed record ActionRequest(
@@ -60,7 +72,8 @@ public sealed record ActionRequest(
     bool RequireForeground = false,
     string? StateDir = null,
     int SettleTimeoutMs = 1500,
-    bool Approved = false
+    bool Approved = false,
+    bool Profile = false
 );
 
 public sealed record ActionResult(
@@ -70,7 +83,8 @@ public sealed record ActionResult(
     string PostHash,
     double ElapsedMs,
     string? Detail = null,
-    SnapshotDto? PostSnapshot = null
+    SnapshotDto? PostSnapshot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActionProfileDto? Profile = null
 );
 
 public sealed record BenchStat(
@@ -276,7 +290,8 @@ public sealed record KeyActionRequest(
     string? StateDir = null,
     int SettleTimeoutMs = 600,
     bool Approved = false,
-    bool AllowGlobal = false
+    bool AllowGlobal = false,
+    bool Profile = false
 );
 
 public sealed record MouseActionRequest(
