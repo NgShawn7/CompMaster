@@ -63,6 +63,7 @@ from policy import (
     mask_l3_elements,
     mask_l3_windows,
     normalize_key_combo,
+    strip_password_values,
     wrap_untrusted_ui,
 )
 from policy_profile import load_policy_profile, write_local_policy_profile
@@ -744,6 +745,7 @@ def save_snapshot_and_render(
         }
     else:
         snap = dict(snap)
+        snap["elements"] = strip_password_values(snap.get("elements", []))
         if not load_policy_profile(state_dir).get("allowL3Targets"):
             snap["elements"] = mask_l3_elements(snap.get("elements", []))
 
@@ -1249,6 +1251,33 @@ def _safe_record_trace(
         pass
 
 
+def _predict_action_execution(
+    win: Optional[Dict[str, Any]],
+    el: Optional[Dict[str, Any]],
+    action: str,
+    submit: bool = False,
+) -> tuple[str, bool, bool]:
+    """Predict the execution method and foreground requirements for cu_act dry_run."""
+    win = win or {}
+    el = el or {}
+    act_low = str(action or "").strip().lower()
+    if win.get("source") == "browser" or el.get("source") == "browser":
+        return ("browser_cdp", False, False)
+    if el.get("source") == "vision" or str(el.get("refId") or "").startswith("v"):
+        return ("vision_mouse", True, True)
+    patterns = {str(p).lower() for p in (el.get("patterns") or [])}
+    if act_low in {"invoke", "set_value", "toggle", "select", "expand", "scroll_item", "scroll"} or (
+        act_low == "click" and "invoke" in patterns
+    ):
+        needs_fg = bool(submit and act_low == "set_value")
+        return ("uia_pattern", needs_fg, needs_fg)
+    if act_low in {"click", "right_click", "double_click", "hover"}:
+        return ("mouse_fallback", True, True)
+    if act_low in {"press_key", "hotkey", "type_text"}:
+        return ("keyboard", True, True)
+    return ("unknown", False, False)
+
+
 def _execute_single_action(
     state_dir: Path,
     audit: WormAuditLog,
@@ -1259,6 +1288,9 @@ def _execute_single_action(
     require_fg: bool,
     post_snapshot_holder: Optional[Dict[str, Any]] = None,
     defer_post_save: bool = False,
+    background_only: bool = False,
+    dry_run: bool = False,
+    submit: bool = False,
 ) -> Dict[str, Any]:
     paused = get_paused_for_human(state_dir)
     if paused is not None:
@@ -1302,6 +1334,75 @@ def _execute_single_action(
             return {"ok": False, "status": "INVALID_KEY_SPEC", "detail": str(exc)}
     elif act_low == "type_text" and len(val or "") > 2048:
         return {"ok": False, "status": "TEXT_TOO_LONG", "detail": f"Text length {len(val or '')} exceeds max 2048."}
+    elif act_low == "scroll":
+        direction = str(val or "").strip().lower() or "down"
+        if direction not in {"down", "up", "left", "right", "page_down", "page_up", "page_left", "page_right"}:
+            return {
+                "ok": False,
+                "status": "INVALID_SCROLL_DIRECTION",
+                "detail": f"Invalid scroll direction '{val}'.",
+            }
+        val = direction
+
+    is_browser_target = win.get("source") == "browser"
+    is_vision_target = el.get("source") == "vision" or str(ref).startswith("v")
+    if act_low == "scroll":
+        if is_browser_target:
+            return {
+                "ok": False,
+                "status": "UNSUPPORTED_ACTION",
+                "detail": "Browser ref does not support UIA ScrollPattern; use scroll_item or cu_mouse scroll.",
+            }
+        if is_vision_target:
+            if background_only:
+                return {
+                    "ok": False,
+                    "status": "NEEDS_FOREGROUND",
+                    "detail": "Vision ref requires foreground mouse/keyboard input.",
+                }
+            return {
+                "ok": False,
+                "status": "UNSUPPORTED_ACTION",
+                "detail": "Vision ref does not support ScrollPattern; use cu_mouse scroll.",
+            }
+    if dry_run:
+        method, would_activate, would_block_bg = _predict_action_execution(win, el, action, submit=submit)
+        dry_payload = {
+            "ok": True,
+            "status": "DRY_RUN",
+            "policyLevel": level,
+            "reason": reason,
+            "wouldRequireApproval": bool(level == "L2" and not approved),
+            "target": {
+                "ref": str(ref),
+                "name": str(el.get("name") or ""),
+                "controlType": str(el.get("controlType") or ""),
+                "automationId": str(el.get("automationId") or ""),
+                "bounds": el.get("bounds", {}),
+                "isPassword": bool(el.get("isPassword")),
+            },
+            "action": act_low,
+            "submit": bool(submit),
+            "method": method,
+            "wouldActivateWindow": bool(would_activate),
+            "wouldBlockBackgroundOnly": bool(would_block_bg),
+        }
+        audit.append(
+            level,
+            "cu_cli",
+            f"{win.get('processName')}:{ref}",
+            action,
+            "DRY_RUN",
+            {"policyLevel": level, "approval": bool(approved), "submit": bool(submit), "backgroundOnly": bool(background_only)},
+        )
+        return dry_payload
+
+    if is_vision_target and background_only:
+        return {
+            "ok": False,
+            "status": "NEEDS_FOREGROUND",
+            "detail": "Vision ref requires foreground mouse/keyboard input.",
+        }
 
     if level == "L2" and not approved:
         audit.append("L2", "cu_cli", f"{win.get('processName')}:{ref}", action, "HALTED_L2_CONFIRM_REQUIRED", {"reason": reason})
@@ -1361,8 +1462,14 @@ def _execute_single_action(
             res = json.loads(ipc["resultJson"]) if ipc.get("resultJson") and ipc["resultJson"] != "{}" else {"ok": False, "status": "IPC_ERROR", "detail": ipc.get("error")}
         else:
             req_file = state_dir / "last_vision_act_req.json"
-            req_file.write_text(json.dumps(vreq), encoding="utf-8")
-            res = _run_engine(["vision-act", "--request-json", str(req_file)])
+            try:
+                req_file.write_text(json.dumps(vreq), encoding="utf-8")
+                res = _run_engine(["vision-act", "--request-json", str(req_file)])
+            finally:
+                try:
+                    req_file.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
         post_snap = res.pop("postSnapshot", None)
         if post_snap and post_snap.get("window"):
@@ -1391,6 +1498,7 @@ def _execute_single_action(
         "requireForeground": require_fg,
         "stateDir": str(state_dir),
         "approved": bool(approved),
+        "backgroundOnly": bool(background_only),
     }
 
     ipc = _try_ipc(state_dir, "act", req)
@@ -1398,8 +1506,14 @@ def _execute_single_action(
         res = json.loads(ipc["resultJson"]) if ipc.get("resultJson") and ipc["resultJson"] != "{}" else {"ok": False, "status": "IPC_ERROR", "detail": ipc.get("error")}
     else:
         req_file = state_dir / "last_act_req.json"
-        req_file.write_text(json.dumps(req), encoding="utf-8")
-        res = _run_engine(["act", "--request-json", str(req_file)])
+        try:
+            req_file.write_text(json.dumps(req), encoding="utf-8")
+            res = _run_engine(["act", "--request-json", str(req_file)])
+        finally:
+            try:
+                req_file.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     post_snap = res.pop("postSnapshot", None)
     if post_snap and post_snap.get("window"):
@@ -1899,7 +2013,17 @@ def cmd_key(args: argparse.Namespace) -> int:
 def cmd_act(args: argparse.Namespace) -> int:
     state_dir = get_state_dir()
     audit = WormAuditLog(state_dir)
-    res = _execute_single_action(state_dir, audit, args.ref, args.action, args.val, args.approved, args.require_foreground)
+    res = _execute_single_action(
+        state_dir,
+        audit,
+        args.ref,
+        args.action,
+        args.val,
+        args.approved,
+        args.require_foreground,
+        background_only=bool(getattr(args, "background_only", False)),
+        dry_run=bool(getattr(args, "dry_run", False)),
+    )
     print(json.dumps(res, ensure_ascii=False))
     return 0 if res.get("ok") else 3
 
@@ -2491,10 +2615,12 @@ def main() -> int:
 
     p_act = sub.add_parser("act")
     p_act.add_argument("ref")
-    p_act.add_argument("action", choices=["invoke", "click", "right_click", "double_click", "hover", "set_value", "toggle", "select", "expand", "scroll_item", "press_key", "hotkey", "type_text"])
+    p_act.add_argument("action", choices=["invoke", "click", "right_click", "double_click", "hover", "set_value", "toggle", "select", "expand", "scroll_item", "scroll", "press_key", "hotkey", "type_text"])
     p_act.add_argument("--val", default=None)
     p_act.add_argument("--approved", action="store_true")
     p_act.add_argument("--require-foreground", action="store_true")
+    p_act.add_argument("--background-only", action="store_true")
+    p_act.add_argument("--dry-run", action="store_true")
     p_act.set_defaults(func=cmd_act)
 
     p_mouse = sub.add_parser("mouse")

@@ -187,6 +187,8 @@ class TraceRecorder:
         """Record one verified non-L3 action into the active trace session."""
         if not action_res or not action_res.get("ok"):
             return None
+        if element.get("isPassword"):
+            return None
         win = pre_snap.get("window") or {}
         if policy_level == "L3" or is_l3_window(win):
             return None

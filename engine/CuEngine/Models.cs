@@ -26,7 +26,8 @@ public sealed record ElementDto(
     List<string> Patterns,
     string ValuePreview = "",
     int Depth = 0,
-    string ToggleState = ""
+    string ToggleState = "",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsPassword = false
 );
 
 public sealed record SnapshotDto(
@@ -73,7 +74,8 @@ public sealed record ActionRequest(
     string? StateDir = null,
     int SettleTimeoutMs = 1500,
     bool Approved = false,
-    bool Profile = false
+    bool Profile = false,
+    bool BackgroundOnly = false
 );
 
 public sealed record ActionResult(

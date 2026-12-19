@@ -164,6 +164,7 @@ internal static class UiaService
         req.Add(AutomationElement.IsOffscreenProperty);
         req.Add(AutomationElement.IsEnabledProperty);
         req.Add(AutomationElement.ClassNameProperty);
+        req.Add(AutomationElement.IsPasswordProperty);
         req.Add(AutomationElement.IsInvokePatternAvailableProperty);
         req.Add(AutomationElement.IsValuePatternAvailableProperty);
         req.Add(AutomationElement.IsTogglePatternAvailableProperty);
@@ -516,8 +517,9 @@ internal static class UiaService
                     if (Equals(el.GetCachedPropertyValue(AutomationElement.IsScrollItemPatternAvailableProperty), true))
                         patterns.Add("scroll_item");
 
+                    bool isPassword = Equals(el.GetCachedPropertyValue(AutomationElement.IsPasswordProperty), true);
                     string valPreview = string.Empty;
-                    if (patterns.Contains("value"))
+                    if (!isPassword && patterns.Contains("value"))
                     {
                         try
                         {
@@ -563,7 +565,8 @@ internal static class UiaService
                                     patterns,
                                     valPreview,
                                     0,
-                                    toggleState
+                                    toggleState,
+                                    IsPassword: isPassword
                                 );
                                 continue;
                             }
@@ -587,7 +590,8 @@ internal static class UiaService
                             patterns,
                             valPreview,
                             0,
-                            toggleState
+                            toggleState,
+                            IsPassword: isPassword
                         ));
                     }
                 }
@@ -644,6 +648,7 @@ internal static class UiaService
                 try
                 {
                     var c = child.Current;
+                    bool isPassword = c.IsPassword;
                     var bounds = ToRectDto(c.BoundingRectangle);
                     string role = NormalizeControlType(c.ControlType);
                     string name = c.Name ?? string.Empty;
@@ -683,7 +688,8 @@ internal static class UiaService
                                     c.IsEnabled,
                                     patterns,
                                     "",
-                                    depth
+                                    depth,
+                                    IsPassword: isPassword
                                 ));
                             }
                         }
@@ -1006,6 +1012,64 @@ internal static class UiaService
                         return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control does not support ScrollItemPattern.");
                     break;
 
+                case "scroll":
+                {
+                    string dir = (req.Value ?? string.Empty).Trim().ToLowerInvariant();
+                    if (dir.Length == 0) dir = "down";
+                    ScrollAmount hAmt = ScrollAmount.NoAmount;
+                    ScrollAmount vAmt = ScrollAmount.NoAmount;
+                    bool horizontal = false;
+                    switch (dir)
+                    {
+                        case "down": vAmt = ScrollAmount.SmallIncrement; break;
+                        case "up": vAmt = ScrollAmount.SmallDecrement; break;
+                        case "left": hAmt = ScrollAmount.SmallDecrement; horizontal = true; break;
+                        case "right": hAmt = ScrollAmount.SmallIncrement; horizontal = true; break;
+                        case "page_down": vAmt = ScrollAmount.LargeIncrement; break;
+                        case "page_up": vAmt = ScrollAmount.LargeDecrement; break;
+                        case "page_left": hAmt = ScrollAmount.LargeDecrement; horizontal = true; break;
+                        case "page_right": hAmt = ScrollAmount.LargeIncrement; horizontal = true; break;
+                        default:
+                            return new ActionResult(false, "INVALID_SCROLL_DIRECTION", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                                $"Invalid scroll direction '{req.Value}'. Use down/up/left/right/page_down/page_up/page_left/page_right.");
+                    }
+                    if (!target.TryGetCurrentPattern(ScrollPattern.Pattern, out object scrollObj))
+                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Control does not support ScrollPattern. Use cu_mouse scroll if foreground scrolling is acceptable.");
+                    var scrollPattern = (ScrollPattern)scrollObj;
+                    ScrollPattern.ScrollPatternInformation before = scrollPattern.Current;
+                    if (horizontal && !before.HorizontallyScrollable)
+                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Control is not horizontally scrollable.");
+                    if (!horizontal && !before.VerticallyScrollable)
+                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Control is not vertically scrollable.");
+                    double preV = before.VerticalScrollPercent;
+                    double preH = before.HorizontalScrollPercent;
+                    bool atBoundary = dir switch
+                    {
+                        "up" or "page_up" => preV >= 0.0 && preV <= 0.001,
+                        "down" or "page_down" => preV >= 100.0,
+                        "left" or "page_left" => preH >= 0.0 && preH <= 0.001,
+                        "right" or "page_right" => preH >= 100.0,
+                        _ => false
+                    };
+                    if (atBoundary)
+                        return new ActionResult(true, "NO_EFFECT", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Already at scroll boundary.", preSnap);
+                    scrollPattern.Scroll(hAmt, vAmt);
+                    ScrollPattern.ScrollPatternInformation after = scrollPattern.Current;
+                    double postV = after.VerticalScrollPercent;
+                    double postH = after.HorizontalScrollPercent;
+                    if (Math.Abs(postV - preV) > 0.01 || Math.Abs(postH - preH) > 0.01)
+                    {
+                        var scrollPost = ScanWindowCached(window);
+                        return new ActionResult(true, "CHANGED", preHash, scrollPost.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            null, scrollPost);
+                    }
+                    break;
+                }
+
                 case "click":
                     if (target.TryGetCurrentPattern(InvokePattern.Pattern, out object clickInvObj))
                     {
@@ -1014,6 +1078,9 @@ internal static class UiaService
                     else
                     {
                         var cr = ToRectDto(cur.BoundingRectangle);
+                        if (req.BackgroundOnly)
+                            return new ActionResult(false, "NEEDS_FOREGROUND", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                                "click fallback requires foreground input.");
                         if (cr.W <= 0 || cr.H <= 0)
                             return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control has empty bounds for click fallback.");
                         if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string cfgS, out string cfgD))
@@ -1030,6 +1097,9 @@ internal static class UiaService
                 case "hover":
                 {
                     var mr = ToRectDto(cur.BoundingRectangle);
+                    if (req.BackgroundOnly)
+                        return new ActionResult(false, "NEEDS_FOREGROUND", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            $"{act} requires foreground input.");
                     if (mr.W <= 0 || mr.H <= 0)
                         return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, $"Control has empty bounds for {act}.");
                     if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string mfgS, out string mfgD))
@@ -1045,6 +1115,9 @@ internal static class UiaService
                 case "hotkey":
                 case "type_text":
                 {
+                    if (req.BackgroundOnly)
+                        return new ActionResult(false, "NEEDS_FOREGROUND", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Keyboard actions require foreground input.");
                     if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string fgStatus, out string fgDetail))
                         return new ActionResult(false, fgStatus, preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), fgDetail);
                     try { target.SetFocus(); } catch { }

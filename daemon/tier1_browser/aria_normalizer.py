@@ -86,6 +86,27 @@ def _collect_ax_nodes(
     return flattened
 
 
+def _ax_property_value(node: Dict[str, Any], prop_name: str) -> Any:
+    props = node.get("properties")
+    if isinstance(props, list):
+        for prop in props:
+            if not isinstance(prop, dict):
+                continue
+            if str(prop.get("name") or "").lower() != prop_name.lower():
+                continue
+            val = prop.get("value")
+            if isinstance(val, dict):
+                return val.get("value")
+            return val
+    return None
+
+
+def _is_protected_password_node(node: Dict[str, Any], norm_role: str) -> bool:
+    if str(norm_role or "").lower() == "password":
+        return True
+    return _ax_property_value(node, "protected") is True
+
+
 def normalize_cdp_snapshot(
     tab_info: Dict[str, Any],
     main_ax_nodes: List[Dict[str, Any]],
@@ -140,6 +161,9 @@ def normalize_cdp_snapshot(
         
         val_obj = node.get("value", {})
         val_val = val_obj.get("value", "") if isinstance(val_obj, dict) else str(val_obj)
+        is_password = _is_protected_password_node(node, norm_role)
+        if is_password:
+            val_val = ""
 
         if norm_role in ("statictext", "text", "inlinetextbox") and not name_val.strip():
             continue
@@ -188,6 +212,8 @@ def normalize_cdp_snapshot(
             element["sessionId"] = session_id
         if node_origin:
             element["origin"] = node_origin
+        if is_password:
+            element["isPassword"] = True
 
         filtered_elements.append(element)
         counter += 1

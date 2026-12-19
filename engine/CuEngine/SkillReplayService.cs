@@ -184,15 +184,19 @@ internal static class SkillReplayService
                 var el = FindByIdAndType(window, pc.AutomationId, pc.ControlType);
                 if (el == null)
                     return (false, $"Element '{pc.AutomationId}' not found for value_equals.");
+                bool isPwd = false;
+                try { isPwd = el.Current.IsPassword; } catch { }
                 string actual = string.Empty;
                 if (el.TryGetCurrentPattern(ValuePattern.Pattern, out object valObj))
                     actual = ((ValuePattern)valObj).Current.Value ?? string.Empty;
                 else
                     actual = el.Current.Name ?? string.Empty;
 
+                string shownExpected = isPwd ? "[REDACTED_PASSWORD]" : expected;
+                string shownActual = isPwd ? "[REDACTED_PASSWORD]" : actual;
                 return string.Equals(actual, expected, StringComparison.Ordinal)
-                    ? (true, $"Value equals '{expected}'.")
-                    : (false, $"Expected value '{expected}', actual '{actual}'.");
+                    ? (true, $"Value equals '{shownExpected}'.")
+                    : (false, $"Expected value '{shownExpected}', actual '{shownActual}'.");
             }
 
             case "text_contains":
@@ -202,15 +206,19 @@ internal static class SkillReplayService
                     var el = FindByIdAndType(window, pc.AutomationId, pc.ControlType);
                     if (el == null)
                         return (false, $"Element '{pc.AutomationId}' not found for text_contains.");
+                    bool isPwd = false;
+                    try { isPwd = el.Current.IsPassword; } catch { }
                     string name = el.Current.Name ?? string.Empty;
                     string val = string.Empty;
                     if (el.TryGetCurrentPattern(ValuePattern.Pattern, out object valObj))
                         val = ((ValuePattern)valObj).Current.Value ?? string.Empty;
                     bool ok = name.Contains(expected, StringComparison.OrdinalIgnoreCase) ||
                               val.Contains(expected, StringComparison.OrdinalIgnoreCase);
+                    string shownExpected = isPwd ? "[REDACTED_PASSWORD]" : expected;
+                    string shownVal = isPwd ? "[REDACTED_PASSWORD]" : val;
                     return ok
-                        ? (true, $"Element '{pc.AutomationId}' contains '{expected}'.")
-                        : (false, $"Element '{pc.AutomationId}' text '{name}'/'{val}' does not contain '{expected}'.");
+                        ? (true, $"Element '{pc.AutomationId}' contains '{shownExpected}'.")
+                        : (false, $"Element '{pc.AutomationId}' text '{name}'/'{shownVal}' does not contain '{shownExpected}'.");
                 }
                 var snap = UiaService.ScanWindowCached(window);
                 bool matched = snap.Elements.Any(e =>

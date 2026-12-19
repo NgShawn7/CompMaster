@@ -73,6 +73,9 @@ def detect_human_takeover(
         all_text_blobs.append(name)
         all_text_blobs.append(val)
 
+        if el.get("isPassword") is True:
+            password_input_found = True
+
         # Check for password inputs
         if control_type in ("edit", "textbox") or role in ("textbox", "searchbox", "input"):
             # Check attributes or name for password indicators

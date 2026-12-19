@@ -130,11 +130,27 @@ def mask_l3_elements(elements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             redacted["automationId"] = "[REDACTED_L3]"
             if redacted.get("valuePreview"):
                 redacted["valuePreview"] = "[REDACTED_L3]"
+            if "value" in redacted:
+                redacted["value"] = "[REDACTED_L3]" if redacted.get("value") else ""
             redacted["l3Redacted"] = True
             masked.append(redacted)
         else:
             masked.append(el)
     return masked
+
+
+def strip_password_values(elements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Return elements with password field values removed; never mutates input dicts."""
+    stripped: List[Dict[str, Any]] = []
+    for el in elements:
+        if isinstance(el, dict) and el.get("isPassword"):
+            redacted = dict(el)
+            redacted["valuePreview"] = ""
+            redacted["value"] = ""
+            stripped.append(redacted)
+        else:
+            stripped.append(el)
+    return stripped
 
 
 def neutralize_tag_breakout(text: str) -> str:
@@ -731,4 +747,3 @@ def classify_mouse_action(
     if act in {"move", "hover", "scroll"}:
         return ("L0", f"L0_MOUSE_{act.upper()}")
     return ("L1", f"L1_MOUSE_{act.upper()}")
-
