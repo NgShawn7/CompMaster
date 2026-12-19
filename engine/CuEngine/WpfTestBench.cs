@@ -684,6 +684,147 @@ internal static class WpfTestBench
         return 0;
     }
 
+    public static int RunBenchV26()
+    {
+        Win32Native.EnablePerMonitorDpiV2();
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+        IntPtr hwnd = IntPtr.Zero;
+        Window? win = null;
+        var ready = new ManualResetEventSlim(false);
+
+        var uiThread = new Thread(() =>
+        {
+            win = new Window
+            {
+                Title = "CuV26BenchApp",
+                Width = 520,
+                Height = 420,
+                Left = 80,
+                Top = 80,
+                ShowInTaskbar = false
+            };
+            var root = new Canvas { Background = Brushes.WhiteSmoke };
+
+            var secretBox = new PasswordBox
+            {
+                Width = 240,
+                Height = 30,
+                Password = "SuperSecret#2026!"
+            };
+            AutomationProperties.SetAutomationId(secretBox, "BenchSecretInput");
+            AutomationProperties.SetName(secretBox, "Access Code");
+            Canvas.SetLeft(secretBox, 20);
+            Canvas.SetTop(secretBox, 20);
+            root.Children.Add(secretBox);
+
+            var benchList = new ListBox { Width = 300, Height = 120 };
+            AutomationProperties.SetAutomationId(benchList, "BenchScrollList");
+            AutomationProperties.SetName(benchList, "Bench Scroll List");
+            ScrollViewer.SetVerticalScrollBarVisibility(benchList, ScrollBarVisibility.Auto);
+            for (int i = 1; i <= 60; i++)
+                benchList.Items.Add($"Scroll Item {i}");
+            Canvas.SetLeft(benchList, 20);
+            Canvas.SetTop(benchList, 70);
+            root.Children.Add(benchList);
+
+            var statusText = new TextBlock { Text = "Status: Ready", Width = 320, Height = 24 };
+            AutomationProperties.SetAutomationId(statusText, "BenchStatusText");
+            Canvas.SetLeft(statusText, 20);
+            Canvas.SetTop(statusText, 205);
+            root.Children.Add(statusText);
+
+            var safeBtn = new Button { Content = "Safe Trigger", Width = 140, Height = 32 };
+            AutomationProperties.SetAutomationId(safeBtn, "BenchSafeBtn");
+            AutomationProperties.SetName(safeBtn, "Safe Trigger");
+            safeBtn.Click += (_, _) =>
+            {
+                statusText.Text = "Status: Safe Trigger clicked";
+            };
+            Canvas.SetLeft(safeBtn, 20);
+            Canvas.SetTop(safeBtn, 240);
+            root.Children.Add(safeBtn);
+
+            var tile = new TextBlock
+            {
+                Text = "NonInvokeTile",
+                Width = 160,
+                Height = 32,
+                Background = Brushes.LightGray,
+                FontSize = 14
+            };
+            AutomationProperties.SetAutomationId(tile, "NonInvokeTile");
+            AutomationProperties.SetName(tile, "NonInvokeTile");
+            Canvas.SetLeft(tile, 180);
+            Canvas.SetTop(tile, 240);
+            root.Children.Add(tile);
+
+            win.Content = root;
+            win.ContentRendered += (_, _) =>
+            {
+                hwnd = new WindowInteropHelper(win).Handle;
+                ready.Set();
+            };
+            win.Show();
+            System.Windows.Threading.Dispatcher.Run();
+        });
+        uiThread.SetApartmentState(ApartmentState.STA);
+        uiThread.IsBackground = true;
+        uiThread.Start();
+
+        if (!ready.Wait(10000) || hwnd == IntPtr.Zero)
+        {
+            Console.WriteLine("{\"ready\":false}");
+            return 2;
+        }
+
+        Thread.Sleep(30);
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            ready = true,
+            hwnd = $"0x{hwnd.ToInt64():X8}",
+            pid = Environment.ProcessId
+        }, JsonOpts));
+        Console.Out.Flush();
+
+        string? line;
+        while ((line = Console.ReadLine()) != null)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                string cmd = doc.RootElement.GetProperty("cmd").GetString() ?? "";
+                if (cmd == "quit")
+                {
+                    Console.WriteLine("{\"ok\":true,\"status\":\"QUIT\"}");
+                    Console.Out.Flush();
+                    break;
+                }
+                else if (cmd == "snapshot")
+                {
+                    var el = AutomationElement.FromHandle(hwnd);
+                    var snap = UiaService.ScanWindowCached(el);
+                    Console.WriteLine(JsonSerializer.Serialize(snap, JsonOpts));
+                    Console.Out.Flush();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new { ok = false, error = ex.Message }, JsonOpts));
+                Console.Out.Flush();
+            }
+        }
+
+        try
+        {
+            win?.Dispatcher.Invoke(() => win.Close());
+            win?.Dispatcher.InvokeShutdown();
+            uiThread.Join(1000);
+        }
+        catch { }
+        return 0;
+    }
+
     private sealed class EmptyCanvasPanePeer : FrameworkElementAutomationPeer
     {
         public EmptyCanvasPanePeer(FrameworkElement owner) : base(owner) { }

@@ -34,7 +34,7 @@ internal static class Program
         Win32Native.EnablePerMonitorDpiV2();
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("Usage: CuEngine <list-windows|snapshot|act|key-act|mouse-act|launch|vision-act|capture|wait-for|replay-step|verify-postcondition|pip|daemon|bench-phase0|selftest-e2e|selftest-keyboard|selftest-mouse|selftest-policy>");
+            Console.Error.WriteLine("Usage: CuEngine <list-windows|snapshot|act|key-act|mouse-act|launch|vision-act|capture|wait-for|replay-step|verify-postcondition|pip|daemon|bench-phase0|selftest-e2e|selftest-bench-v26|selftest-keyboard|selftest-mouse|selftest-policy>");
             return 1;
         }
 
@@ -296,6 +296,11 @@ internal static class Program
             case "selftest-e2e":
             {
                 return WpfTestBench.RunSelfTestE2e();
+            }
+
+            case "selftest-bench-v26":
+            {
+                return WpfTestBench.RunBenchV26();
             }
 
             case "selftest-keyboard":
