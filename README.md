@@ -1,7 +1,7 @@
 # CompMaster
 
 [![Windows CI & Release](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml/badge.svg)](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml)
-[![Release](https://img.shields.io/badge/release-v2.5.0-0284c7.svg)](https://github.com/unhuconlon-afk/CompMaster/releases/latest)
+[![Release](https://img.shields.io/badge/release-v2.6.0-0284c7.svg)](https://github.com/unhuconlon-afk/CompMaster/releases/latest)
 [![Python 3.10+ Zero Deps](https://img.shields.io/badge/python-3.10%2B%20(zero%20pip%20deps)-22c55e.svg)](#installation)
 [![.NET 9 Native](https://img.shields.io/badge/.NET%209-Windows%20Native-512bd4.svg)](#installation)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
@@ -68,10 +68,10 @@ python -m cu_mcp install --clients auto
    * **.NET 9 SDK** (only needed when building from source; release zips bundle prebuilt `CuEngine.exe`, `CuWatchdog.exe`, and `CuTray.exe`)
 
 2. **Option A — Prebuilt Windows Release Zip (Recommended — No `.NET` SDK required):**
-   * Download `local-computer-use-v2.5.0.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.5.0.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/unhuconlon-afk/CompMaster/releases/latest).
+   * Download `local-computer-use-v2.6.0.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.6.0.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/unhuconlon-afk/CompMaster/releases/latest).
    * Verify the archive hash in PowerShell before extracting:
      ```powershell
-     Get-FileHash .\local-computer-use-mcp-v2.5.0.zip -Algorithm SHA256
+     Get-FileHash .\local-computer-use-mcp-v2.6.0.zip -Algorithm SHA256
      Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
      ```
    * Run `python -m cu_mcp install --clients auto` from the extracted folder.
@@ -219,24 +219,24 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 15 unit, integration, packaging & red-team test suites (100 tests)
+└── tests/                   # 16 unit, integration, packaging & red-team test suites (111 tests)
 ```
 
 ## Testing & Packaging
 
 ```powershell
-# Run all 15 test suites (100 tests)
-python -m unittest tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Run all 16 test suites (111 tests)
+python -m unittest tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all
 
 # Verify downloaded release archive integrity on Windows
-Get-FileHash .\local-computer-use-v2.5.0.zip -Algorithm SHA256
+Get-FileHash .\local-computer-use-v2.6.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
 ```
 
-Automated builds, full 15-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
+Automated builds, full 16-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
 
 ## Notes & Troubleshooting
 

@@ -68,6 +68,6 @@ Examples of behavior that is **out of scope / by design**:
 Prebuilt release zips (`local-computer-use-v*.zip`, `local-computer-use-mcp-v*.zip`) are built transparently via GitHub Actions ([`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml)) and published alongside `SHA256SUMS.txt`. Always verify checksums before extracting:
 
 ```powershell
-Get-FileHash .\local-computer-use-mcp-v2.5.0.zip -Algorithm SHA256
+Get-FileHash .\local-computer-use-mcp-v2.6.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
 ```

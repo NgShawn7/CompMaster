@@ -1,6 +1,6 @@
 ---
-commit: 95588a0
-updated: 2026-12-17
+commit: ef95459
+updated: 2026-12-19
 ---
 
 # Computer-Use Skill — R&D Checkpoint (`docs/PROGRESS.md`)
@@ -23,6 +23,7 @@ updated: 2026-12-17
 - **Phase 2 — 1-Click Skill Studio & Safe Portable `.cuskill.json` Workflow Packs:** DONE (`daemon/skill_compiler/pack.py` export stripping HMAC + strict L3/L2 static import scanner + anti-TOCTOU `previewHash` + local `session.key` re-sign; 9 authenticated `/api/skills/*` endpoints & Skill Studio tab in `cu_mcp/control_center.py`; `Mở Skill Studio` shortcut in `CuTray.exe`; 4 `WindowsDesktopBackend.skill` method-mismatch bugs fixed + `cu skill export/import` CLI + `pre_tool_guard` `force_ask`; `tests/test_v2_4_skill_studio_and_packs.py` added -> `86/86` tests across 13 suites PASS)
 - **Phase 3 — Auto-Escalate Blindspot Hints & Opt-in Local Grounding VLM (`v2.5.0`):** DONE (`analyze_uia_blindspot` in `daemon/tier2_vision/router.py` with `focusRect` & zero extra tokens on healthy UIA; pure-stdlib OpenAI-compatible `daemon/tier2_vision/grounding_vlm.py` supporting UI-TARS/Qwen2.5-VL/JSON coords + loopback SSRF/redirect guard + 1 MB response cap + strict L3/H4 cleanup; strict `UIA -> OCR -> Local VLM` order in `cu_state(ground=...)` + `cu_status`/`doctor` public status + `tests/test_v2_5_auto_escalate_and_grounding.py`)
 - **Phase 4 — Live Signature Demo GIF/MP4, README Hero & Windows Distribution (`v2.5.0`):** DONE (`CU_AURA_ALLOW_CAPTURE=1` opt-in demo flag in `AuraOverlay.cs`, `scripts/record_demo.py` using `ffmpeg ddagrab`, `assets/demo.gif` & `dist/compmaster-demo-v2.5.0.mp4`, README Hero badges + Prebuilt Release Zip guide, `93/93` tests across 14 CI suites PASS)
+- **v2.6.0 — Performance Hardening, Password Privacy, Background Act & v2.6 Bench:** DONE (`ef95459` post-state reuse/persistent IPC opt-in/profiling/`wait_for_idle`; `IsPassword` scrubbing across engine → browser → policy → trace; `cu_act` `scroll` via `ScrollPattern`, `background_only`, `dry_run`; `selftest-bench-v26` `CuV26BenchApp`; `tests/test_v2_6_performance.py` 7 tests + `tests/test_v2_6_background_privacy.py` 11 tests; **16 CI suites / 111 tests PASS** with 6 live skips on headless, Release builds `0 Warning(s), 0 Error(s)`; version `2.6.0` synced across `pyproject.toml`, `plugin.json`, `cu_mcp/__init__.py`, `browser-extension/manifest.json`)
 
 ## Chi tiết các mốc Hardening & Benchmark Đồng bộ (`v2.2.0`)
 - [x] **P0 — Bảo mật Control Center, `cu_launch` & HMAC 5 trường:** Tách one-time bootstrap auth (`/auth?token=...` -> cookie `HttpOnly; SameSite=Strict` + tự xoay vòng token trên đĩa), khóa `/api/resume` khi `KILL_SWITCH.source == "watchdog"` trừ khi có `confirmWatchdogReset: true`, chặn đọc `control_center.json`/`mcp_http.token` và loopback port `38451`/`38452` trong `pre_tool_guard.py` + `policy.py` + `PolicyGuard.cs`, siết `cu_launch` cho `explorer.exe <args>` và external URI sang `L2`, và xóa fallback HMAC 4 trường thiếu `tsMs` ở cả `DaemonServer.cs` lẫn `native_host.py`.
