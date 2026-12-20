@@ -336,3 +336,46 @@ public sealed record LaunchResult(
     string? Detail = null,
     double ElapsedMs = 0.0
 );
+
+public sealed record AppIdentityDto(
+    int Pid,
+    long CreateTimeTicks,
+    string ExePath,
+    string NormalizedExePath,
+    string ProcessName,
+    string DisplayName,
+    string Sha256,
+    bool Signed,
+    string SignatureSource,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Publisher = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProductName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SignerThumbprint = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Aumid = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrustStatusHex = null,
+    int ParentPid = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HostPid = null
+);
+
+public sealed record AppRuleMatchDto(
+    string? Aumid = null,
+    string? Exe = null,
+    string? Publisher = null,
+    string? Product = null,
+    string? Sha256 = null
+);
+
+public sealed record AppRuleEntryDto(
+    string? Id = null,
+    AppRuleMatchDto? Match = null,
+    string Access = "prompt",
+    bool? Launch = null
+);
+
+public sealed record AppRulesPolicySettings
+{
+    public string DefaultAppAccess { get; init; } = "allow";
+    public bool AllowPersistentApproval { get; init; } = true;
+    public bool AllowUnsignedPersistent { get; init; } = false;
+    public bool RequireInteractiveConsent { get; init; } = false;
+    public List<AppRuleEntryDto> Rules { get; init; } = new();
+}

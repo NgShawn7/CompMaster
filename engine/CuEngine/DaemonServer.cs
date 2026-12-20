@@ -28,6 +28,8 @@ internal static class DaemonServer
     private const int DefaultPipeIdleTimeoutMs = 120_000;
     private static string s_lastAuditHash = new('0', 64);
     private static bool s_supervisedByWatchdog = false;
+    private static CancellationTokenSource? s_shutdownCts;
+    private static int s_shutdownRequested = 0;
 
     private static readonly HashSet<string> L3LaunchTargets = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -87,6 +89,10 @@ internal static class DaemonServer
         string baseName = Path.GetFileName(target.Trim('"', '\''));
         if (L3LaunchTargets.Contains(baseName) || (!profile.EffectiveAllowL3 && PolicyGuard.IsL3SensitiveText(combined)))
             return new LaunchResult(false, "DENIED_L3", 0, $"L3_SENSITIVE_TARGET: Launch of '{target}' is denied.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+
+        // App consent / appRules enforcement (req.Approved never bypasses this gate).
+        if (!AppConsentService.ValidateLaunchAccess(req.StateDir, target, out string appStatus, out string appDetail))
+            return new LaunchResult(false, appStatus, 0, appDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
 
         bool isSettingsUri = target.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase);
         bool isHttpUri = target.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
@@ -319,6 +325,8 @@ internal static class DaemonServer
                     var winCheck = UiaService.BuildWindowDto(el);
                     if (!PipSessionService.ValidateWindowAccess(stateDir, UiaService.ParseHwnd(winCheck.Hwnd), winCheck.Pid, out string pipStatus, out string pipDetail))
                         return new IpcResponse(env.Id, false, JsonSerializer.Serialize(new { ok = false, status = pipStatus, error = pipDetail }, JsonOpts), pipDetail);
+                    if (!AppConsentService.ValidateWindowAccess(stateDir, UiaService.ParseHwnd(winCheck.Hwnd), winCheck.Pid, "snapshot", out string snapAppStatus, out string snapAppDetail, out _))
+                        return new IpcResponse(env.Id, false, JsonSerializer.Serialize(new { ok = false, status = snapAppStatus, error = snapAppDetail, effect = "refused", verifiedBy = "none", escalation = new { recommended = "none", reason = snapAppDetail } }, JsonOpts), snapAppDetail);
                     var snap = uncached ? UiaService.ScanWindowUncached(el, 250) : UiaService.ScanWindowCached(el, 250, scope, profile);
                     return new IpcResponse(env.Id, true, JsonSerializer.Serialize(snap, JsonOpts));
                 }
@@ -410,6 +418,16 @@ internal static class DaemonServer
                     var reqWithState = env.Command == "vision_scan"
                         ? req with { StateDir = stateDir, IncludeOcr = true, DetectBoxes = true }
                         : req with { StateDir = stateDir };
+                    var capWinEl = UiaService.ResolveWindow(reqWithState.Hwnd, reqWithState.App);
+                    if (capWinEl != null)
+                    {
+                        var capWinDto = UiaService.BuildWindowDto(capWinEl);
+                        IntPtr capHwnd = UiaService.ParseHwnd(capWinDto.Hwnd);
+                        if (!PipSessionService.ValidateWindowAccess(stateDir, capHwnd, capWinDto.Pid, out string capPipStatus, out string capPipDetail))
+                            return new IpcResponse(env.Id, false, JsonSerializer.Serialize(new { ok = false, status = capPipStatus, error = capPipDetail }, JsonOpts), capPipDetail);
+                        if (!AppConsentService.ValidateWindowAccess(stateDir, capHwnd, capWinDto.Pid, env.Command, out string capAppStatus, out string capAppDetail, out _))
+                            return new IpcResponse(env.Id, false, JsonSerializer.Serialize(new { ok = false, status = capAppStatus, error = capAppDetail, effect = "refused", verifiedBy = "none", escalation = new { recommended = "none", reason = capAppDetail } }, JsonOpts), capAppDetail);
+                    }
                     var capRes = CaptureService.CaptureWindow(reqWithState);
                     AppendDaemonAudit(stateDir, env.Command, capRes.Status, $"{capRes.Window?.Hwnd ?? req.Hwnd ?? ""}:{capRes.CaptureBackend}:{capRes.Detail ?? ""}");
                     return new IpcResponse(env.Id, capRes.Ok, JsonSerializer.Serialize(capRes, JsonOpts), capRes.Detail);
@@ -474,6 +492,78 @@ internal static class DaemonServer
                     var res = PipSessionService.ExecuteCommand(req with { StateDir = stateDir });
                     AppendDaemonAudit(stateDir, $"pip:{act}", res.Status, res.Detail ?? "");
                     return new IpcResponse(env.Id, res.Ok, JsonSerializer.Serialize(res, JsonOpts), res.Detail);
+                }
+
+                case "shutdown":
+                {
+                    Interlocked.Exchange(ref s_shutdownRequested, 1);
+                    var cts = s_shutdownCts;
+                    try { cts?.Cancel(); } catch { }
+                    AppendDaemonAudit(stateDir, "shutdown", "SHUTTING_DOWN", "IPC shutdown requested");
+                    return new IpcResponse(env.Id, true, JsonSerializer.Serialize(new { ok = true, status = "SHUTTING_DOWN" }, JsonOpts));
+                }
+
+                case "app_identity":
+                {
+                    using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(env.PayloadJson) ? "{}" : env.PayloadJson);
+                    string? hwnd = doc.RootElement.TryGetProperty("hwnd", out var hProp) ? hProp.GetString() : null;
+                    int pid = 0;
+                    if (doc.RootElement.TryGetProperty("pid", out var pidProp) && pidProp.ValueKind == JsonValueKind.Number && pidProp.TryGetInt32(out int parsedPid))
+                        pid = parsedPid;
+                    string? exe = doc.RootElement.TryGetProperty("exe", out var eProp) ? eProp.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(exe) && doc.RootElement.TryGetProperty("exePath", out var epProp))
+                        exe = epProp.GetString();
+                    IntPtr ih = IntPtr.Zero;
+                    if (!string.IsNullOrWhiteSpace(hwnd))
+                    {
+                        try { ih = UiaService.ParseHwnd(hwnd); } catch { ih = IntPtr.Zero; }
+                    }
+                    AppIdentityDto? ident = null;
+                    if (ih != IntPtr.Zero)
+                        ident = AppIdentityService.ResolveForWindow(ih);
+                    else if (pid > 0)
+                        ident = AppIdentityService.ResolveForPid(pid);
+                    else if (!string.IsNullOrWhiteSpace(exe))
+                        ident = AppIdentityService.ResolveForExePath(exe!);
+                    if (ident == null)
+                    {
+                        const string unavailable = "Unable to resolve app identity.";
+                        return new IpcResponse(env.Id, false, JsonSerializer.Serialize(new { ok = false, status = "APP_IDENTITY_UNAVAILABLE", error = unavailable }, JsonOpts), unavailable);
+                    }
+                    return new IpcResponse(env.Id, true, JsonSerializer.Serialize(new { ok = true, status = "OK", identity = ident }, JsonOpts));
+                }
+
+                case "app_consent_list":
+                {
+                    var res = AppConsentService.ListState(stateDir);
+                    AppendDaemonAudit(stateDir, "app_consent_list", res.Status, res.Detail ?? "");
+                    return new IpcResponse(env.Id, res.Ok, JsonSerializer.Serialize(res, JsonOpts), res.Ok ? null : res.Detail);
+                }
+
+                case "app_consent_decide":
+                {
+                    var req = string.IsNullOrWhiteSpace(env.PayloadJson)
+                        ? new AppConsentDecideRequest()
+                        : (JsonSerializer.Deserialize<AppConsentDecideRequest>(env.PayloadJson, JsonOpts) ?? new AppConsentDecideRequest());
+                    IntPtr dh = IntPtr.Zero;
+                    if (!string.IsNullOrWhiteSpace(req.Hwnd))
+                    {
+                        try { dh = UiaService.ParseHwnd(req.Hwnd); } catch { dh = IntPtr.Zero; }
+                    }
+                    string? exePath = !string.IsNullOrWhiteSpace(req.ExePath) ? req.ExePath : req.Exe;
+                    var res = AppConsentService.DecideConsent(stateDir, req.RequestId, dh, req.Pid, exePath, req.Decision, req.Scope, req.GrantedBy);
+                    AppendDaemonAudit(stateDir, "app_consent_decide", res.Status, $"{req.RequestId}:{req.Decision}:{req.Scope}:{res.Detail ?? ""}");
+                    return new IpcResponse(env.Id, res.Ok, JsonSerializer.Serialize(res, JsonOpts), res.Ok ? null : res.Detail);
+                }
+
+                case "app_consent_revoke":
+                {
+                    var req = string.IsNullOrWhiteSpace(env.PayloadJson)
+                        ? new AppConsentRevokeRequest()
+                        : (JsonSerializer.Deserialize<AppConsentRevokeRequest>(env.PayloadJson, JsonOpts) ?? new AppConsentRevokeRequest());
+                    var res = AppConsentService.RevokeConsent(stateDir, req.GrantId, req.Exe, req.Aumid, req.Publisher, req.AllSession, req.ClearPending);
+                    AppendDaemonAudit(stateDir, "app_consent_revoke", res.Status, $"{req.GrantId}:{req.Exe}:removed={res.RemovedCount}");
+                    return new IpcResponse(env.Id, res.Ok, JsonSerializer.Serialize(res, JsonOpts), res.Ok ? null : res.Detail);
                 }
 
                 default:
@@ -770,6 +860,7 @@ internal static class DaemonServer
         File.WriteAllText(heartbeatPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(), Utf8NoBom);
 
         using var cts = new CancellationTokenSource();
+        s_shutdownCts = cts;
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
         if (!supervisedByWatchdog)
@@ -839,6 +930,10 @@ internal static class DaemonServer
         }
         finally
         {
+            if (ReferenceEquals(s_shutdownCts, cts))
+                s_shutdownCts = null;
+            if (Interlocked.Exchange(ref s_shutdownRequested, 0) != 0)
+                Thread.Sleep(150);
             OcrWorkerService.Shutdown();
         }
 

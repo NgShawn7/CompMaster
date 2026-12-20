@@ -1,7 +1,7 @@
 # CompMaster
 
 [![Windows CI & Release](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml/badge.svg)](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml)
-[![Release](https://img.shields.io/badge/release-v2.7.0-0284c7.svg)](https://github.com/unhuconlon-afk/CompMaster/releases/latest)
+[![Release](https://img.shields.io/badge/release-v2.8.0-0284c7.svg)](https://github.com/unhuconlon-afk/CompMaster/releases/latest)
 [![Python 3.10+ Zero Deps](https://img.shields.io/badge/python-3.10%2B%20(zero%20pip%20deps)-22c55e.svg)](#installation)
 [![.NET 9 Native](https://img.shields.io/badge/.NET%209-Windows%20Native-512bd4.svg)](#installation)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
@@ -68,10 +68,10 @@ python -m cu_mcp install --clients auto
    * **.NET 9 SDK** (only needed when building from source; release zips bundle prebuilt `CuEngine.exe`, `CuWatchdog.exe`, and `CuTray.exe`)
 
 2. **Option A — Prebuilt Windows Release Zip (Recommended — No `.NET` SDK required):**
-   * Download `local-computer-use-v2.7.0.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.7.0.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/unhuconlon-afk/CompMaster/releases/latest).
+   * Download `local-computer-use-v2.8.0.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.8.0.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/unhuconlon-afk/CompMaster/releases/latest).
    * Verify the archive hash in PowerShell before extracting:
      ```powershell
-     Get-FileHash .\local-computer-use-mcp-v2.7.0.zip -Algorithm SHA256
+     Get-FileHash .\local-computer-use-mcp-v2.8.0.zip -Algorithm SHA256
      Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
      ```
    * Run `python -m cu_mcp install --clients auto` from the extracted folder.
@@ -108,6 +108,17 @@ Additional hard boundaries:
 * **Out-of-process `CuWatchdog.exe`:** Independent emergency kill switches (`Win+Alt+K`, `Ctrl+Alt+Pause`, screen-corner panic, triple-`Esc`, heartbeat timeout) using `TerminateJobObject` + One-Way Latch (`WATCHDOG_LATCH_LOCKED`). Only releases keys/mouse buttons that are physically held (`GetAsyncKeyState`).
 * **Control Center Auth (`http://127.0.0.1:38452/`):** Uses a one-time rotating `/auth?token=...` bootstrap link opened by `CuTray.exe` to issue an `HttpOnly; SameSite=Strict` session cookie. Both `GET /api/state` and mutating `POST /api/*` routes require authentication; `/api/health` remains minimal and public.
 * **IPC & Hook Hardening:** Mandatory 5-field HMAC envelopes with `±30s` `tsMs` anti-replay validation, `stateDir`-scoped Named Pipes (`cu_daemon_{UserName}_{sha256[:8]}`), WORM SQLite audit log (`audit_worm.sqlite`), PiP isolation, and fail-closed `hooks/pre_tool_guard.py` covering both shell commands and IDE file tools.
+
+### Per-App Consent, Offline Identity & Enterprise App Rules (`v2.8.0`)
+
+v2.8.0 adds **opt-in per-app consent** without changing the default: `defaultAppAccess: "allow"` with no rules and no consent store stays fully allowed.
+
+* **Offline 2-step Authenticode & UWP Identity:** App identity computes SHA-256 plus offline `WinVerifyTrust` verification (embedded signature first, then system catalog fallback) with zero network calls. Signed apps are matched by verified publisher (and product name when present); UWP apps use AUMID (including `ApplicationFrameHost` child resolution).
+* **Unsigned session-only binding (`exePath + SHA256`):** Unsigned apps without AUMID can be approved for the current session only and are pinned to normalized `exePath + SHA-256`. `persistent` ("Remember") approval is denied by default (`allowUnsignedPersistent: false`); signed/AUMID apps may be remembered.
+* **HMAC-signed consent store (`app_consent.json`):** Grants and pending requests are signed with `session.key` with 1:1 canonical parity between C# and Python. Tampering or a missing key fails closed (`APP_CONSENT_TAMPERED`), and MCP `approved=true` never bypasses app consent (`CONSENT_REQUIRED` is still returned until a grant exists).
+* **Enterprise `appRules`:** Rules match `aumid`, `exe`, `publisher`, `product`, or `sha256`; `deny` always beats `allow`; higher specificity wins with `prompt` beating `allow` on ties; `launch: false` blocks launching. Precedence is `ProgramData\LocalComputerUse\policy_profile.json` → env override (`CU_DEFAULT_APP_ACCESS`) → local `<stateDir>\policy_profile.json`, and `requireInteractiveConsent: true` blocks MCP approval while allowing Control Center / System Tray approval.
+* **Control Center `/#apps` + System Tray UX:** The authenticated Control Center adds a **Quyền Ứng Dụng** tab (`/#apps`) for pending requests (allow session / Remember / deny), active grants, and revocation (WORM-audited), plus a `CuTray.exe` menu entry and balloon notification for new pending consent requests.
+* **MCP `cu_control`:** Adds `list_apps`, `app_consent` (requires `approved=true`; still subject to `requireInteractiveConsent`), and `revoke_app`; `cu_status` exposes `appRules`, `pendingConsentCount`, `activeAppGrantsCount`, and `consentTampered`.
 
 ## Usage
 
@@ -186,7 +197,7 @@ _Estimated API USD uses DeepSeek reference rates (`$0.28/1M` cache-miss input, `
 
 Measured on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` v2.7.0 Release binaries)** with `python benchmarks/bench_engine_real.py --app-iters 5` (5/5 apps succeeded; average CLI Snapshot p50 `346.27 ms` incl. process spawn vs. average In-Daemon IPC p50 `82.21 ms` warm; 1920×1080 fullscreen PNG baseline = `1,105` tok). `CLI Snapshot` spawns `CuEngine.exe` per call; `In-Daemon IPC` uses the warm daemon Named Pipe (`CU_IPC_PERSISTENT=1`) against an isolated temp state dir.
 
-| App | CLI Snapshot p50 (incl. spawn) | In-Daemon IPC p50 (warm) | Daemon Engine scan p50 (ms) | UIA Text Tokens | PNG Tokens (Win / Fullscreen) | Reduction vs. Fullscreen |
+| App | CLI Snapshot p50 (ms, incl. spawn) | In-Daemon IPC p50 (ms, warm) | Daemon Engine scan p50 (ms) | UIA Text Tokens | PNG Tokens (Win / Fullscreen) | Reduction vs. Fullscreen |
 | --- | ---: | ---: | ---: | --- | --- | ---: |
 | `notepad` | `260.247` | `35.144` | `27.650` | `536` (`393` int) | `765` / `1105` | **`51.5%`** |
 | `calculator` | `257.975` | `26.876` | `21.840` | `724` (`607` int) | `425` / `1105` | **`34.5%`** |
@@ -228,24 +239,24 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 17 unit, integration, packaging & red-team test suites (118 tests)
+└── tests/                   # 18 unit, integration, packaging & red-team test suites (128 tests)
 ```
 
 ## Testing & Packaging
 
 ```powershell
-# Run all 17 test suites (118 tests)
-python -m unittest tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Run all 18 test suites (128 tests)
+python -m unittest tests.test_v2_8_app_consent_and_identity tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all
 
 # Verify downloaded release archive integrity on Windows
-Get-FileHash .\local-computer-use-v2.7.0.zip -Algorithm SHA256
+Get-FileHash .\local-computer-use-v2.8.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
 ```
 
-Automated builds, full 17-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
+Automated builds, full 18-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
 
 ## Notes & Troubleshooting
 

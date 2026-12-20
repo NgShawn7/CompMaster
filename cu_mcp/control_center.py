@@ -40,8 +40,10 @@ from daemon.skill_compiler import (  # noqa: E402
     validate_skill_id,
 )
 from daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
-from policy_profile import load_policy_profile, write_local_policy_profile  # noqa: E402
+from policy_profile import get_system_profile_path, load_policy_profile, write_local_policy_profile  # noqa: E402
 from token_telemetry import reset_metrics, summarize_metrics  # noqa: E402
+import app_consent  # noqa: E402
+import cu  # noqa: E402
 
 DEFAULT_CONTROL_CENTER_PORT = 38452
 CONTROL_CENTER_INFO_FILE = "control_center.json"
@@ -192,6 +194,25 @@ def collect_skill_studio_state(state_dir: Path) -> Dict[str, Any]:
     }
 
 
+def collect_app_consent_state(state_dir: Path) -> Dict[str, Any]:
+    sd = Path(state_dir)
+    raw = app_consent.list_apps_state(sd, ipc_caller=cu._try_ipc)
+    if not isinstance(raw, dict):
+        raw = {}
+    app_rules = raw.get("appRules")
+    grants = raw.get("grants")
+    pending = raw.get("pending")
+    return {
+        "ok": bool(raw.get("ok", False)),
+        "status": str(raw.get("status") or "UNKNOWN"),
+        "consentTampered": bool(raw.get("consentTampered")),
+        "appRules": app_rules if isinstance(app_rules, dict) else {},
+        "grants": grants if isinstance(grants, list) else [],
+        "pending": pending if isinstance(pending, list) else [],
+        "systemLocked": bool(get_system_profile_path().exists()),
+    }
+
+
 def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
     sd = Path(state_dir)
     sd.mkdir(parents=True, exist_ok=True)
@@ -246,6 +267,33 @@ def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
             "skillCount": 0,
         }
 
+    try:
+        apps_state = collect_app_consent_state(sd)
+        app_rules = apps_state.get("appRules") if isinstance(apps_state.get("appRules"), dict) else {}
+        grants_list = apps_state.get("grants") if isinstance(apps_state.get("grants"), list) else []
+        pending_list = apps_state.get("pending") if isinstance(apps_state.get("pending"), list) else []
+        app_consent_summary = {
+            "defaultAppAccess": str((app_rules or {}).get("defaultAppAccess") or "allow"),
+            "pendingCount": len(pending_list),
+            "activeGrantsCount": len(grants_list),
+            "consentTampered": bool(apps_state.get("consentTampered")),
+            "pendingRequestIds": [
+                str(p.get("requestId") or "")
+                for p in pending_list
+                if isinstance(p, dict) and p.get("requestId")
+            ],
+            "systemLocked": bool(get_system_profile_path().exists()),
+        }
+    except Exception:
+        app_consent_summary = {
+            "defaultAppAccess": str(((profile or {}).get("appRules") or {}).get("defaultAppAccess") or "allow"),
+            "pendingCount": 0,
+            "activeGrantsCount": 0,
+            "consentTampered": False,
+            "pendingRequestIds": [],
+            "systemLocked": bool(get_system_profile_path().exists()),
+        }
+
     return {
         "ok": True,
         "version": __version__,
@@ -265,6 +313,7 @@ def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
         "auditRecent": audit_recent,
         "unifiedLog": _build_unified_log(metrics, audit_recent),
         "skillSummary": skill_summary,
+        "appConsentSummary": app_consent_summary,
     }
 
 
@@ -392,6 +441,8 @@ def _render_control_center_html(csrf_token: str) -> str:
   }}
   .tab-btn:hover {{ color:var(--text); border-color:#475569; }}
   .tab-btn.active {{ background:rgba(56,189,248,0.16); color:#7dd3fc; border-color:rgba(56,189,248,0.55); }}
+  .tab-btn.has-pending {{ border-color:rgba(245,158,11,0.5); color:#fcd34d; }}
+  .tab-btn.has-pending.active {{ border-color:rgba(245,158,11,0.72); }}
   .rec-dot {{ width:8px; height:8px; border-radius:50%; background:var(--red); display:none; animation:pulse 1s infinite; }}
   .rec-dot.on {{ display:inline-block; }}
   .btn-pri {{
@@ -452,6 +503,10 @@ def _render_control_center_html(csrf_token: str) -> str:
       <span id="recTabDot" class="rec-dot"></span>
       ⚡ Skill Studio (0-Token Replay)
       <span id="skillTabBadge" class="badge b-l0">0</span>
+    </button>
+    <button id="tabApps" class="tab-btn" onclick="switchTab('apps')">
+      Quyền Ứng Dụng
+      <span id="appsTabBadge" class="badge b-l0">0</span>
     </button>
   </div>
 
@@ -541,6 +596,45 @@ def _render_control_center_html(csrf_token: str) -> str:
       </div>
     </div>
   </div>
+
+  <div id="viewApps" style="display:none;">
+    <div class="card" style="margin-bottom:16px;">
+      <h2><span>Chính Sách Quyền Ứng Dụng</span></h2>
+      <div id="appsPolicyBox"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <h2>
+        <span>Yêu Cầu Chờ Duyệt <span id="appsPendingCount" style="font-size:12px;color:var(--muted);font-weight:400;">0 yêu cầu</span></span>
+      </h2>
+      <div id="appsPendingBox"></div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Quyền Đang Hoạt Động <span id="appsGrantCount" style="font-size:12px;color:var(--muted);font-weight:400;">0 quyền</span></span>
+        <div class="toolbar">
+          <button class="btn-ghost" onclick="revokeAllSession()">Thu hồi tất cả phiên</button>
+          <button class="btn-ghost" onclick="fetchApps()">Làm mới</button>
+        </div>
+      </h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Ứng dụng / Publisher / Path</th>
+              <th>Phạm vi</th>
+              <th>Quyết định</th>
+              <th>Nguồn duyệt</th>
+              <th>Thời điểm</th>
+              <th>Hành động</th>
+            </tr>
+          </thead>
+          <tbody id="appsGrantsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div id="importModal" class="modal-bg">
@@ -582,8 +676,9 @@ def _render_control_center_html(csrf_token: str) -> str:
 window.__CU_CSRF__ = {json.dumps(csrf_token)};
 let lastState = null;
 let lastSkillState = null;
+let lastAppsState = null;
 let activeFilter = 'all';
-let activeTab = (window.location.hash === '#skills') ? 'skills' : 'monitor';
+let activeTab = (window.location.hash === '#skills') ? 'skills' : ((window.location.hash === '#apps') ? 'apps' : 'monitor');
 let pendingImport = null;
 
 function esc(s) {{
@@ -824,21 +919,39 @@ function renderState(s) {{
     badge.className = 'badge b-l0';
     badge.textContent = String(ss.skillCount || 0);
   }}
+
+  const ac = s.appConsentSummary || {{}};
+  const pendingApps = Number(ac.pendingCount || 0);
+  const appsBadge = document.getElementById('appsTabBadge');
+  appsBadge.className = pendingApps > 0 ? 'badge b-l2' : 'badge b-l0';
+  appsBadge.textContent = String(pendingApps);
+  document.getElementById('tabApps').classList.toggle('has-pending', pendingApps > 0);
 }}
 
 function switchTab(tab) {{
-  activeTab = tab === 'skills' ? 'skills' : 'monitor';
+  activeTab = (tab === 'skills' || tab === 'apps') ? tab : 'monitor';
   document.getElementById('tabMonitor').classList.toggle('active', activeTab === 'monitor');
   document.getElementById('tabSkills').classList.toggle('active', activeTab === 'skills');
+  document.getElementById('tabApps').classList.toggle('active', activeTab === 'apps');
   document.getElementById('viewMonitor').style.display = activeTab === 'monitor' ? 'block' : 'none';
   document.getElementById('viewSkills').style.display = activeTab === 'skills' ? 'block' : 'none';
+  document.getElementById('viewApps').style.display = activeTab === 'apps' ? 'block' : 'none';
   if (activeTab === 'skills') {{
     history.replaceState(null, '', '#skills');
     fetchSkills();
+  }} else if (activeTab === 'apps') {{
+    history.replaceState(null, '', '#apps');
+    fetchApps();
   }} else {{
     history.replaceState(null, '', '#');
   }}
 }}
+
+window.addEventListener('hashchange', () => {{
+  const h = String(window.location.hash || '');
+  const t = h === '#skills' ? 'skills' : (h === '#apps' ? 'apps' : 'monitor');
+  if (t !== activeTab) switchTab(t);
+}});
 
 function renderSkillStudio(st) {{
   lastSkillState = st;
@@ -1062,6 +1175,181 @@ async function confirmImportPack() {{
   }}
 }}
 
+function verifyBadge(ident) {{
+  const id = (ident && typeof ident === 'object') ? ident : {{}};
+  if (id.signed === true) {{
+    const src = String(id.signatureSource || 'embedded').toLowerCase();
+    const lbl = src === 'catalog' ? 'Signed (Catalog)' : 'Signed (Embedded)';
+    return `<span class="badge b-ok">${{esc(lbl)}}</span>`;
+  }}
+  return '<span class="badge b-l0">Unsigned</span>';
+}}
+
+function renderApps(st) {{
+  lastAppsState = st || {{}};
+  const rules = (st && st.appRules && typeof st.appRules === 'object') ? st.appRules : {{}};
+  const allowPersistent = rules.allowPersistentApproval !== false;
+  const allowUnsigned = rules.allowUnsignedPersistent === true;
+  const requireInteractive = rules.requireInteractiveConsent === true;
+  const defAccess = String(rules.defaultAppAccess || 'allow');
+  const systemLocked = !!(st && st.systemLocked);
+  const statusTxt = String((st && st.status) || 'UNKNOWN');
+
+  const policyBox = document.getElementById('appsPolicyBox');
+  const tamperBanner = (st && st.consentTampered === true)
+    ? `<div class="err-box" style="margin-bottom:10px;"><b>Lỗi toàn vẹn dữ liệu consent:</b> app_consent.json không vượt qua kiểm tra HMAC (${{esc(statusTxt)}}).</div>`
+    : '';
+  policyBox.innerHTML = tamperBanner + `
+    <div class="pills" style="margin-bottom:0;">
+      <span class="pill">Mặc định: <b>${{esc(defAccess)}}</b></span>
+      <span class="pill">Enterprise Lock: <b>${{systemLocked ? 'ProgramData (đang khóa)' : 'Local (không khóa)'}}</b></span>
+      <span class="pill">allowPersistentApproval: <b>${{allowPersistent ? 'Bật' : 'Tắt'}}</b></span>
+      <span class="pill">allowUnsignedPersistent: <b>${{allowUnsigned ? 'Bật' : 'Tắt'}}</b></span>
+      <span class="pill">requireInteractiveConsent: <b>${{requireInteractive ? 'Bật' : 'Tắt'}}</b></span>
+    </div>`;
+
+  const pending = (st && Array.isArray(st.pending)) ? st.pending : [];
+  document.getElementById('appsPendingCount').textContent = `${{pending.length}} yêu cầu`;
+  const pendingBox = document.getElementById('appsPendingBox');
+  if (!pending.length) {{
+    pendingBox.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:6px 0;">Không có yêu cầu quyền ứng dụng nào đang chờ duyệt.</div>';
+  }} else {{
+    pendingBox.innerHTML = pending.map((p, idx) => {{
+      const item = (p && typeof p === 'object') ? p : {{}};
+      const ident = (item.identity && typeof item.identity === 'object') ? item.identity : {{}};
+      const displayName = String(ident.displayName || ident.processName || 'Ứng dụng');
+      const signed = ident.signed === true;
+      const publisher = String(ident.publisher || 'Chưa ký số');
+      const exePath = String(ident.exePath || ident.normalizedExePath || '-');
+      const aumid = String(ident.aumid || '').trim();
+      const shaShort = String(ident.sha256 || '').slice(0, 16) || '-';
+      const action = String(item.action || '-');
+      const requestedAt = String(item.requestedAtUtc || '-');
+      const persistentDisabled = !allowPersistent || (!signed && !aumid && !allowUnsigned);
+      let persistTip = 'Ghi nhớ quyền cho ứng dụng này.';
+      if (!allowPersistent) {{
+        persistTip = 'Không thể ghi nhớ: allowPersistentApproval=false.';
+      }} else if (!signed && !aumid && !allowUnsigned) {{
+        persistTip = 'Không thể ghi nhớ: ứng dụng chưa ký số và không có AUMID (allowUnsignedPersistent=false).';
+      }}
+      return `<div class="cand-card">
+        <div class="cand-row">
+          <div>
+            <b>${{esc(displayName)}}</b>
+            ${{verifyBadge(ident)}}
+            <span style="margin-left:6px;font-size:12px;color:var(--muted);">${{esc(publisher)}}</span>
+          </div>
+          <div class="toolbar">
+            <button class="btn-ghost" data-pending-idx="${{idx}}" data-decision="deny" data-scope="session">Từ chối</button>
+            <button class="btn-pri" data-pending-idx="${{idx}}" data-decision="allow" data-scope="session">Cho phép phiên này</button>
+            <button class="btn-pri btn-ok" data-pending-idx="${{idx}}" data-decision="allow" data-scope="persistent" ${{persistentDisabled ? 'disabled' : ''}} title="${{esc(persistTip)}}">Ghi nhớ</button>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.55;">
+          <div>Publisher: <b>${{esc(publisher)}}</b> • SHA-256: <code>${{esc(shaShort)}}</code></div>
+          <div>Path: <code style="word-break:break-all;">${{esc(exePath)}}</code></div>
+          ${{aumid ? `<div>AUMID: <code>${{esc(aumid)}}</code></div>` : ''}}
+          <div>Hành động: ${{esc(action)}} • Yêu cầu lúc: ${{esc(requestedAt)}}</div>
+        </div>
+      </div>`;
+    }}).join('');
+    document.querySelectorAll('#appsPendingBox button[data-pending-idx]').forEach(btn => {{
+      btn.addEventListener('click', () => {{
+        submitAppConsent(Number(btn.dataset.pendingIdx), String(btn.dataset.decision || ''), String(btn.dataset.scope || ''));
+      }});
+    }});
+  }}
+
+  const grants = (st && Array.isArray(st.grants)) ? st.grants : [];
+  document.getElementById('appsGrantCount').textContent = `${{grants.length}} quyền`;
+  const grantsBody = document.getElementById('appsGrantsBody');
+  if (!grants.length) {{
+    grantsBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">Chưa có quyền ứng dụng nào được ghi nhận.</td></tr>';
+  }} else {{
+    grantsBody.innerHTML = grants.map((g, idx) => {{
+      const grant = (g && typeof g === 'object') ? g : {{}};
+      const ident = (grant.identity && typeof grant.identity === 'object') ? grant.identity : {{}};
+      const displayName = String(ident.displayName || ident.processName || 'Ứng dụng');
+      const publisher = String(ident.publisher || 'Chưa ký số');
+      const exePath = String(ident.exePath || ident.normalizedExePath || '-');
+      const scope = String(grant.scope || '');
+      const decision = String(grant.decision || '');
+      const grantedBy = String(grant.grantedBy || '-');
+      const createdAt = String(grant.createdAtUtc || '-');
+      const scopeCls = scope === 'persistent' ? 'b-l2' : 'b-l0';
+      const decCls = decision === 'deny' ? 'b-err' : 'b-ok';
+      return `<tr>
+        <td><b>${{esc(displayName)}}</b><div style="color:var(--muted);font-size:12px;">${{esc(publisher)}}</div><div style="color:var(--muted);font-size:11.5px;word-break:break-all;"><code>${{esc(exePath)}}</code></div></td>
+        <td><span class="badge ${{scopeCls}}">${{esc(scope)}}</span></td>
+        <td><span class="badge ${{decCls}}">${{esc(decision)}}</span></td>
+        <td>${{esc(grantedBy)}}</td>
+        <td style="white-space:nowrap;color:var(--muted);">${{esc(createdAt)}}</td>
+        <td><button class="btn-ghost" data-grant-idx="${{idx}}">Thu hồi</button></td>
+      </tr>`;
+    }}).join('');
+    document.querySelectorAll('#appsGrantsBody button[data-grant-idx]').forEach(btn => {{
+      btn.addEventListener('click', () => {{
+        revokeGrant(Number(btn.dataset.grantIdx));
+      }});
+    }});
+  }}
+}}
+
+async function submitAppConsent(idx, decision, scope) {{
+  const st = lastAppsState || {{}};
+  const pending = (st && Array.isArray(st.pending)) ? st.pending : [];
+  const p = pending[idx];
+  if (!p || typeof p !== 'object') return;
+  const ident = (p.identity && typeof p.identity === 'object') ? p.identity : {{}};
+  const payload = {{
+    requestId: String(p.requestId || ''),
+    hwnd: String(p.hwnd || ''),
+    pid: Number(p.pid || 0),
+    exePath: String(ident.exePath || ident.normalizedExePath || ''),
+    decision: String(decision || ''),
+    scope: String(scope || '')
+  }};
+  const d = await apiPost('/api/apps/consent', payload);
+  if (d && d.ok) {{
+    const lbl = decision === 'deny' ? 'Đã từ chối' : (scope === 'persistent' ? 'Đã ghi nhớ quyền' : 'Đã cho phép phiên này');
+    showToast(lbl);
+  }}
+  await fetchApps();
+}}
+
+async function revokeGrant(idx) {{
+  const st = lastAppsState || {{}};
+  const grants = (st && Array.isArray(st.grants)) ? st.grants : [];
+  const g = grants[idx];
+  if (!g || typeof g !== 'object') return;
+  const ident = (g.identity && typeof g.identity === 'object') ? g.identity : {{}};
+  const payload = {{
+    grantId: String(g.grantId || ''),
+    exe: String(ident.exePath || ident.normalizedExePath || ''),
+    aumid: String(ident.aumid || ''),
+    publisher: String(ident.publisher || ''),
+    allSession: false,
+    clearPending: false
+  }};
+  const d = await apiPost('/api/apps/revoke', payload);
+  if (d && d.ok) showToast(`Đã thu hồi quyền (${{d.removedCount || 0}} bản ghi)`);
+  await fetchApps();
+}}
+
+async function revokeAllSession() {{
+  if (!confirm('Thu hồi toàn bộ quyền tạm thời (session)?')) return;
+  const d = await apiPost('/api/apps/revoke', {{ allSession: true, clearPending: false }});
+  if (d && d.ok) showToast(`Đã thu hồi ${{d.removedCount || 0}} quyền phiên`);
+  await fetchApps();
+}}
+
+async function fetchApps() {{
+  try {{
+    const res = await fetch('/api/apps', {{ cache: 'no-store' }});
+    if (res.ok) renderApps(await res.json());
+  }} catch (e) {{}}
+}}
+
 async function fetchState() {{
   try {{
     const res = await fetch('/api/state', {{ cache: 'no-store' }});
@@ -1074,6 +1362,7 @@ fetchState();
 setInterval(() => {{
   fetchState();
   if (activeTab === 'skills') fetchSkills();
+  if (activeTab === 'apps') fetchApps();
 }}, 2000);
 </script>
 </body>
@@ -1239,7 +1528,12 @@ def create_control_center_server(
                         except OSError:
                             pass
                 next_tab = (qs.get("next") or [""])[0].strip().lower()
-                redirect_loc = "/#skills" if next_tab == "skills" else "/"
+                if next_tab == "skills":
+                    redirect_loc = "/#skills"
+                elif next_tab == "apps":
+                    redirect_loc = "/#apps"
+                else:
+                    redirect_loc = "/"
                 self.send_response(302)
                 self.send_header("Set-Cookie", f"cu_cc_session={session_token}; HttpOnly; SameSite=Strict; Path=/")
                 self.send_header("Location", redirect_loc)
@@ -1270,6 +1564,12 @@ def create_control_center_server(
                     self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
                     return
                 self._send_json(200, collect_skill_studio_state(sd))
+                return
+            if path == "/api/apps":
+                if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
+                    self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
+                    return
+                self._send_json(200, collect_app_consent_state(sd))
                 return
             if path == "/api/skills/export":
                 if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
@@ -1370,6 +1670,113 @@ def create_control_center_server(
                 res = reset_metrics(sd)
                 audit.append("L1", "control_center_ui", "metrics", "reset", "METRICS_RESET", {})
                 self._send_json(200, res)
+                return
+
+            if path == "/api/apps/consent":
+                decision = str(body.get("decision") or "").strip().lower()
+                scope = str(body.get("scope") or "").strip().lower()
+                if decision not in {"allow", "deny"}:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "status": "INVALID_CONSENT_DECISION",
+                            "detail": f"decision must be 'allow' or 'deny' (got '{decision}').",
+                        },
+                    )
+                    return
+                if scope not in {"session", "persistent"}:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "status": "INVALID_CONSENT_SCOPE",
+                            "detail": f"scope must be 'session' or 'persistent' (got '{scope}').",
+                        },
+                    )
+                    return
+                is_tray = self._has_valid_tray_auth()
+                granted_by = "tray" if is_tray else "control_center"
+                actor = "tray_ui" if is_tray else "control_center_ui"
+                request_id = str(body.get("requestId") or "").strip() or None
+                hwnd = str(body.get("hwnd") or "").strip() or None
+                try:
+                    pid_val = int(body.get("pid") or 0)
+                except (TypeError, ValueError):
+                    pid_val = 0
+                raw_exe = body.get("exePath") if body.get("exePath") is not None else body.get("exe")
+                exe_path = str(raw_exe).strip() if raw_exe is not None else ""
+                res = app_consent.decide_consent(
+                    sd,
+                    request_id=request_id,
+                    hwnd=hwnd,
+                    pid=pid_val,
+                    exe_path=exe_path or None,
+                    decision=decision,
+                    scope=scope,
+                    granted_by=granted_by,
+                    ipc_caller=cu._try_ipc,
+                )
+                audit.append(
+                    "L2",
+                    actor,
+                    "app_consent",
+                    "app_consent",
+                    str(res.get("status") or "UNKNOWN"),
+                    {
+                        "requestId": request_id,
+                        "pid": pid_val,
+                        "decision": decision,
+                        "scope": scope,
+                        "grantedBy": granted_by,
+                        "ok": bool(res.get("ok")),
+                        "detail": str(res.get("detail") or "")[:240],
+                    },
+                )
+                self._send_json(200 if res.get("ok") else 409, res)
+                return
+
+            if path == "/api/apps/revoke":
+                is_tray = self._has_valid_tray_auth()
+                actor = "tray_ui" if is_tray else "control_center_ui"
+                grant_id = str(body.get("grantId") or "").strip() or None
+                exe = str(body.get("exe") or "").strip() or None
+                aumid = str(body.get("aumid") or "").strip() or None
+                publisher = str(body.get("publisher") or "").strip() or None
+                all_session = bool(body.get("allSession", False))
+                clear_pending = bool(body.get("clearPending", False))
+                res = app_consent.revoke_consent(
+                    sd,
+                    grant_id=grant_id,
+                    exe=exe,
+                    aumid=aumid,
+                    publisher=publisher,
+                    all_session=all_session,
+                    clear_pending=clear_pending,
+                    ipc_caller=cu._try_ipc,
+                )
+                try:
+                    removed_count = int(res.get("removedCount") or 0)
+                except (TypeError, ValueError):
+                    removed_count = 0
+                audit.append(
+                    "L1",
+                    actor,
+                    "app_consent",
+                    "revoke_app",
+                    str(res.get("status") or "UNKNOWN"),
+                    {
+                        "grantId": grant_id,
+                        "exe": exe,
+                        "aumid": aumid,
+                        "publisher": publisher,
+                        "allSession": all_session,
+                        "clearPending": clear_pending,
+                        "removedCount": removed_count,
+                        "ok": bool(res.get("ok")),
+                    },
+                )
+                self._send_json(200 if res.get("ok") else 409, res)
                 return
 
             if path == "/api/skills/trace/start":

@@ -85,12 +85,14 @@ internal static class Program
         private readonly ToolStripMenuItem _headerItem;
         private readonly ToolStripMenuItem _openItem;
         private readonly ToolStripMenuItem _skillStudioItem;
+        private readonly ToolStripMenuItem _appsItem;
         private readonly ToolStripMenuItem _safeItem;
         private readonly ToolStripMenuItem _turboItem;
         private readonly ToolStripMenuItem _unresItem;
         private readonly ToolStripMenuItem _killToggleItem;
         private readonly ToolStripMenuItem _auraItem;
         private readonly AuraController _aura;
+        private readonly HashSet<string> _notifiedConsentIds = new(StringComparer.OrdinalIgnoreCase);
 
         private string _currentMode = "strict";
         private bool _isKilled;
@@ -99,6 +101,7 @@ internal static class Program
         private int _idleTicks;
         private IntPtr _currentHIcon = IntPtr.Zero;
         private Icon? _currentIcon;
+        private bool _balloonOpensApps = false;
 
         public TrayAppContext(string stateDir, string? explicitUrl, bool stayOpen)
         {
@@ -110,6 +113,7 @@ internal static class Program
             _headerItem = new ToolStripMenuItem("Local-First Computer Use") { Enabled = false };
             _openItem = new ToolStripMenuItem("Mở Control Center (Dashboard)", null, (_, _) => OpenDashboard());
             _skillStudioItem = new ToolStripMenuItem("Mở Skill Studio (Ghi & Biên dịch)", null, (_, _) => OpenDashboard("skills"));
+            _appsItem = new ToolStripMenuItem("Quyền ứng dụng (App Consent)", null, (_, _) => OpenDashboard("apps"));
             _safeItem = new ToolStripMenuItem("Chế độ An Toàn (Safe)", null, async (_, _) => await PostModeAsync("strict"));
             _turboItem = new ToolStripMenuItem("Chế độ Turbo (Nhanh, vẫn khóa L3)", null, async (_, _) => await PostModeAsync("turbo"));
             _unresItem = new ToolStripMenuItem("Chế độ Toàn Quyền (30 phút)", null, async (_, _) => await PostModeAsync("unrestricted", 30));
@@ -127,6 +131,7 @@ internal static class Program
             menu.Items.Add(_headerItem);
             menu.Items.Add(_openItem);
             menu.Items.Add(_skillStudioItem);
+            menu.Items.Add(_appsItem);
             menu.Items.Add(_auraItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_safeItem);
@@ -147,6 +152,11 @@ internal static class Program
             {
                 if (e.Button == MouseButtons.Left)
                     OpenDashboard();
+            };
+            _notifyIcon.BalloonTipClicked += (_, _) =>
+            {
+                if (_balloonOpensApps)
+                    OpenDashboard("apps");
             };
 
             RefreshState();
@@ -235,6 +245,26 @@ internal static class Program
                 string? exp = (isUnres && autoRevertMin is > 0)
                     ? DateTime.UtcNow.AddMinutes(autoRevertMin.Value).ToString("O")
                     : null;
+
+                // Preserve existing watchdog, inputGap and appRules properties when rewriting the profile.
+                var preserved = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+                try
+                {
+                    if (File.Exists(path))
+                    {
+                        using var existingDoc = JsonDocument.Parse(File.ReadAllText(path));
+                        if (existingDoc.RootElement.ValueKind == JsonValueKind.Object)
+                        {
+                            foreach (string key in new[] { "watchdog", "inputGap", "appRules" })
+                            {
+                                if (existingDoc.RootElement.TryGetProperty(key, out var prop) && prop.ValueKind == JsonValueKind.Object)
+                                    preserved[key] = prop.Clone();
+                            }
+                        }
+                    }
+                }
+                catch { }
+
                 var obj = new Dictionary<string, object?>
                 {
                     ["mode"] = mode,
@@ -244,6 +274,10 @@ internal static class Program
                     ["allowAllBrowserTabs"] = false,
                     ["revertOnReboot"] = true
                 };
+                foreach (var kv in preserved)
+                {
+                    obj[kv.Key] = kv.Value;
+                }
                 if (isUnres)
                 {
                     obj["bootSessionMs"] = bootMs;
@@ -324,6 +358,111 @@ internal static class Program
             catch { }
         }
 
+        private List<string> ReadPendingConsentIdsFromFile()
+        {
+            var ids = new List<string>();
+            try
+            {
+                string consentPath = Path.Combine(_stateDir, "app_consent.json");
+                if (!File.Exists(consentPath))
+                    return ids;
+                using var doc = JsonDocument.Parse(File.ReadAllText(consentPath));
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                    return ids;
+                if (doc.RootElement.TryGetProperty("pending", out var pending) && pending.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in pending.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.Object)
+                            continue;
+                        if (item.TryGetProperty("requestId", out var rid) && rid.ValueKind == JsonValueKind.String)
+                        {
+                            string? id = rid.GetString();
+                            if (!string.IsNullOrWhiteSpace(id))
+                                ids.Add(id!.Trim());
+                        }
+                    }
+                }
+            }
+            catch { }
+            return ids;
+        }
+
+        private List<string> ReadPendingConsentIds()
+        {
+            List<string>? ids = null;
+            try
+            {
+                var (url, _, csrf) = ReadControlCenterMeta();
+                if (!string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(csrf))
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
+                    using var req = new HttpRequestMessage(HttpMethod.Get, $"{url}/api/state");
+                    req.Headers.Add("X-CU-TRAY-AUTH", csrf);
+                    using var resp = _http.Send(req, HttpCompletionOption.ResponseContentRead, cts.Token);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        string raw = resp.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
+                        using var doc = JsonDocument.Parse(raw);
+                        if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                            doc.RootElement.TryGetProperty("appConsentSummary", out var summary) &&
+                            summary.ValueKind == JsonValueKind.Object)
+                        {
+                            ids = new List<string>();
+                            if (summary.TryGetProperty("pendingRequestIds", out var pids) && pids.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var item in pids.EnumerateArray())
+                                {
+                                    if (item.ValueKind == JsonValueKind.String)
+                                    {
+                                        string? id = item.GetString();
+                                        if (!string.IsNullOrWhiteSpace(id))
+                                            ids.Add(id!.Trim());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            if (ids != null)
+                return ids;
+            return ReadPendingConsentIdsFromFile();
+        }
+
+        private void UpdateAppsConsentState(List<string> pendingIds)
+        {
+            int pendingCount = pendingIds.Count;
+            _appsItem.Text = pendingCount > 0
+                ? $"Quyền ứng dụng ({pendingCount} chờ duyệt)"
+                : "Quyền ứng dụng (App Consent)";
+
+            bool hasNew = false;
+            foreach (string id in pendingIds)
+            {
+                if (!string.IsNullOrWhiteSpace(id) && !_notifiedConsentIds.Contains(id))
+                {
+                    hasNew = true;
+                    break;
+                }
+            }
+            if (!hasNew)
+                return;
+
+            foreach (string id in pendingIds)
+            {
+                if (!string.IsNullOrWhiteSpace(id))
+                    _notifiedConsentIds.Add(id);
+            }
+            _balloonOpensApps = true;
+            _notifyIcon.ShowBalloonTip(
+                5000,
+                "Yêu cầu quyền ứng dụng",
+                $"Có {pendingCount} ứng dụng đang chờ xác nhận trong Control Center.",
+                ToolTipIcon.Info);
+        }
+
         private void RefreshState()
         {
             _isKilled = File.Exists(Path.Combine(_stateDir, "KILL_SWITCH"));
@@ -378,6 +517,8 @@ internal static class Program
                 _lastVisualKey = visKey;
                 UpdateBadgeIcon(visKey);
             }
+
+            UpdateAppsConsentState(ReadPendingConsentIds());
 
             if (!_stayOpen)
             {

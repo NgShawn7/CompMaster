@@ -9,7 +9,7 @@ def register(registry: McpRegistry) -> None:
     registry.register_tool(
         ToolSpec(
             name="cu_status",
-            description="Check daemon/watchdog/policy status, active client leases, KILL_SWITCH latch, and token telemetry summary. Does not auto-start unless auto_start=true.",
+            description="Check daemon/watchdog/policy status, effective appRules & pending app consents, active client leases, KILL_SWITCH latch, and token telemetry summary. Does not auto-start unless auto_start=true.",
             input_schema={
                 "type": "object",
                 "properties": {
@@ -64,16 +64,39 @@ def register(registry: McpRegistry) -> None:
     registry.register_tool(
         ToolSpec(
             name="cu_control",
-            description="Control safety latch & privileges: emergency kill, resume, resume_kill (requires approved=true), set_profile, or 1-click UAC elevate (for High-integrity Admin apps like inside Task Manager).",
+            description="Control safety latch, privileges, and per-app consent: emergency kill, resume, resume_kill (requires approved=true), set_profile, 1-click UAC elevate, list_apps, app_consent (allow/deny requires approved=true), or revoke_app.",
             input_schema={
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["kill", "resume", "resume_kill", "set_profile", "elevate"]},
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "kill",
+                            "resume",
+                            "resume_kill",
+                            "set_profile",
+                            "elevate",
+                            "list_apps",
+                            "app_consent",
+                            "revoke_app",
+                        ],
+                    },
                     "mode": {"type": "string", "enum": ["strict", "turbo", "unrestricted"]},
                     "auto_revert_minutes": {"type": "integer", "description": "Optional auto-revert timer in minutes when mode='unrestricted' (default 30; 0 disables timer)."},
                     "revert_on_reboot": {"type": "boolean", "default": True, "description": "When mode='unrestricted', revert back to strict after Windows reboot (default true)."},
                     "approved": {"type": "boolean"},
                     "reset_kill": {"type": "boolean"},
+                    "decision": {"type": "string", "enum": ["allow", "deny"], "description": "Consent decision for action='app_consent'."},
+                    "scope": {"type": "string", "enum": ["session", "persistent"], "description": "Consent scope for action='app_consent' (default 'session')."},
+                    "request_id": {"type": "string", "description": "Pending consent requestId from CONSENT_REQUIRED detail for action='app_consent'."},
+                    "grant_id": {"type": "string", "description": "Grant ID to revoke for action='revoke_app'."},
+                    "hwnd": {"type": "string", "description": "Hex HWND of the target app window."},
+                    "pid": {"type": "integer", "description": "Target process PID."},
+                    "exe": {"type": "string", "description": "Target executable path (or normalized exe filter for revoke_app)."},
+                    "aumid": {"type": "string", "description": "Optional AUMID filter for revoke_app."},
+                    "publisher": {"type": "string", "description": "Optional publisher filter for revoke_app."},
+                    "all_session": {"type": "boolean", "description": "Revoke all session-scoped grants (for action='revoke_app')."},
+                    "clear_pending": {"type": "boolean", "description": "Also clear matching pending consent requests (for action='revoke_app')."},
                 },
                 "required": ["action"],
             },

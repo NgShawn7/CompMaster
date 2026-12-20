@@ -36,6 +36,7 @@ from daemon.skill_compiler import (  # noqa: E402
 )
 from daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
 from daemon.tier2_vision import get_grounding_status_public  # noqa: E402
+import app_consent  # noqa: E402
 from policy_profile import load_policy_profile, write_local_policy_profile  # noqa: E402
 from token_telemetry import (  # noqa: E402
     compact_summary,
@@ -388,6 +389,9 @@ class WindowsDesktopBackend:
         wd_pid_f = state_dir / "watchdog.pid"
         dm_pid_f = state_dir / "daemon.pid"
         live_leases = lifecycle.list_live_client_leases(state_dir, prune_dead=True)
+        apps_state = app_consent.list_apps_state(state_dir, ipc_caller=cu._try_ipc)
+        app_grants = apps_state.get("grants") if isinstance(apps_state.get("grants"), list) else []
+        app_pending = apps_state.get("pending") if isinstance(apps_state.get("pending"), list) else []
         out = {
             "ok": boot_err is None,
             "stateDir": str(state_dir),
@@ -395,6 +399,10 @@ class WindowsDesktopBackend:
             "daemonInfo": ping_res,
             "policyProfile": profile,
             "inputGap": profile.get("inputGap"),
+            "appRules": profile.get("appRules"),
+            "pendingConsentCount": len(app_pending),
+            "activeAppGrantsCount": len(app_grants),
+            "consentTampered": bool(apps_state.get("consentTampered", False)),
             "watchdogPid": int(wd_pid_f.read_text(encoding="utf-8-sig").strip()) if wd_pid_f.exists() else None,
             "daemonPid": int(dm_pid_f.read_text(encoding="utf-8-sig").strip()) if dm_pid_f.exists() else None,
             "activeClients": len(live_leases),
@@ -928,6 +936,92 @@ class WindowsDesktopBackend:
             res = lifecycle.trigger_uac_elevation(self.root_dir, profile=mode, state_dir=state_dir)
             audit.append("L2", "cu_mcp", "system", "elevate", res.get("status", "UNKNOWN"), {"profile": mode})
             return res, not res.get("ok", False)
+
+        if act == "list_apps":
+            res = app_consent.list_apps_state(state_dir, ipc_caller=cu._try_ipc)
+            audit.append(
+                "L0",
+                "cu_mcp",
+                "app_consent",
+                "list_apps",
+                str(res.get("status") or "UNKNOWN"),
+                {
+                    "grants": len(res.get("grants") or []),
+                    "pending": len(res.get("pending") or []),
+                    "consentTampered": bool(res.get("consentTampered", False)),
+                },
+            )
+            return res, not bool(res.get("ok", False))
+
+        if act == "revoke_app":
+            res = app_consent.revoke_consent(
+                state_dir,
+                grant_id=args.get("grant_id"),
+                exe=args.get("exe"),
+                aumid=args.get("aumid"),
+                publisher=args.get("publisher"),
+                all_session=bool(args.get("all_session", False)),
+                clear_pending=bool(args.get("clear_pending", False)),
+                ipc_caller=cu._try_ipc,
+            )
+            audit.append(
+                "L1",
+                "cu_mcp",
+                "app_consent",
+                "revoke_app",
+                str(res.get("status") or "UNKNOWN"),
+                {
+                    "grantId": args.get("grant_id"),
+                    "exe": args.get("exe"),
+                    "removedCount": res.get("removedCount", 0),
+                    "remainingCount": res.get("remainingCount", 0),
+                },
+            )
+            return res, not bool(res.get("ok", False))
+
+        if act == "app_consent":
+            if not approved:
+                audit.append(
+                    "L2",
+                    "cu_mcp",
+                    "app_consent",
+                    "app_consent",
+                    "HALTED_L2_CONFIRM_REQUIRED",
+                    {"requestId": args.get("request_id"), "decision": args.get("decision"), "scope": args.get("scope")},
+                )
+                return {
+                    "ok": False,
+                    "status": "HALTED_L2_CONFIRM_REQUIRED",
+                    "detail": "Approving or denying per-app consent via MCP requires explicit user confirmation (approved=true) or direct approval in the Control Center / System Tray.",
+                }, True
+            decision = str(args.get("decision") or "allow").strip().lower()
+            scope = str(args.get("scope") or "session").strip().lower()
+            res = app_consent.decide_consent(
+                state_dir,
+                request_id=args.get("request_id"),
+                hwnd=args.get("hwnd"),
+                pid=int(args.get("pid") or 0),
+                exe_path=args.get("exe"),
+                decision=decision,
+                scope=scope,
+                granted_by="mcp_approved",
+                ipc_caller=cu._try_ipc,
+            )
+            audit.append(
+                "L2",
+                "cu_mcp",
+                "app_consent",
+                "app_consent",
+                str(res.get("status") or "UNKNOWN"),
+                {
+                    "requestId": args.get("request_id"),
+                    "decision": decision,
+                    "scope": scope,
+                    "exe": args.get("exe"),
+                    "grantId": (res.get("grant") or {}).get("grantId") if isinstance(res.get("grant"), dict) else None,
+                },
+            )
+            return res, not bool(res.get("ok", False))
 
         return {"ok": False, "status": "UNKNOWN_CONTROL_ACTION", "detail": act}, True
 

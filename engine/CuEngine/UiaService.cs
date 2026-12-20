@@ -975,6 +975,12 @@ internal static class UiaService
             return Refused("DENIED_L3", "L3_SENSITIVE_WINDOW blocked by native engine.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
+        // 4b. Per-app consent store / appRules enforcement
+        if (!AppConsentService.ValidateWindowAccess(req.StateDir, hwnd, (int)actualPid, $"act:{req.Action}", out string consentStatus, out string consentDetail, out _))
+        {
+            return Refused(consentStatus, consentDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+        }
+
         // 5. Atomic target element re-validation BEFORE full-tree pre-scan (skips wasted scans on drift/disabled)
         var target = FindTargetElement(window, req);
         if (target == null)

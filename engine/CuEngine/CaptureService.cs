@@ -757,6 +757,10 @@ public static class CaptureService
         {
             return new CaptureResultDto(false, pipStatus, winDto, "None", false, 0, 0, null, "", new List<DetectedBoxDto>(), Math.Round(sw.Elapsed.TotalMilliseconds, 2), pipDetail);
         }
+        if (!AppConsentService.ValidateWindowAccess(req.StateDir, hwnd, winDto.Pid, "capture", out string captureConsentStatus, out string captureConsentDetail, out _))
+        {
+            return new CaptureResultDto(false, captureConsentStatus, winDto, "None", false, 0, 0, null, "", new List<DetectedBoxDto>(), Math.Round(sw.Elapsed.TotalMilliseconds, 2), captureConsentDetail);
+        }
         if (!TryCaptureWindowBgra(hwnd, out byte[] bgra, out int imgW, out int imgH, out RectDto winRect, out int clientTopOffset, out string backend, out bool borderlessApplied, out string wgcDiag))
         {
             return new CaptureResultDto(false, "CAPTURE_FAILED", winDto, backend, borderlessApplied, 0, 0, null, "", new List<DetectedBoxDto>(), Math.Round(sw.Elapsed.TotalMilliseconds, 2), "WGC, PrintWindow, and BitBlt capture failed.", null, clientTopOffset, wgcDiag);
@@ -903,6 +907,9 @@ public static class CaptureService
         WindowDto winDto = UiaService.BuildWindowDto(window);
         if (PolicyGuard.IsL3Window(winDto.ProcessName, winDto.Title, req.StateDir))
             return VisionRefused("DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "L3 sensitive window blocked.");
+
+        if (!AppConsentService.ValidateWindowAccess(req.StateDir, hwnd, (int)actualPid, $"vision:{req.Action}", out string visionConsentStatus, out string visionConsentDetail, out _))
+            return VisionRefused(visionConsentStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), visionConsentDetail);
 
         if (!TryCaptureWindowBgra(hwnd, out byte[] preBgra, out int imgW, out int imgH, out RectDto winRect, out _, out _, out _, out _))
             return VisionRefused("CAPTURE_FAILED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Failed to capture live pixels for visual TOCTOU check.");

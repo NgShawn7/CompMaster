@@ -449,10 +449,15 @@ internal static class MouseService
         if (!ValidatePointSafety(req.X, req.Y, explicitHwnd, req.ExpectedPid, req.StateDir, out IntPtr rootHwnd, out string s1, out string d1))
             return RefusedMouse(s1, d1, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
 
+        if (!AppConsentService.ValidateWindowAccess(req.StateDir, rootHwnd, 0, $"mouse:{req.Action}", out string consentStatus, out string consentDetail, out _))
+            return RefusedMouse(consentStatus, consentDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+
         if (norm == "drag")
         {
-            if (!ValidatePointSafety(req.EndX, req.EndY, explicitHwnd, req.ExpectedPid, req.StateDir, out _, out string s2, out string d2))
+            if (!ValidatePointSafety(req.EndX, req.EndY, explicitHwnd, req.ExpectedPid, req.StateDir, out IntPtr endRootHwnd, out string s2, out string d2))
                 return RefusedMouse(s2, d2, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+            if (!AppConsentService.ValidateWindowAccess(req.StateDir, endRootHwnd, 0, $"mouse:{req.Action}", out string endConsentStatus, out string endConsentDetail, out _))
+                return RefusedMouse(endConsentStatus, endConsentDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         if (req.RequireForeground && rootHwnd != IntPtr.Zero)

@@ -32,7 +32,8 @@ internal sealed record PolicyProfileConfig(
     string? ExpiresAtUtc = null,
     long? BootSessionMs = null,
     bool RevertOnReboot = true,
-    InputGapPolicySettings? InputGap = null
+    InputGapPolicySettings? InputGap = null,
+    AppRulesPolicySettings? AppRules = null
 )
 {
     public bool IsTurbo => string.Equals(Mode, "turbo", StringComparison.OrdinalIgnoreCase);
@@ -43,6 +44,8 @@ internal sealed record PolicyProfileConfig(
     public bool EffectiveAllowAllBrowserTabs => AllowAllBrowserTabs ?? false;
     public InputGapPolicySettings EffectiveInputGap =>
         PolicyProfile.NormalizeInputGap(InputGap, File.Exists(PolicyProfile.SystemProfilePath));
+    public AppRulesPolicySettings EffectiveAppRules =>
+        PolicyProfile.NormalizeAppRules(AppRules, File.Exists(PolicyProfile.SystemProfilePath));
 }
 
 internal static class PolicyProfile
@@ -115,6 +118,87 @@ internal static class PolicyProfile
             ActivateMaxWaitMs = activateMaxWaitMs,
             InputQuietMs = inputQuietMs,
             InputMaxWaitMs = inputMaxWaitMs
+        };
+    }
+
+    private static string? TrimToNull(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        return value.Trim();
+    }
+
+    internal static AppRulesPolicySettings NormalizeAppRules(AppRulesPolicySettings? raw, bool systemProfileExists)
+    {
+        var cfg = raw ?? new AppRulesPolicySettings();
+
+        string defaultAccess;
+        string rawDefault = cfg.DefaultAppAccess;
+        if (string.IsNullOrWhiteSpace(rawDefault))
+        {
+            defaultAccess = "allow";
+        }
+        else
+        {
+            string v = rawDefault.Trim().ToLowerInvariant();
+            defaultAccess = v is "allow" or "prompt" or "deny" ? v : "prompt";
+        }
+
+        // Env override applies ONLY when the ProgramData admin profile is absent.
+        if (!systemProfileExists)
+        {
+            string? envAccess = Environment.GetEnvironmentVariable("CU_DEFAULT_APP_ACCESS");
+            if (!string.IsNullOrWhiteSpace(envAccess))
+            {
+                string v = envAccess.Trim().ToLowerInvariant();
+                if (v is "allow" or "prompt" or "deny")
+                    defaultAccess = v;
+            }
+        }
+
+        var normalizedRules = new List<AppRuleEntryDto>();
+        if (cfg.Rules != null)
+        {
+            foreach (var rule in cfg.Rules)
+            {
+                if (rule == null || rule.Match == null)
+                    continue;
+                var match = rule.Match;
+                string? aumid = TrimToNull(match.Aumid);
+                string? exe = TrimToNull(match.Exe);
+                string? publisher = TrimToNull(match.Publisher);
+                string? product = TrimToNull(match.Product);
+                string? sha256 = TrimToNull(match.Sha256)?.ToLowerInvariant();
+                if (aumid == null && exe == null && publisher == null && product == null && sha256 == null)
+                    continue;
+
+                string accessRaw = (rule.Access ?? string.Empty).Trim().ToLowerInvariant();
+                string access = accessRaw is "allow" or "deny" or "prompt" ? accessRaw : "prompt";
+
+                normalizedRules.Add(new AppRuleEntryDto
+                {
+                    Id = TrimToNull(rule.Id),
+                    Match = new AppRuleMatchDto
+                    {
+                        Aumid = aumid,
+                        Exe = exe,
+                        Publisher = publisher,
+                        Product = product,
+                        Sha256 = sha256
+                    },
+                    Access = access,
+                    Launch = rule.Launch
+                });
+            }
+        }
+
+        return new AppRulesPolicySettings
+        {
+            DefaultAppAccess = defaultAccess,
+            AllowPersistentApproval = cfg.AllowPersistentApproval,
+            AllowUnsignedPersistent = cfg.AllowUnsignedPersistent,
+            RequireInteractiveConsent = cfg.RequireInteractiveConsent,
+            Rules = normalizedRules
         };
     }
 
@@ -192,7 +276,19 @@ internal static class PolicyProfile
                         expired = true;
                 }
                 if (expired)
-                    finalProfile = DefaultStrict;
+                {
+                    // Preserve Watchdog, InputGap and AppRules while reverting to safe strict defaults.
+                    finalProfile = finalProfile with
+                    {
+                        Mode = "strict",
+                        AllowL2WithoutApproval = false,
+                        AllowL3Targets = false,
+                        AllowUnrestrictedTier0 = false,
+                        AllowAllBrowserTabs = false,
+                        ExpiresAtUtc = null,
+                        BootSessionMs = null
+                    };
+                }
             }
 
             lock (s_cacheLock)

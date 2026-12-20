@@ -27,6 +27,14 @@ DEFAULT_INPUT_GAP_CONFIG: Dict[str, Any] = {
     "inputMaxWaitMs": 1200,
 }
 
+DEFAULT_APP_RULES_CONFIG: Dict[str, Any] = {
+    "defaultAppAccess": "allow",
+    "allowPersistentApproval": True,
+    "allowUnsignedPersistent": False,
+    "requireInteractiveConsent": False,
+    "rules": [],
+}
+
 _BOOT_DRIFT_TOLERANCE_MS = 120_000
 
 
@@ -81,6 +89,87 @@ def _normalize_input_gap(raw: Any) -> Dict[str, Any]:
         "activateMaxWaitMs": activate_max_wait_ms,
         "inputQuietMs": input_quiet_ms,
         "inputMaxWaitMs": input_max_wait_ms,
+    }
+
+
+def _normalize_app_rules(raw: Any) -> Dict[str, Any]:
+    """Normalize per-app consent/enterprise appRules with 1-to-1 parity to PolicyProfile.cs."""
+    data = raw if isinstance(raw, dict) else {}
+
+    default_raw = data.get("defaultAppAccess")
+    if default_raw is None:
+        default_access = "allow"
+    else:
+        d = str(default_raw).strip().lower()
+        if not d:
+            default_access = "allow"
+        elif d in {"allow", "prompt", "deny"}:
+            default_access = d
+        else:
+            default_access = "prompt"
+
+    # Env override applies ONLY when the ProgramData admin profile is absent.
+    if not get_system_profile_path().exists():
+        env_access = (os.environ.get("CU_DEFAULT_APP_ACCESS") or "").strip().lower()
+        if env_access in {"allow", "prompt", "deny"}:
+            default_access = env_access
+
+    def _bool_opt(key: str, default: bool) -> bool:
+        val = data.get(key)
+        return val if isinstance(val, bool) else default
+
+    def _clean_str(val: Any) -> Optional[str]:
+        if val is None:
+            return None
+        s = str(val).strip()
+        return s or None
+
+    rules_out: list[Dict[str, Any]] = []
+    raw_rules = data.get("rules")
+    if isinstance(raw_rules, list):
+        for entry in raw_rules:
+            if not isinstance(entry, dict):
+                continue
+            match = entry.get("match")
+            if not isinstance(match, dict):
+                continue
+            aumid = _clean_str(match.get("aumid"))
+            exe = _clean_str(match.get("exe"))
+            publisher = _clean_str(match.get("publisher"))
+            product = _clean_str(match.get("product"))
+            sha256 = _clean_str(match.get("sha256"))
+            if sha256 is not None:
+                sha256 = sha256.lower()
+            if aumid is None and exe is None and publisher is None and product is None and sha256 is None:
+                continue
+            access_raw = entry.get("access")
+            access = str(access_raw).strip().lower() if access_raw is not None else ""
+            if access not in {"allow", "deny", "prompt"}:
+                access = "prompt"
+            launch = entry.get("launch")
+            if not isinstance(launch, bool):
+                launch = None
+            rules_out.append(
+                {
+                    "id": _clean_str(entry.get("id")),
+                    "match": {
+                        "aumid": aumid,
+                        "exe": exe,
+                        "publisher": publisher,
+                        "product": product,
+                        "sha256": sha256,
+                    },
+                    "access": access,
+                    "launch": launch,
+                }
+            )
+
+    return {
+        "defaultAppAccess": default_access,
+        "allowPersistentApproval": _bool_opt("allowPersistentApproval", True),
+        "allowUnsignedPersistent": _bool_opt("allowUnsignedPersistent", False),
+        "requireInteractiveConsent": _bool_opt("requireInteractiveConsent", False),
+        "rules": rules_out,
     }
 
 
@@ -180,6 +269,7 @@ def _normalize_profile(
     wd_raw = data.get("watchdog") if isinstance(data.get("watchdog"), dict) else {}
     watchdog = {**DEFAULT_WATCHDOG_CONFIG, **wd_raw}
     input_gap = _normalize_input_gap(data.get("inputGap"))
+    app_rules = _normalize_app_rules(data.get("appRules"))
 
     # If auto-reverted back to strict, ignore stale unrestricted booleans
     if auto_reverted:
@@ -205,6 +295,7 @@ def _normalize_profile(
         "autoRevertedReason": auto_reverted,
         "watchdog": watchdog,
         "inputGap": input_gap,
+        "appRules": app_rules,
         "source": source,
     }
 
@@ -235,7 +326,12 @@ def load_policy_profile(state_dir: Optional[Path] = None) -> Dict[str, Any]:
                 if prof.get("autoRevertedReason"):
                     # Persist the safe revert cleanly on disk so all components see strict immediately
                     try:
-                        _write_strict_file(local_path, prof.get("watchdog"), prof.get("inputGap"))
+                        _write_strict_file(
+                            local_path,
+                            prof.get("watchdog"),
+                            prof.get("inputGap"),
+                            prof.get("appRules"),
+                        )
                     except OSError:
                         pass
                 return prof
@@ -245,19 +341,41 @@ def load_policy_profile(state_dir: Optional[Path] = None) -> Dict[str, Any]:
     return _normalize_profile(None, "default_strict")
 
 
+def _read_valid_profile_file(target: Path) -> Dict[str, Any]:
+    try:
+        if target.exists():
+            parsed = json.loads(target.read_text(encoding="utf-8-sig"))
+            if isinstance(parsed, dict):
+                return parsed
+    except Exception:
+        pass
+    return {}
+
+
+def _pick_preserved(existing_val: Any, fallback: Any, default: Dict[str, Any]) -> Dict[str, Any]:
+    if isinstance(existing_val, dict):
+        return existing_val
+    if isinstance(fallback, dict):
+        return fallback
+    return dict(default)
+
+
 def _write_strict_file(
     target: Path,
     watchdog: Optional[Dict[str, Any]] = None,
     input_gap: Optional[Dict[str, Any]] = None,
+    app_rules: Optional[Dict[str, Any]] = None,
 ) -> None:
+    existing = _read_valid_profile_file(target)
     payload = {
         "mode": "strict",
         "allowL2WithoutApproval": False,
         "allowL3Targets": False,
         "allowUnrestrictedTier0": False,
         "allowAllBrowserTabs": False,
-        "watchdog": watchdog or dict(DEFAULT_WATCHDOG_CONFIG),
-        "inputGap": input_gap or dict(DEFAULT_INPUT_GAP_CONFIG),
+        "watchdog": _pick_preserved(existing.get("watchdog"), watchdog, DEFAULT_WATCHDOG_CONFIG),
+        "inputGap": _pick_preserved(existing.get("inputGap"), input_gap, DEFAULT_INPUT_GAP_CONFIG),
+        "appRules": _pick_preserved(existing.get("appRules"), app_rules, DEFAULT_APP_RULES_CONFIG),
     }
     target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
@@ -281,6 +399,7 @@ def write_local_policy_profile(
 
     target = Path(state_dir) / "policy_profile.json"
     target.parent.mkdir(parents=True, exist_ok=True)
+    existing = _read_valid_profile_file(target)
 
     is_turbo = norm == "turbo"
     is_unrestricted = norm == "unrestricted"
@@ -290,7 +409,21 @@ def write_local_policy_profile(
         "allowL3Targets": is_unrestricted,
         "allowUnrestrictedTier0": is_unrestricted,
         "allowAllBrowserTabs": False,
-        "watchdog": dict(DEFAULT_WATCHDOG_CONFIG),
+        "watchdog": (
+            existing.get("watchdog")
+            if isinstance(existing.get("watchdog"), dict)
+            else dict(DEFAULT_WATCHDOG_CONFIG)
+        ),
+        "inputGap": (
+            existing.get("inputGap")
+            if isinstance(existing.get("inputGap"), dict)
+            else dict(DEFAULT_INPUT_GAP_CONFIG)
+        ),
+        "appRules": (
+            existing.get("appRules")
+            if isinstance(existing.get("appRules"), dict)
+            else dict(DEFAULT_APP_RULES_CONFIG)
+        ),
     }
 
     if is_unrestricted:

@@ -17,7 +17,7 @@ from policy_profile import load_policy_profile
 _VALUE_FLAGS = {"--val", "--app", "--hwnd", "--limit", "--state-dir", "--rect", "--pad", "--max-dim", "--out", "--args", "--name", "--trace-ids", "--min-runs", "--desc", "--mode", "--exe", "--repeat", "--interval-ms", "--tab-id", "--x", "--y", "--end-x", "--end-y", "--delta", "--steps", "--working-dir", "--since-hours", "--ground"}
 _BOOL_FLAGS = {"--approved", "--overwrite", "--require-foreground", "--diff", "--verify", "--vision", "--som", "--kill-apps", "--browser", "--no-activate", "--reset-kill", "--horizontal", "--global", "--include-shell", "--dashboard", "--open", "-h", "--help"}
 _PROTECTED_STATE_RE = re.compile(
-    r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|KILL_SWITCH|PAUSED_FOR_HUMAN|latest\.json|pip_session\.json|policy_profile\.json|watchdog\.pid|control_center\.json|mcp_http\.token|snapshots[\\/]|skills[\\/]|traces[\\/]",
+    r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|KILL_SWITCH|PAUSED_FOR_HUMAN|latest\.json|pip_session\.json|app_consent\.json|policy_profile\.json|watchdog\.pid|control_center\.json|mcp_http\.token|snapshots[\\/]|skills[\\/]|traces[\\/]",
     re.IGNORECASE,
 )
 _WATCHDOG_TAMPER_RE = re.compile(
@@ -29,7 +29,7 @@ _DIRECT_BYPASS_RE = re.compile(
     r"(session\.key|control_center\.json|mcp_http\.token|"
     r"(?:127\.0\.0\.1|localhost|\[::1\]):(?:38451|38452)\b|"
     r"(?:^|[\\/\s\"'])((?:browser_)?ipc[\\/](?:requests|responses))|"
-    r"(?:^|[\\/\s\"'])CuEngine(?:\.exe)?[\"']?\s+(?:act|key-act|vision-act|capture|replay-step|verify-postcondition|pip)\b|"
+    r"(?:^|[\\/\s\"'])CuEngine(?:\.exe)?[\"']?\s+(?:act|key-act|vision-act|capture|replay-step|verify-postcondition|pip|app-consent|app_consent|app-identity|app_identity)\b|"
     r"\b(?:_execute_single_action|clear_paused_for_human|set_paused_for_human)\b|"
     r"\b(?:import\s+cu|from\s+cu\s+import)\b|"
     r"\b(?:from\s+daemon\.(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|import\s+(?:daemon\.)?(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|from\s+(?:skill_compiler|pip_isolation)\s+import)\b)",
@@ -710,7 +710,7 @@ _FILE_PATH_KEYS = {
 _STRICT_PROTECTED_FILE_RE = re.compile(
     r"(?:^|[\\/])(?:control_center\.json|mcp_http\.token|session\.key|policy_profile\.json|"
     r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|"
-    r"KILL_SWITCH|PAUSED_FOR_HUMAN|pip_session\.json|watchdog\.pid|"
+    r"KILL_SWITCH|PAUSED_FOR_HUMAN|pip_session\.json|app_consent\.json|watchdog\.pid|"
     r"\.env(?:\.[^\\/\s]+)?|id_rsa|id_ed25519)$|"
     r"(?:^|[\\/])\.(?:ssh|gnupg|aws|azure|kube)(?:[\\/]|$)|"
     r"\.(?:pem|kdbx|p12|pfx)$",

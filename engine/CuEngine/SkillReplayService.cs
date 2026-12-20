@@ -406,6 +406,12 @@ internal static class SkillReplayService
                 "L3_SENSITIVE_WINDOW blocked by native replay engine.");
         }
 
+        // 5b. Per-app consent store / appRules enforcement
+        if (!AppConsentService.ValidateWindowAccess(req.StateDir, hwnd, 0, $"replay:{req.Action}", out string replayConsentStatus, out string replayConsentDetail, out _))
+        {
+            return new ReplayStepResult(false, replayConsentStatus, "none", false, Math.Round(sw.Elapsed.TotalMilliseconds, 2), replayConsentDetail);
+        }
+
         // 6. Fast-path targeted element lookup
         var (target, strategy) = LocateElementFast(window, winDto.Bounds, req.Locator);
         if (target == null)
@@ -531,7 +537,7 @@ internal static class SkillReplayService
                 case "hotkey":
                 case "type_text":
                 {
-                    if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string fgStatus, out string fgDetail))
+                    if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string fgStatus, out string fgDetail, req.StateDir))
                         return new ReplayStepResult(false, fgStatus, strategy, false, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
                             fgDetail, matchedEl);
                     try { target.SetFocus(); } catch { }

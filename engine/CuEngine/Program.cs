@@ -34,7 +34,7 @@ internal static class Program
         Win32Native.EnablePerMonitorDpiV2();
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("Usage: CuEngine <list-windows|snapshot|act|key-act|mouse-act|launch|vision-act|capture|wait-for|replay-step|verify-postcondition|pip|daemon|bench-phase0|selftest-e2e|selftest-bench-v26|selftest-bench-v27|selftest-keyboard|selftest-mouse|selftest-policy|selftest-input-gap>");
+            Console.Error.WriteLine("Usage: CuEngine <list-windows|snapshot|act|key-act|mouse-act|launch|vision-act|capture|wait-for|replay-step|verify-postcondition|pip|daemon|bench-phase0|selftest-e2e|selftest-bench-v26|selftest-bench-v27|selftest-keyboard|selftest-mouse|selftest-policy|selftest-input-gap|selftest-app-identity>");
             return 1;
         }
 
@@ -339,6 +339,13 @@ internal static class Program
                 var report = InputGapGuard.RunSelfTest();
                 Console.WriteLine(JsonSerializer.Serialize(report, JsonOpts));
                 return 0;
+            }
+
+            case "selftest-app-identity":
+            {
+                var report = AppIdentityService.RunSelfTest();
+                Console.WriteLine(JsonSerializer.Serialize(report, JsonOpts));
+                return report.Ok ? 0 : 3;
             }
 
             default:

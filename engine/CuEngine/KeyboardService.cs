@@ -800,6 +800,17 @@ internal static class KeyboardService
             {
                 return RefusedKey("DENIED_L3", gReason, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
+            IntPtr globalTargetHwnd = Win32Native.GetForegroundWindow();
+            int globalTargetPid = 0;
+            if (globalTargetHwnd != IntPtr.Zero)
+            {
+                Win32Native.GetWindowThreadProcessId(globalTargetHwnd, out uint globalPidU);
+                globalTargetPid = (int)globalPidU;
+            }
+            if (!AppConsentService.ValidateWindowAccess(req.StateDir, globalTargetHwnd, globalTargetPid, $"key:{req.Mode}", out string globalConsentStatus, out string globalConsentDetail, out _))
+            {
+                return RefusedKey(globalConsentStatus, globalConsentDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+            }
             if (gLevel == "L2" && !req.Approved)
             {
                 return RefusedKey("HALTED_L2_CONFIRM_REQUIRED", gReason, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
@@ -857,6 +868,12 @@ internal static class KeyboardService
         if (PolicyGuard.IsL3Window(winProcName, winTitle, req.StateDir))
         {
             return RefusedKey("DENIED_L3", "L3_SENSITIVE_WINDOW blocked by native keyboard engine.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+        }
+
+        // 5b. Per-app consent store / appRules enforcement
+        if (!AppConsentService.ValidateWindowAccess(req.StateDir, hwnd, (int)actualPid, $"key:{req.Mode}", out string consentStatus, out string consentDetail, out _))
+        {
+            return RefusedKey(consentStatus, consentDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         string normMode = (req.Mode ?? string.Empty).Trim().ToLowerInvariant();

@@ -72,6 +72,13 @@ import tier0
 
 DEFAULT_ENGINE = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
 
+_APP_CONSENT_ERROR_CODES = {
+    "CONSENT_REQUIRED",
+    "APP_ACCESS_DENIED",
+    "APP_CONSENT_DENIED",
+    "APP_CONSENT_TAMPERED",
+}
+
 
 def get_state_dir() -> Path:
     env = os.environ.get("CU_STATE_DIR")
@@ -827,6 +834,18 @@ def _capture_and_fuse_tier2(
             cap_res = _run_engine(cli_args)
 
         if not cap_res.get("ok"):
+            cap_status = str(cap_res.get("status") or "CAPTURE_FAILED")
+            if cap_status in _APP_CONSENT_ERROR_CODES:
+                consent_detail = cap_res.get("detail") or cap_res.get("error") or "App consent denied."
+                return {
+                    "ok": False,
+                    "status": cap_status,
+                    "detail": consent_detail,
+                    "error": consent_detail,
+                    "effect": cap_res.get("effect") or "refused",
+                    "verifiedBy": cap_res.get("verifiedBy") or "none",
+                    "escalation": cap_res.get("escalation") or {"recommended": "none", "reason": consent_detail},
+                }
             # M7 Hardening: Surface explicit vision error metadata instead of failing silently.
             out_err = dict(snap)
             out_err["visionTriggered"] = False
@@ -993,6 +1012,32 @@ def cmd_state(args: argparse.Namespace) -> int:
             if st_code in {"PIP_ISOLATION_VIOLATION", "PIP_SESSION_TAMPERED"}:
                 print(json.dumps({"ok": False, "status": st_code, "detail": err_obj.get("error") or ipc.get("error")}, ensure_ascii=False))
                 return 3
+            if st_code in _APP_CONSENT_ERROR_CODES:
+                consent_detail = err_obj.get("error") or err_obj.get("detail") or ipc.get("error") or ""
+                audit.append(
+                    "L2",
+                    "cu_cli",
+                    str(args.hwnd or args.app or "window"),
+                    "state",
+                    st_code,
+                    {"detail": consent_detail},
+                )
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "status": st_code,
+                            "detail": consent_detail,
+                            "error": consent_detail,
+                            "effect": err_obj.get("effect") or "refused",
+                            "verifiedBy": err_obj.get("verifiedBy") or "none",
+                            "escalation": err_obj.get("escalation")
+                            or {"recommended": "none", "reason": consent_detail},
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return 3
             cli_args = ["snapshot", "--scope", scope]
             if args.hwnd:
                 cli_args += ["--hwnd", args.hwnd]
@@ -1039,6 +1084,10 @@ def cmd_state(args: argparse.Namespace) -> int:
                     trig_reason if trig else "GROUNDING_TIER2_CHECK",
                     render_som=bool(getattr(args, "som", False)),
                 )
+                if isinstance(snap, dict) and snap.get("ok") is False and str(snap.get("status") or "") in _APP_CONSENT_ERROR_CODES:
+                    audit.append("L2", "cu_cli", str(args.hwnd or args.app or "window"), "vision_scan", str(snap.get("status")), {"detail": snap.get("detail")})
+                    print(json.dumps(snap, ensure_ascii=False))
+                    return 3
             if _find_grounding_match(snap.get("elements") or [], ground_query) is not None:
                 snap = dict(snap)
                 snap["groundingStatus"] = "MATCHED_OCR"
@@ -1081,6 +1130,10 @@ def cmd_state(args: argparse.Namespace) -> int:
                     snap["groundingError"] = str(g_res.get("detail") or "")
     elif trig:
         snap = _capture_and_fuse_tier2(state_dir, snap, trig_reason, render_som=bool(getattr(args, "som", False)))
+        if isinstance(snap, dict) and snap.get("ok") is False and str(snap.get("status") or "") in _APP_CONSENT_ERROR_CODES:
+            audit.append("L2", "cu_cli", str(args.hwnd or args.app or "window"), "vision_scan", str(snap.get("status")), {"detail": snap.get("detail")})
+            print(json.dumps(snap, ensure_ascii=False))
+            return 3
 
     blindspot = analyze_uia_blindspot(snap, grounding_configured=bool(grounding_cfg["configured"]))
     if blindspot.get("needed") and snap.get("groundingStatus") not in {"GROUNDED", "MATCHED_UIA", "MATCHED_OCR"}:
