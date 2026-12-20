@@ -1278,6 +1278,30 @@ def _predict_action_execution(
     return ("unknown", False, False)
 
 
+def _refused_action_result(
+    status: str,
+    detail: str,
+    *,
+    recommended: str = "none",
+    reason: Optional[str] = None,
+    **extra: Any,
+) -> Dict[str, Any]:
+    """Build a fail-closed early-return action payload with P0-2 effect metadata."""
+    payload: Dict[str, Any] = {
+        "ok": False,
+        "status": status,
+        "detail": detail,
+        "effect": "refused",
+        "verifiedBy": "none",
+        "escalation": {
+            "recommended": recommended,
+            "reason": reason or detail or "Action refused before dispatch.",
+        },
+    }
+    payload.update(extra)
+    return payload
+
+
 def _execute_single_action(
     state_dir: Path,
     audit: WormAuditLog,
@@ -1294,77 +1318,77 @@ def _execute_single_action(
 ) -> Dict[str, Any]:
     paused = get_paused_for_human(state_dir)
     if paused is not None:
-        return {
-            "ok": False,
-            "status": "PAUSED_FOR_HUMAN",
-            "reason_code": paused.get("reason_code", "HUMAN_REQUIRED"),
-            "detail": paused.get("detail", "Complete human step (Login/2FA/CAPTCHA) and run 'cu resume'."),
-        }
+        paused_detail = paused.get("detail", "Complete human step (Login/2FA/CAPTCHA) and run 'cu resume'.")
+        return _refused_action_result(
+            "PAUSED_FOR_HUMAN",
+            paused_detail,
+            reason_code=paused.get("reason_code", "HUMAN_REQUIRED"),
+        )
 
     latest_path = state_dir / "snapshots" / "latest.json"
     if not latest_path.exists():
-        return {"ok": False, "status": "NO_SNAPSHOT", "detail": "Run 'cu state' before 'cu act'."}
+        return _refused_action_result("NO_SNAPSHOT", "Run 'cu state' before 'cu act'.")
 
     snap = json.loads(latest_path.read_text(encoding="utf-8-sig"))
     if not _verify_snapshot_integrity(state_dir, snap):
         audit.append("L3", "cu_cli", "snapshot", action, "SNAPSHOT_TAMPERED", {"ref": ref})
-        return {"ok": False, "status": "SNAPSHOT_TAMPERED", "detail": "latest.json HMAC verification failed. Re-run 'cu state'."}
+        return _refused_action_result(
+            "SNAPSHOT_TAMPERED", "latest.json HMAC verification failed. Re-run 'cu state'."
+        )
     win = snap.get("window", {})
     if win.get("source") != "browser":
         pip_ok, pip_status, pip_detail = validate_pip_window_py(state_dir, win.get("hwnd"), win.get("pid"))
         if not pip_ok:
             audit.append("L2", "cu_cli", f"{win.get('processName')}:{ref}", action, pip_status, {"detail": pip_detail})
-            return {"ok": False, "status": pip_status, "detail": pip_detail}
+            return _refused_action_result(pip_status, pip_detail)
     el = _find_element_in_snapshot(snap, ref)
     if not el:
-        return {"ok": False, "status": "REF_NOT_FOUND", "detail": f"Ref '{ref}' not in latest snapshot."}
+        return _refused_action_result("REF_NOT_FOUND", f"Ref '{ref}' not in latest snapshot.")
 
     act_low = action.strip().lower()
     raw_semantic = str(val or "") if act_low in {"press_key", "hotkey", "type_text"} else f"{action} {val or ''}"
     level, reason = classify_action(win, el, action, raw_semantic, state_dir=state_dir)
     if level == "L3":
         audit.append("L3", "cu_cli", f"{win.get('processName')}:{ref}", action, "DENIED_L3", {"reason": reason})
-        return {"ok": False, "status": "DENIED_L3", "detail": reason}
+        return _refused_action_result("DENIED_L3", reason)
 
     if act_low in {"press_key", "hotkey"}:
         try:
             canon_val, _, _ = normalize_key_combo(val or "")
             val = canon_val
         except ValueError as exc:
-            return {"ok": False, "status": "INVALID_KEY_SPEC", "detail": str(exc)}
+            return _refused_action_result("INVALID_KEY_SPEC", str(exc))
     elif act_low == "type_text" and len(val or "") > 2048:
-        return {"ok": False, "status": "TEXT_TOO_LONG", "detail": f"Text length {len(val or '')} exceeds max 2048."}
+        return _refused_action_result("TEXT_TOO_LONG", f"Text length {len(val or '')} exceeds max 2048.")
     elif act_low == "scroll":
         direction = str(val or "").strip().lower() or "down"
         if direction not in {"down", "up", "left", "right", "page_down", "page_up", "page_left", "page_right"}:
-            return {
-                "ok": False,
-                "status": "INVALID_SCROLL_DIRECTION",
-                "detail": f"Invalid scroll direction '{val}'.",
-            }
+            return _refused_action_result(
+                "INVALID_SCROLL_DIRECTION",
+                f"Invalid scroll direction '{val}'.",
+            )
         val = direction
 
     is_browser_target = win.get("source") == "browser"
     is_vision_target = el.get("source") == "vision" or str(ref).startswith("v")
     if act_low == "scroll":
         if is_browser_target:
-            return {
-                "ok": False,
-                "status": "UNSUPPORTED_ACTION",
-                "detail": "Browser ref does not support UIA ScrollPattern; use scroll_item or cu_mouse scroll.",
-            }
+            return _refused_action_result(
+                "UNSUPPORTED_ACTION",
+                "Browser ref does not support UIA ScrollPattern; use scroll_item or cu_mouse scroll.",
+            )
         if is_vision_target:
             if background_only:
-                return {
-                    "ok": False,
-                    "status": "NEEDS_FOREGROUND",
-                    "detail": "Vision ref requires foreground mouse/keyboard input.",
-                }
-            return {
-                "ok": False,
-                "status": "UNSUPPORTED_ACTION",
-                "detail": "Vision ref does not support ScrollPattern; use cu_mouse scroll.",
-            }
+                return _refused_action_result(
+                    "NEEDS_FOREGROUND",
+                    "Vision ref requires foreground mouse/keyboard input.",
+                    recommended="foreground",
+                )
+            return _refused_action_result(
+                "UNSUPPORTED_ACTION",
+                "Vision ref does not support ScrollPattern; use cu_mouse scroll.",
+                recommended="mouse",
+            )
     if dry_run:
         method, would_activate, would_block_bg = _predict_action_execution(win, el, action, submit=submit)
         dry_payload = {
@@ -1398,15 +1422,15 @@ def _execute_single_action(
         return dry_payload
 
     if is_vision_target and background_only:
-        return {
-            "ok": False,
-            "status": "NEEDS_FOREGROUND",
-            "detail": "Vision ref requires foreground mouse/keyboard input.",
-        }
+        return _refused_action_result(
+            "NEEDS_FOREGROUND",
+            "Vision ref requires foreground mouse/keyboard input.",
+            recommended="foreground",
+        )
 
     if level == "L2" and not approved:
         audit.append("L2", "cu_cli", f"{win.get('processName')}:{ref}", action, "HALTED_L2_CONFIRM_REQUIRED", {"reason": reason})
-        return {"ok": False, "status": "HALTED_L2_CONFIRM_REQUIRED", "detail": reason}
+        return _refused_action_result("HALTED_L2_CONFIRM_REQUIRED", reason)
 
     if win.get("source") == "browser":
         hwnd_str = str(win.get("hwnd", "tab:0"))
@@ -1644,31 +1668,31 @@ def _execute_key_action(
     defer_post_save: bool = False,
 ) -> Dict[str, Any]:
     if (state_dir / "KILL_SWITCH").exists():
-        return {"ok": False, "status": "KILLED_BY_USER", "detail": "KILL_SWITCH file is active."}
+        return _refused_action_result("KILLED_BY_USER", "KILL_SWITCH file is active.")
     paused = get_paused_for_human(state_dir)
     if paused is not None:
-        return {
-            "ok": False,
-            "status": "PAUSED_FOR_HUMAN",
-            "reason_code": paused.get("reason_code", "HUMAN_REQUIRED"),
-            "detail": paused.get("detail", "Complete human step (Login/2FA/CAPTCHA) and run 'cu resume'."),
-        }
+        paused_detail = paused.get("detail", "Complete human step (Login/2FA/CAPTCHA) and run 'cu resume'.")
+        return _refused_action_result(
+            "PAUSED_FOR_HUMAN",
+            paused_detail,
+            reason_code=paused.get("reason_code", "HUMAN_REQUIRED"),
+        )
 
     norm_mode = (mode or "hotkey").strip().lower()
     if norm_mode == "key":
         norm_mode = "hotkey"
     if norm_mode not in {"hotkey", "press_key", "type_text"}:
-        return {"ok": False, "status": "UNSUPPORTED_ACTION", "detail": f"Unsupported keyboard mode '{mode}'."}
+        return _refused_action_result("UNSUPPORTED_ACTION", f"Unsupported keyboard mode '{mode}'.")
 
     raw_val = "" if keys_or_text is None else str(keys_or_text)
     if norm_mode in {"hotkey", "press_key"}:
         try:
             canon_val, _, _ = normalize_key_combo(raw_val)
         except ValueError as exc:
-            return {"ok": False, "status": "INVALID_KEY_SPEC", "detail": str(exc)}
+            return _refused_action_result("INVALID_KEY_SPEC", str(exc))
     else:
         if len(raw_val) > 2048:
-            return {"ok": False, "status": "TEXT_TOO_LONG", "detail": f"Text length {len(raw_val)} exceeds max 2048."}
+            return _refused_action_result("TEXT_TOO_LONG", f"Text length {len(raw_val)} exceeds max 2048.")
         canon_val = raw_val
 
     reps = max(1, min(20, int(repeat or 1)))
@@ -1694,10 +1718,10 @@ def _execute_key_action(
         level, reason = classify_action(bwin, None, norm_mode, canon_val, state_dir=state_dir)
         if level == "L3":
             audit.append("L3", "cu_cli", "chrome:key", norm_mode, "DENIED_L3", {"reason": reason})
-            return {"ok": False, "status": "DENIED_L3", "detail": reason}
+            return _refused_action_result("DENIED_L3", reason)
         if level == "L2" and not approved:
             audit.append("L2", "cu_cli", "chrome:key", norm_mode, "HALTED_L2_CONFIRM_REQUIRED", {"reason": reason})
-            return {"ok": False, "status": "HALTED_L2_CONFIRM_REQUIRED", "detail": reason}
+            return _refused_action_result("HALTED_L2_CONFIRM_REQUIRED", reason)
 
         hwnd_str = str(bwin.get("hwnd") or "tab:0")
         resolved_tab = int(tab_id) if tab_id is not None else (int(hwnd_str.split(":", 1)[1]) if hwnd_str.startswith("tab:") else 0)
@@ -1733,10 +1757,10 @@ def _execute_key_action(
         level, reason = classify_action(None, None, norm_mode, canon_val, state_dir=state_dir)
         if level == "L3":
             audit.append("L3", "cu_cli", "desktop:global_key", norm_mode, "DENIED_L3", {"reason": reason})
-            return {"ok": False, "status": "DENIED_L3", "detail": reason}
+            return _refused_action_result("DENIED_L3", reason)
         if level == "L2" and not approved:
             audit.append("L2", "cu_cli", "desktop:global_key", norm_mode, "HALTED_L2_CONFIRM_REQUIRED", {"reason": reason})
-            return {"ok": False, "status": "HALTED_L2_CONFIRM_REQUIRED", "detail": reason}
+            return _refused_action_result("HALTED_L2_CONFIRM_REQUIRED", reason)
 
         kreq = {
             "hwnd": "",
@@ -1778,20 +1802,20 @@ def _execute_key_action(
                 post_snapshot_holder=post_snapshot_holder,
                 defer_post_save=defer_post_save,
             )
-        return {"ok": False, "status": "WINDOW_NOT_FOUND", "detail": win_err or "Target window not found."}
+        return _refused_action_result("WINDOW_NOT_FOUND", win_err or "Target window not found.")
 
     pip_ok, pip_status, pip_detail = validate_pip_window_py(state_dir, win.get("hwnd"), win.get("pid"))
     if not pip_ok:
         audit.append("L2", "cu_cli", f"{win.get('processName')}:key", norm_mode, pip_status, {"detail": pip_detail})
-        return {"ok": False, "status": pip_status, "detail": pip_detail}
+        return _refused_action_result(pip_status, pip_detail)
 
     level, reason = classify_action(win, None, norm_mode, canon_val, state_dir=state_dir)
     if level == "L3":
         audit.append("L3", "cu_cli", f"{win.get('processName')}:key", norm_mode, "DENIED_L3", {"reason": reason})
-        return {"ok": False, "status": "DENIED_L3", "detail": reason}
+        return _refused_action_result("DENIED_L3", reason)
     if level == "L2" and not approved:
         audit.append("L2", "cu_cli", f"{win.get('processName')}:key", norm_mode, "HALTED_L2_CONFIRM_REQUIRED", {"reason": reason})
-        return {"ok": False, "status": "HALTED_L2_CONFIRM_REQUIRED", "detail": reason}
+        return _refused_action_result("HALTED_L2_CONFIRM_REQUIRED", reason)
 
     kreq = {
         "hwnd": win.get("hwnd"),
@@ -1860,19 +1884,19 @@ def _execute_mouse_action(
     approved: bool = False,
 ) -> Dict[str, Any]:
     if (state_dir / "KILL_SWITCH").exists():
-        return {"ok": False, "status": "KILLED_BY_USER", "detail": "KILL_SWITCH file is active."}
+        return _refused_action_result("KILLED_BY_USER", "KILL_SWITCH file is active.")
     paused = get_paused_for_human(state_dir)
     if paused is not None:
-        return {
-            "ok": False,
-            "status": "PAUSED_FOR_HUMAN",
-            "reason_code": paused.get("reason_code", "HUMAN_REQUIRED"),
-            "detail": paused.get("detail", "Complete human step (Login/2FA/CAPTCHA) and run 'cu resume'."),
-        }
+        paused_detail = paused.get("detail", "Complete human step (Login/2FA/CAPTCHA) and run 'cu resume'.")
+        return _refused_action_result(
+            "PAUSED_FOR_HUMAN",
+            paused_detail,
+            reason_code=paused.get("reason_code", "HUMAN_REQUIRED"),
+        )
 
     act_low = (action or "").strip().lower()
     if act_low not in {"move", "hover", "click", "left_click", "right_click", "double_click", "middle_click", "drag", "scroll"}:
-        return {"ok": False, "status": "UNSUPPORTED_ACTION", "detail": f"Unsupported mouse action '{action}'."}
+        return _refused_action_result("UNSUPPORTED_ACTION", f"Unsupported mouse action '{action}'.")
 
     level, reason = classify_mouse_action(act_low, window_info=None, state_dir=state_dir)
     mreq = {

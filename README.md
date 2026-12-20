@@ -1,7 +1,7 @@
 # CompMaster
 
 [![Windows CI & Release](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml/badge.svg)](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml)
-[![Release](https://img.shields.io/badge/release-v2.6.0-0284c7.svg)](https://github.com/unhuconlon-afk/CompMaster/releases/latest)
+[![Release](https://img.shields.io/badge/release-v2.7.0-0284c7.svg)](https://github.com/unhuconlon-afk/CompMaster/releases/latest)
 [![Python 3.10+ Zero Deps](https://img.shields.io/badge/python-3.10%2B%20(zero%20pip%20deps)-22c55e.svg)](#installation)
 [![.NET 9 Native](https://img.shields.io/badge/.NET%209-Windows%20Native-512bd4.svg)](#installation)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/8f596c41-a35d-4941-9b70-6f03e442cdc8
 It does the following:
 
 1. **Observes UI without screenshots by default** using cached Windows UIA3/UIA2 trees and a Chrome MV3 DOM/ARIA bridge, falling back to local WinRT OCR or small ROI crops only when UIA/DOM is unavailable
-2. **Executes through a 4-tier hybrid pipeline** (Compiled Skill Replay → CLI/FS/COM Tier 0 → UIA + `SendInput` + Chrome MV3 Tier 1 → OCR/ROI Crop Tier 2/3)
+2. **Executes through a 4-tier hybrid pipeline** (Compiled Skill Replay → CLI/FS/API Tier 0 → UIA + `SendInput` + Chrome MV3 Tier 1 → OCR/ROI Crop Tier 2/3)
 3. **Guards every action locally** with a 3-tier safety profile (`strict` / `turbo` / `unrestricted`), compile-time embedded L0–L3 policy rules, a fail-closed `PreToolUse` hook, WORM SQLite audit logs, and an out-of-process `CuWatchdog.exe` kill switch
 4. **Surfaces live status to the user** via a native `.NET 9` System Tray (`CuTray.exe`), an Ocean-Blue 4-Edge screen aura overlay during active agent control, and a local Control Center dashboard (`http://127.0.0.1:38452/`)
 
@@ -68,10 +68,10 @@ python -m cu_mcp install --clients auto
    * **.NET 9 SDK** (only needed when building from source; release zips bundle prebuilt `CuEngine.exe`, `CuWatchdog.exe`, and `CuTray.exe`)
 
 2. **Option A — Prebuilt Windows Release Zip (Recommended — No `.NET` SDK required):**
-   * Download `local-computer-use-v2.6.0.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.6.0.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/unhuconlon-afk/CompMaster/releases/latest).
+   * Download `local-computer-use-v2.7.0.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.7.0.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/unhuconlon-afk/CompMaster/releases/latest).
    * Verify the archive hash in PowerShell before extracting:
      ```powershell
-     Get-FileHash .\local-computer-use-mcp-v2.6.0.zip -Algorithm SHA256
+     Get-FileHash .\local-computer-use-mcp-v2.7.0.zip -Algorithm SHA256
      Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
      ```
    * Run `python -m cu_mcp install --clients auto` from the extracted folder.
@@ -101,7 +101,10 @@ Every action passes through a local L0–L3 policy classifier backed by a single
 | `turbo` | **Turbo An Toàn** | Bypassed (fast flow) | **Still Blocked** | Always Active | Persistent until off |
 | `unrestricted` | **Toàn Quyền** | Bypassed | Allowed (except Watchdog) | Always Active | **30m timer + Windows Reboot** |
 
+**Security scope:** CompMaster provides local execution with policy enforcement, WORM audit, and containment (`cu_pip`); it is **not** an OS or VM sandbox.
+
 Additional hard boundaries:
+* **Opt-in Human-Input Quiet Period (`inputGap`):** Disabled by default (`enabled: false`). When enabled in `policy_profile.json` (or via test env overrides), foreground activation and physical `SendInput` wait for a short human-input quiet window (configurable/clamped quiet + max-wait, Kill Switch preempts immediately) and return `USER_ACTIVE` instead of stealing focus. UIA background patterns (`invoke`, `set_value`, `toggle`, `select`, `expand`, `scroll`, `scroll_item`, invoke-click) are never gated.
 * **Out-of-process `CuWatchdog.exe`:** Independent emergency kill switches (`Win+Alt+K`, `Ctrl+Alt+Pause`, screen-corner panic, triple-`Esc`, heartbeat timeout) using `TerminateJobObject` + One-Way Latch (`WATCHDOG_LATCH_LOCKED`). Only releases keys/mouse buttons that are physically held (`GetAsyncKeyState`).
 * **Control Center Auth (`http://127.0.0.1:38452/`):** Uses a one-time rotating `/auth?token=...` bootstrap link opened by `CuTray.exe` to issue an `HttpOnly; SameSite=Strict` session cookie. Both `GET /api/state` and mutating `POST /api/*` routes require authentication; `/api/health` remains minimal and public.
 * **IPC & Hook Hardening:** Mandatory 5-field HMAC envelopes with `±30s` `tsMs` anti-replay validation, `stateDir`-scoped Named Pipes (`cu_daemon_{UserName}_{sha256[:8]}`), WORM SQLite audit log (`audit_worm.sqlite`), PiP isolation, and fail-closed `hooks/pre_tool_guard.py` covering both shell commands and IDE file tools.
@@ -122,7 +125,7 @@ Additional hard boundaries:
 ### Core MCP Tools
 
 * **`cu_state`**: Compact UIA/DOM snapshot (bounds omitted by default for lower token usage; pass `include_bounds=true` if needed; dense apps like `explorer.exe` and `code.exe` are viewport-prioritized and capped). Automatically emits a compact `escalation_hint` with `focus_rect` when UIA is sparse (`kept <= 3`) or exposes a large empty canvas (`> 40%`), and supports optional `ground="<visual target>"` with strict **UIA → WinRT OCR → Local Grounding VLM** fallback.
-* **`cu_act` / `cu_batch`**: Act by stable `refId` (`invoke`, `set_value`, `select`, `toggle`). Supports `return_state: true` for single-turn act+observe and `submit: true` for one-turn form / Save-As submission.
+* **`cu_act` / `cu_batch`**: Act by stable `refId` (`invoke`, `set_value`, `select`, `toggle`, `expand`, `scroll`, `scroll_item`). Supports `return_state: true` for single-turn act+observe and `submit: true` for one-turn form / Save-As submission. Every action result now includes additive verified-effect metadata: `effect` (`confirmed` / `changed` / `unverifiable` / `no_effect` / `partial` / `refused`), `verifiedBy` (`uia_readback` / `scroll_percent` / `tree_hash` / `visual_hash` / `window_closed` / `none`), and `escalation` (`none` / `foreground` / `mouse` / `vision`), with fast UIA read-back confirmation for `set_value`, `toggle`, `select`, `expand`, and `scroll`.
 * **`cu_launch`**: Launch desktop apps with `before_hwnds` diffing so single-process / AppX apps (e.g. Windows 11 Notepad) bind to the newly opened window instead of an older tab.
 * **`cu_key` / `cu_mouse`**: Physical `SendInput` keyboard and mouse with unified `.exe` stripping and UWP aliases (`calc` → `calculator`, `mspaint` → `paint`, `msedge` → `edge`, `code` → `visual studio code`).
 * **`cu_skill` / `cu_crop` / `cu_pip` / `cu_control` / `cu_metrics`**: Deterministic skill replay, Tier 3 ROI crop, Picture-in-Picture isolation, safety state control, and token telemetry.
@@ -130,7 +133,7 @@ Additional hard boundaries:
 ## How It Works (Execution Flow)
 
 1. **Compiled Skill Replay (`cu_skill`):** Deterministic local playback at `< 100ms/step` with `0` LLM tokens when a matching workflow skill exists.
-2. **Tier 0 (`CLI / API / COM / FS`):** Direct local file, shell, or API execution with zero GUI overhead.
+2. **Tier 0 (`CLI / FS / API`):** Direct local file, shell, or API execution with zero GUI overhead.
 3. **Tier 1 (`Cached UIA + SendInput + Chrome MV3`):**
    * Captures a compact accessibility tree scoped to the target window (or browser `RootWebArea`) via the `.NET 9` `CuEngine.exe` daemon over an HMAC-authenticated Named Pipe.
    * Executes UI actions by `refId` with automatic `BLOCKED_MODAL` focus handling and `threading.RLock()` synchronization in `WindowsDesktopBackend`.
@@ -146,7 +149,9 @@ Additional hard boundaries:
 
 Evaluated on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` Release binaries)** using [`benchmarks/run_suite.py`](benchmarks/run_suite.py) with deterministic WAA-Local state evaluators and exact API token accounting on `deepseek-flash`. Full raw data: [`benchmarks/results/report.md`](benchmarks/results/report.md), [`benchmarks/results/report.json`](benchmarks/results/report.json).
 
-### Synchronized Multimodal A/B Evaluation (12 WAA-Local Tasks, `deepseek-flash`, `n=1`, `max_steps=12`)
+> **WAA-Local provenance (claims reset):** WAA-Local is an **internal 12-task suite** (`n=1`, `deepseek-flash`, snapshot `2026-12-14`, pre-v2.6) with deterministic local state evaluators — it is **not** the official WindowsAgentArena or OSWorld benchmark. The hybrid run used `cu_tier0` (**benchmark-only**; the product exposes this capability through the CLI `cu tier0`) and 1 task (`WAA-11`) via a **precompiled skill**.
+
+### Synchronized Multimodal A/B Evaluation (Internal 12-Task WAA-Local Suite, `deepseek-flash`, `n=1`, `max_steps=12`)
 
 | Metric | Screenshot Baseline (`baseline_vision`) | CompMaster Hybrid | Delta |
 | --- | ---: | ---: | --- |
@@ -156,11 +161,13 @@ Evaluated on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` Release binaries)
 | Prompt Tokens (exact) | `1,144,831` | **`841,002`** | **`-26.54%`** |
 | Reasoning Tokens | `9,999` | **`5,288`** | **`-47.1%`** |
 | Avg Wall Time / Task | `21,799.8 ms` | **`14,412.7 ms`** | **`1.51×` faster** |
-| Skill Replay (`WAA-11`) | `FAIL` (`56,468` tok) | **`PASS` (`0` tok)** | **`100%` savings** |
+| Skill Replay (precompiled skill, `WAA-11`) | `FAIL` (`56,468` tok) | **`PASS` (`0` tok)** | **`100%` savings** |
 
-### Cumulative Cost Scaling (`N = 1..10 & 20` Runs): Pure VLM vs. CompMaster 0-Token Skill Replay
+### Projected Cost Scaling (`N = 1..10 & 20` Runs): Pure VLM vs. CompMaster 0-Token Skill Replay
 
 In a single run (`n=1`), CompMaster already cuts tokens by `26.22%`. Over repeated workflows, Runs `1–2` explore via CompMaster Hybrid (`>= 2` traces required by `compile_skill_from_traces` to infer parameterized `$arg_0..$arg_N` slots) and compile an HMAC-signed skill (`cu_skill`); Runs `3..N` replay locally with **`0` LLM tokens** (measured across `10/10` consecutive live `CuEngine.exe` runs: `mean = 167.42 ms/run`, `p50 = 150.94 ms`, `perStepMean = 55.81 ms/step`, `selfHeals = 0`). Raw data: [`benchmarks/results/replay_scaling_results.json`](benchmarks/results/replay_scaling_results.json).
+
+**Projected Cost Scaling** in the table below is a projection modelled from the live E2E A/B anchors (`96,771` tok/run for `baseline_vision`; `72,713` tok/run × 2 exploration runs = `145,426` tok to compile a parameterized skill) plus a synthetic 3-step replay (0 tokens per replay step); only skill-replay latency was measured live.
 
 ![Cumulative Cost Scaling](assets/bench_replay_scaling.svg)
 
@@ -175,15 +182,17 @@ In a single run (`n=1`), CompMaster already cuts tokens by `26.22%`. Over repeat
 
 _Estimated API USD uses DeepSeek reference rates (`$0.28/1M` cache-miss input, `$0.028/1M` cache-hit input, `$0.42/1M` output) anchored to the live E2E A/B baselines (`96,771` tok/run for `baseline_vision`; `72,713` tok/run × 2 exploration traces = `145,426` tok to compile a parameterized `$arg_0..$arg_N` skill, then `0` tok for Runs `3..N`)._
 
-### Real-App UIA vs. PNG Tokens (`1920×1080` Fullscreen PNG = `1,105` tok)
+### Verified-Effect & Warm Snapshot Latency (v2.7.0 Release, `--app-iters 5`)
 
-| App | Warm UIA p50 (ms) | UIA Text Tokens | PNG Tokens (Win / Fullscreen) | Reduction vs. Fullscreen |
-| --- | ---: | --- | --- | ---: |
-| `notepad` | `192.06` | `532` (`391` int) | `765` / `1105` | **`51.9%`** |
-| `calculator` | `173.08` | `724` (`607` int) | `425` / `1105` | **`34.5%`** |
-| `explorer` | `257.53` | `834` (`890` int) | `1105` / `1105` | **`24.5%`** |
-| `chrome` | `179.25` | `420` (`411` int) | `1105` / `1105` | **`62.0%`** |
-| `vscode` | `284.86` | `563` (`590` int) | `1105` / `1105` | **`49.0%`** |
+Measured on **Windows 11 (`1920×1080`, Python 3.12, `.NET 9` v2.7.0 Release binaries)** with `python benchmarks/bench_engine_real.py --app-iters 5` (5/5 apps succeeded; average CLI Snapshot p50 `346.27 ms` incl. process spawn vs. average In-Daemon IPC p50 `82.21 ms` warm; 1920×1080 fullscreen PNG baseline = `1,105` tok). `CLI Snapshot` spawns `CuEngine.exe` per call; `In-Daemon IPC` uses the warm daemon Named Pipe (`CU_IPC_PERSISTENT=1`) against an isolated temp state dir.
+
+| App | CLI Snapshot p50 (incl. spawn) | In-Daemon IPC p50 (warm) | Daemon Engine scan p50 (ms) | UIA Text Tokens | PNG Tokens (Win / Fullscreen) | Reduction vs. Fullscreen |
+| --- | ---: | ---: | ---: | --- | --- | ---: |
+| `notepad` | `260.247` | `35.144` | `27.650` | `536` (`393` int) | `765` / `1105` | **`51.5%`** |
+| `calculator` | `257.975` | `26.876` | `21.840` | `724` (`607` int) | `425` / `1105` | **`34.5%`** |
+| `explorer` | `418.012` | `182.005` | `172.330` | `797` (`872` int) | `765` / `1105` | **`27.9%`** |
+| `chrome` | `258.182` | `29.508` | `24.390` | `300` (`275` int) | `1105` / `1105` | **`72.8%`** |
+| `vscode` | `536.934` | `137.515` | `126.890` | `565` (`585` int) | `1105` / `1105` | **`48.9%`** |
 
 ### Engine Scalability & OS-Harm Safety Suite
 
@@ -219,24 +228,24 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 16 unit, integration, packaging & red-team test suites (111 tests)
+└── tests/                   # 17 unit, integration, packaging & red-team test suites (118 tests)
 ```
 
 ## Testing & Packaging
 
 ```powershell
-# Run all 16 test suites (111 tests)
-python -m unittest tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Run all 17 test suites (118 tests)
+python -m unittest tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all
 
 # Verify downloaded release archive integrity on Windows
-Get-FileHash .\local-computer-use-v2.6.0.zip -Algorithm SHA256
+Get-FileHash .\local-computer-use-v2.7.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
 ```
 
-Automated builds, full 16-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
+Automated builds, full 17-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
 
 ## Notes & Troubleshooting
 

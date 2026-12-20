@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-computer-use-mcp"
-version = "2.6.0"
+version = "2.7.0"
 description = "Zero-setup Local-First Universal MCP Server for Windows UI Automation, Chrome MV3 Bridge, Local Vision/OCR, Deterministic 0-Token Skill Compiler, PiP Isolation, and CuWatchdog Guardrails."
 readme = "README.md"
 requires-python = ">=3.10"

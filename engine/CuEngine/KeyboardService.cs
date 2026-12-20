@@ -310,7 +310,8 @@ internal static class KeyboardService
         bool requireForeground,
         bool allowActivate,
         out string errorStatus,
-        out string detail)
+        out string detail,
+        string? stateDir = null)
     {
         errorStatus = "OK";
         detail = string.Empty;
@@ -325,6 +326,10 @@ internal static class KeyboardService
             detail = $"Target window is not in foreground (foreground=0x{fgNow.ToInt64():X8}).";
             return false;
         }
+
+        // Opt-in human-input quiet period BEFORE any activation (ShowWindow/SetForegroundWindow).
+        if (!InputGapGuard.WaitForQuiet(stateDir, isActivation: true, out errorStatus, out detail))
+            return false;
 
         if (Win32Native.IsIconic(hwnd))
         {
@@ -408,7 +413,10 @@ internal static class KeyboardService
         if (ups.Count > 0)
         {
             Win32Native.INPUT[] arr = ups.ToArray();
+            uint preTick = Win32Native.GetTickCount32();
             Win32Native.SendInput((uint)arr.Length, arr, Marshal.SizeOf<Win32Native.INPUT>());
+            uint postTick = Win32Native.GetTickCount32();
+            InputGapGuard.RecordSelfInput(preTick, postTick);
         }
     }
 
@@ -620,6 +628,9 @@ internal static class KeyboardService
                 return true;
             }
 
+            if (!InputGapGuard.WaitForQuiet(stateDir, isActivation: false, out status, out detail))
+                return false;
+
             List<Win32Native.INPUT[]> chunks = BuildUnicodeTextChunks(hwnd, text);
             for (int r = 0; r < reps; r++)
             {
@@ -628,7 +639,10 @@ internal static class KeyboardService
                     if (IsKillOrPauseActive(stateDir, out status, out detail))
                         return false;
 
+                    uint preTick = Win32Native.GetTickCount32();
                     uint sent = Win32Native.SendInput((uint)chunk.Length, chunk, cbSize);
+                    uint postTick = Win32Native.GetTickCount32();
+                    InputGapGuard.RecordSelfInput(preTick, postTick);
                     if (sent != (uint)chunk.Length)
                     {
                         int err = Marshal.GetLastWin32Error();
@@ -665,6 +679,8 @@ internal static class KeyboardService
         }
 
         Win32Native.INPUT[] chord = BuildChordInputs(hwnd, modifiers, mainKey);
+        if (!InputGapGuard.WaitForQuiet(stateDir, isActivation: false, out status, out detail))
+            return false;
         bool forceRelease = false;
         try
         {
@@ -676,7 +692,10 @@ internal static class KeyboardService
                     return false;
                 }
 
+                uint preTick = Win32Native.GetTickCount32();
                 uint sent = Win32Native.SendInput((uint)chord.Length, chord, cbSize);
+                uint postTick = Win32Native.GetTickCount32();
+                InputGapGuard.RecordSelfInput(preTick, postTick);
                 if (sent != (uint)chord.Length)
                 {
                     int err = Marshal.GetLastWin32Error();
@@ -704,6 +723,44 @@ internal static class KeyboardService
         }
     }
 
+    private const string NoEscalationReason = "No escalation required.";
+
+    private static EscalationHintDto Hint(string recommended, string reason) => new(recommended, reason);
+
+    private static ActionResult RefusedKey(string status, string detail, double elapsedMs, string preHash = "", string postHash = "")
+    {
+        string escalationReason = status == "USER_ACTIVE" ? InputGapGuard.UserActiveReason : detail;
+        return new ActionResult(
+            false, status, preHash, postHash, elapsedMs, detail, null, null,
+            "refused", "none", Hint("none", escalationReason));
+    }
+
+    private static ActionResult UnverifiableKey(string status, string preHash, string postHash, double elapsedMs, string? detail, string reason)
+    {
+        return new ActionResult(
+            true, status, preHash, postHash, elapsedMs, detail, null, null,
+            "unverifiable", "none", Hint("none", reason));
+    }
+
+    private static ActionResult SettledKey(
+        bool ok,
+        string status,
+        string preHash,
+        string postHash,
+        double elapsedMs,
+        string? detail,
+        SnapshotDto? postSnapshot,
+        ActionProfileDto? profile,
+        string effect,
+        string verifiedBy,
+        string escalation,
+        string escalationReason)
+    {
+        return new ActionResult(
+            ok, status, preHash, postHash, elapsedMs, detail, postSnapshot, profile,
+            effect, verifiedBy, Hint(escalation, escalationReason));
+    }
+
     public static ActionResult ExecuteKeyAction(KeyActionRequest req)
     {
         var sw = Stopwatch.StartNew();
@@ -711,7 +768,7 @@ internal static class KeyboardService
         // 1. Check Kill-Switch & PAUSED_FOR_HUMAN
         if (IsKillOrPauseActive(req.StateDir, out string killStatus, out string killDetail))
         {
-            return new ActionResult(false, killStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), killDetail);
+            return RefusedKey(killStatus, killDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 1b. Optional Global System Hotkey path (no target HWND required; e.g., Ctrl+Shift+Esc, Win, Win+R)
@@ -722,38 +779,38 @@ internal static class KeyboardService
             string gKeys = req.KeysOrText ?? string.Empty;
             if (!PolicyGuard.NormalizeKeyCombo(gKeys, out _, out _, out _, out string gNormErr))
             {
-                return new ActionResult(false, "INVALID_KEY_SPEC", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), gNormErr);
+                return RefusedKey("INVALID_KEY_SPEC", gNormErr, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
 
             if (PipSessionService.TryLoadVerifiedSession(req.StateDir, out var pipSess, out string pStatus, out string pDetail))
             {
                 if (pipSess != null && pipSess.Active)
                 {
-                    return new ActionResult(false, "PIP_ISOLATION_VIOLATION", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                        "Global system hotkeys are blocked while PiP isolation is active.");
+                    return RefusedKey("PIP_ISOLATION_VIOLATION", "Global system hotkeys are blocked while PiP isolation is active.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
                 }
             }
             else
             {
-                return new ActionResult(false, pStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), pDetail);
+                return RefusedKey(pStatus, pDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
 
             var (gLevel, gReason) = PolicyGuard.ClassifyKeyboardAction(
                 string.Empty, string.Empty, string.Empty, "Global", string.Empty, normModePre, gKeys, req.StateDir);
             if (gLevel == "L3")
             {
-                return new ActionResult(false, "DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), gReason);
+                return RefusedKey("DENIED_L3", gReason, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
             if (gLevel == "L2" && !req.Approved)
             {
-                return new ActionResult(false, "HALTED_L2_CONFIRM_REQUIRED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), gReason);
+                return RefusedKey("HALTED_L2_CONFIRM_REQUIRED", gReason, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
 
             if (!SendToFocusedWindow(IntPtr.Zero, normModePre, gKeys, req.Repeat, req.IntervalMs, req.StateDir, out string gStatus, out string gDetail))
             {
-                return new ActionResult(false, gStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), gDetail);
+                return RefusedKey(gStatus, gDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
-            return new ActionResult(true, "OK", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), gDetail);
+            return UnverifiableKey("OK", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), gDetail,
+                "Global hotkey dispatched without UIA settle verification.");
         }
 
         // 2. Validate HWND + ExpectedPid
@@ -764,20 +821,18 @@ internal static class KeyboardService
         }
         catch (Exception ex)
         {
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), ex.Message);
+            return RefusedKey("TOCTOU_WINDOW_SWAPPED", ex.Message, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         if (hwnd == IntPtr.Zero || !Win32Native.IsWindow(hwnd))
         {
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                "Target HWND is no longer a valid window.");
+            return RefusedKey("TOCTOU_WINDOW_SWAPPED", "Target HWND is no longer a valid window.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
         if (req.ExpectedPid > 0 && (int)actualPid != req.ExpectedPid)
         {
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.");
+            return RefusedKey("TOCTOU_WINDOW_SWAPPED", $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 3. UIPI integrity check
@@ -785,14 +840,15 @@ internal static class KeyboardService
         int targetRid = Win32Native.GetProcessIntegrityRid((int)actualPid);
         if (myRid >= 0 && targetRid > myRid)
         {
-            return new ActionResult(false, "UIPI_DENIED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                $"Executor integrity {Win32Native.IntegrityRidToName(myRid)} < target {Win32Native.IntegrityRidToName(targetRid)}.");
+            return RefusedKey("UIPI_DENIED",
+                $"Executor integrity {Win32Native.IntegrityRidToName(myRid)} < target {Win32Native.IntegrityRidToName(targetRid)}.",
+                Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 4. PiP Isolation Window/PID Fence
         if (!PipSessionService.ValidateWindowAccess(req.StateDir, hwnd, (int)actualPid, out string pipStatus, out string pipDetail))
         {
-            return new ActionResult(false, pipStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), pipDetail);
+            return RefusedKey(pipStatus, pipDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 5. Window-level L3 & Mode Syntax Validation
@@ -800,8 +856,7 @@ internal static class KeyboardService
         string winTitle = Win32Native.SafeGetWindowText(hwnd);
         if (PolicyGuard.IsL3Window(winProcName, winTitle, req.StateDir))
         {
-            return new ActionResult(false, "DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                "L3_SENSITIVE_WINDOW blocked by native keyboard engine.");
+            return RefusedKey("DENIED_L3", "L3_SENSITIVE_WINDOW blocked by native keyboard engine.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         string normMode = (req.Mode ?? string.Empty).Trim().ToLowerInvariant();
@@ -812,21 +867,19 @@ internal static class KeyboardService
         {
             if (keysOrText.Length > MaxTextLength)
             {
-                return new ActionResult(false, "TEXT_TOO_LONG", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                    $"Text length {keysOrText.Length} exceeds max {MaxTextLength}.");
+                return RefusedKey("TEXT_TOO_LONG", $"Text length {keysOrText.Length} exceeds max {MaxTextLength}.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
         }
         else if (normMode is "press_key" or "hotkey")
         {
             if (!PolicyGuard.NormalizeKeyCombo(keysOrText, out _, out _, out _, out string normErr))
             {
-                return new ActionResult(false, "INVALID_KEY_SPEC", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), normErr);
+                return RefusedKey("INVALID_KEY_SPEC", normErr, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
         }
         else
         {
-            return new ActionResult(false, "UNSUPPORTED_ACTION", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                $"Unsupported keyboard mode '{req.Mode}'.");
+            return RefusedKey("UNSUPPORTED_ACTION", $"Unsupported keyboard mode '{req.Mode}'.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 6. Native Keyboard L0-L3 Policy Gate
@@ -842,17 +895,17 @@ internal static class KeyboardService
 
         if (policyLevel == "L3")
         {
-            return new ActionResult(false, "DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), policyReason);
+            return RefusedKey("DENIED_L3", policyReason, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
         if (policyLevel == "L2" && !req.Approved)
         {
-            return new ActionResult(false, "HALTED_L2_CONFIRM_REQUIRED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), policyReason);
+            return RefusedKey("HALTED_L2_CONFIRM_REQUIRED", policyReason, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 7. Foreground / Activation Guard
-        if (!EnsureTargetForeground(hwnd, req.RequireForeground, req.AllowActivate, out string fgStatus, out string fgDetail))
+        if (!EnsureTargetForeground(hwnd, req.RequireForeground, req.AllowActivate, out string fgStatus, out string fgDetail, req.StateDir))
         {
-            return new ActionResult(false, fgStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), fgDetail);
+            return RefusedKey(fgStatus, fgDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 8. Optional Pre-Snapshot (only when SettleTimeoutMs > 0)
@@ -883,13 +936,14 @@ internal static class KeyboardService
         // 9. Atomic SendInput Execution
         if (!SendToFocusedWindow(hwnd, normMode, keysOrText, req.Repeat, req.IntervalMs, req.StateDir, out string sendStatus, out string sendDetail))
         {
-            return new ActionResult(false, sendStatus, preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail);
+            return RefusedKey(sendStatus, sendDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash);
         }
 
         // 10. Fast settle diff check (skipped completely when SettleTimeoutMs <= 0 for <20ms latency)
         if (req.SettleTimeoutMs <= 0 || windowEl == null || preSnap == null)
         {
-            return new ActionResult(true, "OK", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail);
+            return UnverifiableKey("OK", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail,
+                "No UIA settle verification was requested.");
         }
 
         int maxWaitMs = Math.Clamp(req.SettleTimeoutMs, 20, 2000);
@@ -906,7 +960,10 @@ internal static class KeyboardService
             try
             {
                 if (!Win32Native.IsWindow(hwnd))
-                    return new ActionResult(true, "CHANGED", preHash, "WINDOW_CLOSED", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Window closed after key action.");
+                {
+                    return SettledKey(true, "CHANGED", preHash, "WINDOW_CLOSED", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                        "Window closed after key action.", null, null, "changed", "window_closed", "none", NoEscalationReason);
+                }
 
                 postSnap = UiaService.ScanWindowCached(windowEl);
                 scanCount++;
@@ -918,17 +975,25 @@ internal static class KeyboardService
                         new PropertyCondition(WindowPattern.IsModalProperty, true));
                     var modalEl = windowEl.FindFirst(TreeScope.Children, modalCond);
                     if (modalEl != null)
-                        return new ActionResult(true, "BLOCKED_MODAL", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Modal dialog detected after key action.", postSnap,
-                            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "BLOCKED_MODAL") : null);
+                    {
+                        return SettledKey(true, "BLOCKED_MODAL", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Modal dialog detected after key action.", postSnap,
+                            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "BLOCKED_MODAL") : null,
+                            "partial", "tree_hash", "none", NoEscalationReason);
+                    }
 
-                    return new ActionResult(true, "CHANGED", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail, postSnap,
-                        req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "CHANGED") : null);
+                    return SettledKey(true, "CHANGED", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                        sendDetail, postSnap,
+                        req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "CHANGED") : null,
+                        "changed", "tree_hash", "none", NoEscalationReason);
                 }
             }
             catch { }
         }
 
-        return new ActionResult(true, "NO_EFFECT", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), sendDetail, postSnap,
-            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "NO_EFFECT") : null);
+        return SettledKey(true, "NO_EFFECT", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+            sendDetail, postSnap,
+            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "NO_EFFECT") : null,
+            "unverifiable", "none", "none", "Keyboard input dispatched without observable UIA tree change.");
     }
 }

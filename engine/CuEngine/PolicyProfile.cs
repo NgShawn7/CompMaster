@@ -1,7 +1,17 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
 namespace CuEngine;
+
+internal sealed record InputGapPolicySettings
+{
+    public bool Enabled { get; init; } = false;
+    public int ActivateQuietMs { get; init; } = 800;
+    public int ActivateMaxWaitMs { get; init; } = 3000;
+    public int InputQuietMs { get; init; } = 400;
+    public int InputMaxWaitMs { get; init; } = 1200;
+}
 
 internal sealed record WatchdogPolicySettings(
     List<string>? Hotkeys = null,
@@ -21,7 +31,8 @@ internal sealed record PolicyProfileConfig(
     WatchdogPolicySettings? Watchdog = null,
     string? ExpiresAtUtc = null,
     long? BootSessionMs = null,
-    bool RevertOnReboot = true
+    bool RevertOnReboot = true,
+    InputGapPolicySettings? InputGap = null
 )
 {
     public bool IsTurbo => string.Equals(Mode, "turbo", StringComparison.OrdinalIgnoreCase);
@@ -30,6 +41,8 @@ internal sealed record PolicyProfileConfig(
     public bool EffectiveAllowL3 => AllowL3Targets ?? IsUnrestricted;
     public bool EffectiveAllowUnrestrictedTier0 => AllowUnrestrictedTier0 ?? IsUnrestricted;
     public bool EffectiveAllowAllBrowserTabs => AllowAllBrowserTabs ?? false;
+    public InputGapPolicySettings EffectiveInputGap =>
+        PolicyProfile.NormalizeInputGap(InputGap, File.Exists(PolicyProfile.SystemProfilePath));
 }
 
 internal static class PolicyProfile
@@ -56,6 +69,53 @@ internal static class PolicyProfile
                 progData = @"C:\ProgramData";
             return Path.Combine(progData, "LocalComputerUse", "policy_profile.json");
         }
+    }
+
+    internal static InputGapPolicySettings NormalizeInputGap(InputGapPolicySettings? raw, bool systemProfileExists)
+    {
+        var cfg = raw ?? new InputGapPolicySettings();
+        bool enabled = cfg.Enabled;
+        int activateQuietMs = Math.Clamp(cfg.ActivateQuietMs, 50, 10000);
+        int activateMaxWaitMs = Math.Clamp(cfg.ActivateMaxWaitMs, 50, 15000);
+        int inputQuietMs = Math.Clamp(cfg.InputQuietMs, 50, 10000);
+        int inputMaxWaitMs = Math.Clamp(cfg.InputMaxWaitMs, 50, 15000);
+
+        // Env overrides apply ONLY when the ProgramData admin profile is absent.
+        if (!systemProfileExists)
+        {
+            string? envEnabled = Environment.GetEnvironmentVariable("CU_INPUT_GAP_ENABLED");
+            if (!string.IsNullOrWhiteSpace(envEnabled))
+            {
+                string v = envEnabled.Trim().ToLowerInvariant();
+                if (v is "1" or "true" or "yes") enabled = true;
+                else if (v is "0" or "false" or "no") enabled = false;
+            }
+
+            string? envQuiet = Environment.GetEnvironmentVariable("CU_INPUT_GAP_QUIET_MS");
+            if (int.TryParse(envQuiet, NumberStyles.Integer, CultureInfo.InvariantCulture, out int quietOverride))
+            {
+                int clamped = Math.Clamp(quietOverride, 50, 10000);
+                activateQuietMs = clamped;
+                inputQuietMs = clamped;
+            }
+
+            string? envMaxWait = Environment.GetEnvironmentVariable("CU_INPUT_GAP_MAX_WAIT_MS");
+            if (int.TryParse(envMaxWait, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxWaitOverride))
+            {
+                int clamped = Math.Clamp(maxWaitOverride, 50, 15000);
+                activateMaxWaitMs = clamped;
+                inputMaxWaitMs = clamped;
+            }
+        }
+
+        return new InputGapPolicySettings
+        {
+            Enabled = enabled,
+            ActivateQuietMs = activateQuietMs,
+            ActivateMaxWaitMs = activateMaxWaitMs,
+            InputQuietMs = inputQuietMs,
+            InputMaxWaitMs = inputMaxWaitMs
+        };
     }
 
     public static PolicyProfileConfig Current(string? stateDir = null)

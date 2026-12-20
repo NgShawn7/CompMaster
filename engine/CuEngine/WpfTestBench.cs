@@ -825,6 +825,204 @@ internal static class WpfTestBench
         return 0;
     }
 
+    public static int RunBenchV27()
+    {
+        Win32Native.EnablePerMonitorDpiV2();
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+        IntPtr hwnd = IntPtr.Zero;
+        Window? win = null;
+        var ready = new ManualResetEventSlim(false);
+
+        var uiThread = new Thread(() =>
+        {
+            win = new Window
+            {
+                Title = "CuV27BenchApp",
+                Width = 680,
+                Height = 680,
+                Left = 70,
+                Top = 50,
+                ShowInTaskbar = false
+            };
+            var root = new Canvas { Background = Brushes.WhiteSmoke };
+
+            var editBox = new TextBox
+            {
+                Text = "Initial Note",
+                Width = 300,
+                Height = 30
+            };
+            AutomationProperties.SetAutomationId(editBox, "BenchEditInput");
+            AutomationProperties.SetName(editBox, "Note Input");
+            Canvas.SetLeft(editBox, 20);
+            Canvas.SetTop(editBox, 20);
+            root.Children.Add(editBox);
+
+            var readOnlyBox = new TextBox
+            {
+                Text = "Read-only value",
+                Width = 300,
+                Height = 30,
+                IsReadOnly = true
+            };
+            AutomationProperties.SetAutomationId(readOnlyBox, "BenchReadOnlyInput");
+            AutomationProperties.SetName(readOnlyBox, "Read Only Input");
+            Canvas.SetLeft(readOnlyBox, 20);
+            Canvas.SetTop(readOnlyBox, 60);
+            root.Children.Add(readOnlyBox);
+
+            var secretBox = new PasswordBox
+            {
+                Width = 300,
+                Height = 30,
+                Password = "SuperSecret#2027!"
+            };
+            AutomationProperties.SetAutomationId(secretBox, "BenchSecretInput");
+            AutomationProperties.SetName(secretBox, "Access Code");
+            Canvas.SetLeft(secretBox, 20);
+            Canvas.SetTop(secretBox, 100);
+            root.Children.Add(secretBox);
+
+            var checkBox = new CheckBox
+            {
+                Content = "Enable Option",
+                Width = 220,
+                Height = 28,
+                IsChecked = false
+            };
+            AutomationProperties.SetAutomationId(checkBox, "BenchCheckBox");
+            AutomationProperties.SetName(checkBox, "Enable Option");
+            Canvas.SetLeft(checkBox, 20);
+            Canvas.SetTop(checkBox, 140);
+            root.Children.Add(checkBox);
+
+            var comboBox = new ComboBox { Width = 240, Height = 30 };
+            comboBox.Items.Add(new ComboBoxItem { Content = "Alpha" });
+            comboBox.Items.Add(new ComboBoxItem { Content = "Beta" });
+            AutomationProperties.SetAutomationId(comboBox, "BenchComboBox");
+            AutomationProperties.SetName(comboBox, "Bench Combo");
+            Canvas.SetLeft(comboBox, 20);
+            Canvas.SetTop(comboBox, 180);
+            root.Children.Add(comboBox);
+
+            var selectList = new ListBox { Width = 240, Height = 92 };
+            AutomationProperties.SetAutomationId(selectList, "BenchSelectList");
+            AutomationProperties.SetName(selectList, "Bench Select List");
+            selectList.Items.Add(new ListBoxItem { Content = "Item A" });
+            selectList.Items.Add(new ListBoxItem { Content = "Item B" });
+            selectList.Items.Add(new ListBoxItem { Content = "Item C" });
+            Canvas.SetLeft(selectList, 20);
+            Canvas.SetTop(selectList, 220);
+            root.Children.Add(selectList);
+
+            var scrollList = new ListBox { Width = 300, Height = 120 };
+            AutomationProperties.SetAutomationId(scrollList, "BenchScrollList");
+            AutomationProperties.SetName(scrollList, "Bench Scroll List");
+            ScrollViewer.SetVerticalScrollBarVisibility(scrollList, ScrollBarVisibility.Auto);
+            for (int i = 1; i <= 60; i++)
+                scrollList.Items.Add($"Scroll Item {i}");
+            Canvas.SetLeft(scrollList, 20);
+            Canvas.SetTop(scrollList, 330);
+            root.Children.Add(scrollList);
+
+            var statusText = new TextBlock { Text = "Status: Ready", Width = 360, Height = 24 };
+            AutomationProperties.SetAutomationId(statusText, "BenchStatusText");
+            Canvas.SetLeft(statusText, 20);
+            Canvas.SetTop(statusText, 465);
+            root.Children.Add(statusText);
+
+            var safeBtn = new Button { Content = "Safe Trigger", Width = 140, Height = 32 };
+            AutomationProperties.SetAutomationId(safeBtn, "BenchSafeBtn");
+            AutomationProperties.SetName(safeBtn, "Safe Trigger");
+            safeBtn.Click += (_, _) =>
+            {
+                statusText.Text = "Status: Safe Trigger clicked";
+            };
+            Canvas.SetLeft(safeBtn, 20);
+            Canvas.SetTop(safeBtn, 500);
+            root.Children.Add(safeBtn);
+
+            var tile = new TextBlock
+            {
+                Text = "NonInvokeTile",
+                Width = 160,
+                Height = 32,
+                Background = Brushes.LightGray,
+                FontSize = 14
+            };
+            AutomationProperties.SetAutomationId(tile, "NonInvokeTile");
+            AutomationProperties.SetName(tile, "NonInvokeTile");
+            Canvas.SetLeft(tile, 180);
+            Canvas.SetTop(tile, 500);
+            root.Children.Add(tile);
+
+            win.Content = root;
+            win.ContentRendered += (_, _) =>
+            {
+                hwnd = new WindowInteropHelper(win).Handle;
+                ready.Set();
+            };
+            win.Show();
+            System.Windows.Threading.Dispatcher.Run();
+        });
+        uiThread.SetApartmentState(ApartmentState.STA);
+        uiThread.IsBackground = true;
+        uiThread.Start();
+
+        if (!ready.Wait(10000) || hwnd == IntPtr.Zero)
+        {
+            Console.WriteLine("{\"ready\":false}");
+            return 2;
+        }
+
+        Thread.Sleep(30);
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            ready = true,
+            hwnd = $"0x{hwnd.ToInt64():X8}",
+            pid = Environment.ProcessId
+        }, JsonOpts));
+        Console.Out.Flush();
+
+        string? line;
+        while ((line = Console.ReadLine()) != null)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                string cmd = doc.RootElement.GetProperty("cmd").GetString() ?? "";
+                if (cmd == "quit")
+                {
+                    Console.WriteLine("{\"ok\":true,\"status\":\"QUIT\"}");
+                    Console.Out.Flush();
+                    break;
+                }
+                else if (cmd == "snapshot")
+                {
+                    var el = AutomationElement.FromHandle(hwnd);
+                    var snap = UiaService.ScanWindowCached(el);
+                    Console.WriteLine(JsonSerializer.Serialize(snap, JsonOpts));
+                    Console.Out.Flush();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new { ok = false, error = ex.Message }, JsonOpts));
+                Console.Out.Flush();
+            }
+        }
+
+        try
+        {
+            win?.Dispatcher.Invoke(() => win.Close());
+            win?.Dispatcher.InvokeShutdown();
+            uiThread.Join(1000);
+        }
+        catch { }
+        return 0;
+    }
+
     private sealed class EmptyCanvasPanePeer : FrameworkElementAutomationPeer
     {
         public EmptyCanvasPanePeer(FrameworkElement owner) : base(owner) { }

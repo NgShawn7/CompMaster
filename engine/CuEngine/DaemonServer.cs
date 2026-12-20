@@ -327,7 +327,7 @@ internal static class DaemonServer
                 {
                     if (IsKillSwitchActive(stateDir))
                     {
-                        var killedRes = new ActionResult(false, "KILLED_BY_USER", "", "", 0.0, "KILL_SWITCH is active.");
+                        var killedRes = new ActionResult(false, "KILLED_BY_USER", "", "", 0.0, "KILL_SWITCH is active.", null, null, "refused", "none", new EscalationHintDto("none", "KILL_SWITCH is active."));
                         AppendDaemonAudit(stateDir, "act", killedRes.Status, killedRes.Detail ?? "");
                         return new IpcResponse(env.Id, false, JsonSerializer.Serialize(killedRes, JsonOpts), killedRes.Detail);
                     }
@@ -345,7 +345,7 @@ internal static class DaemonServer
                 {
                     if (IsKillSwitchActive(stateDir))
                     {
-                        var killedRes = new ActionResult(false, "KILLED_BY_USER", "", "", 0.0, "KILL_SWITCH is active.");
+                        var killedRes = new ActionResult(false, "KILLED_BY_USER", "", "", 0.0, "KILL_SWITCH is active.", null, null, "refused", "none", new EscalationHintDto("none", "KILL_SWITCH is active."));
                         AppendDaemonAudit(stateDir, "key_act", killedRes.Status, killedRes.Detail ?? "");
                         return new IpcResponse(env.Id, false, JsonSerializer.Serialize(killedRes, JsonOpts), killedRes.Detail);
                     }
@@ -362,7 +362,7 @@ internal static class DaemonServer
                 {
                     if (IsKillSwitchActive(stateDir))
                     {
-                        var killedRes = new ActionResult(false, "KILLED_BY_USER", "", "", 0.0, "KILL_SWITCH is active.");
+                        var killedRes = new ActionResult(false, "KILLED_BY_USER", "", "", 0.0, "KILL_SWITCH is active.", null, null, "refused", "none", new EscalationHintDto("none", "KILL_SWITCH is active."));
                         AppendDaemonAudit(stateDir, "mouse_act", killedRes.Status, killedRes.Detail ?? "");
                         return new IpcResponse(env.Id, false, JsonSerializer.Serialize(killedRes, JsonOpts), killedRes.Detail);
                     }
@@ -419,7 +419,7 @@ internal static class DaemonServer
                 {
                     if (IsKillSwitchActive(stateDir))
                     {
-                        var killedRes = new ActionResult(false, "KILLED_BY_USER", "", "", 0.0, "KILL_SWITCH is active.");
+                        var killedRes = new ActionResult(false, "KILLED_BY_USER", "", "", 0.0, "KILL_SWITCH is active.", null, null, "refused", "none", new EscalationHintDto("none", "KILL_SWITCH is active."));
                         AppendDaemonAudit(stateDir, "vision_act", killedRes.Status, killedRes.Detail ?? "");
                         return new IpcResponse(env.Id, false, JsonSerializer.Serialize(killedRes, JsonOpts), killedRes.Detail);
                     }

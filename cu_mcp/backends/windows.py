@@ -394,6 +394,7 @@ class WindowsDesktopBackend:
             "daemonRunning": ping_res is not None,
             "daemonInfo": ping_res,
             "policyProfile": profile,
+            "inputGap": profile.get("inputGap"),
             "watchdogPid": int(wd_pid_f.read_text(encoding="utf-8-sig").strip()) if wd_pid_f.exists() else None,
             "daemonPid": int(dm_pid_f.read_text(encoding="utf-8-sig").strip()) if dm_pid_f.exists() else None,
             "activeClients": len(live_leases),
@@ -457,10 +458,17 @@ class WindowsDesktopBackend:
         background_only = bool(args.get("background_only", False))
         dry_run = bool(args.get("dry_run", False))
         if not dry_run and background_only and submit and act_name == "set_value":
+            detail = "submit=true requires sending Enter to foreground window."
             return {
                 "ok": False,
                 "status": "NEEDS_FOREGROUND",
-                "detail": "submit=true requires sending Enter to foreground window.",
+                "detail": detail,
+                "effect": "refused",
+                "verifiedBy": "none",
+                "escalation": {
+                    "recommended": "foreground",
+                    "reason": detail,
+                },
             }, True
         return_state = bool(args.get("return_state", True))
         prev_snapshot = self._load_latest_snapshot(state_dir) if (return_state and not dry_run) else None

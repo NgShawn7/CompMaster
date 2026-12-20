@@ -51,6 +51,11 @@ public sealed record ActionProfileDto(
     string SettleStatus
 );
 
+public sealed record EscalationHintDto(
+    string Recommended,
+    string Reason
+);
+
 public sealed record WaitForPredicate(
     string? AutomationId = null,
     string? NameContains = null,
@@ -86,7 +91,10 @@ public sealed record ActionResult(
     double ElapsedMs,
     string? Detail = null,
     SnapshotDto? PostSnapshot = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActionProfileDto? Profile = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActionProfileDto? Profile = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Effect = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerifiedBy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EscalationHintDto? Escalation = null
 );
 
 public sealed record BenchStat(

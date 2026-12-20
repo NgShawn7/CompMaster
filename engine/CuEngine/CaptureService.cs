@@ -823,37 +823,72 @@ public static class CaptureService
         return (double)overlap / Math.Max(cToks.Count, lToks.Count) >= 0.5;
     }
 
+    private const string VisionNoEscalationReason = "No escalation required.";
+
+    private static EscalationHintDto VisionHint(string recommended, string reason) => new(recommended, reason);
+
+    private static ActionResult VisionRefused(
+        string status,
+        string preHash,
+        string postHash,
+        double elapsedMs,
+        string detail)
+    {
+        string escalationReason = status == "USER_ACTIVE" ? InputGapGuard.UserActiveReason : detail;
+        return new ActionResult(
+            false, status, preHash, postHash, elapsedMs, detail, null, null,
+            "refused", "none", VisionHint("none", escalationReason));
+    }
+
+    private static ActionResult VisionSettled(
+        bool ok,
+        string status,
+        string preHash,
+        string postHash,
+        double elapsedMs,
+        string? detail,
+        SnapshotDto? postSnapshot,
+        string effect,
+        string verifiedBy,
+        string escalation,
+        string escalationReason)
+    {
+        return new ActionResult(
+            ok, status, preHash, postHash, elapsedMs, detail, postSnapshot, null,
+            effect, verifiedBy, VisionHint(escalation, escalationReason));
+    }
+
     public static ActionResult ExecuteVisionAtomic(VisionActionRequest req)
     {
         var sw = Stopwatch.StartNew();
         if (!CheckStateLocks(req.StateDir, out string lockStatus, out string lockDetail))
         {
-            return new ActionResult(false, lockStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), lockDetail);
+            return VisionRefused(lockStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), lockDetail);
         }
 
         IntPtr hwnd = UiaService.ParseHwnd(req.Hwnd);
         if (hwnd == IntPtr.Zero || !Win32Native.IsWindow(hwnd))
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Target HWND is no longer a valid window.");
+            return VisionRefused("TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Target HWND is no longer a valid window.");
 
         Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
         if ((int)actualPid != req.ExpectedPid)
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.");
+            return VisionRefused("TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.");
 
         int myRid = Win32Native.GetCurrentIntegrityRid();
         int targetRid = Win32Native.GetProcessIntegrityRid((int)actualPid);
         if (myRid >= 0 && targetRid > myRid)
         {
-            return new ActionResult(false, "UIPI_DENIED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+            return VisionRefused("UIPI_DENIED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
                 $"Executor integrity {Win32Native.IntegrityRidToName(myRid)} < target {Win32Native.IntegrityRidToName(targetRid)}.");
         }
 
         if (!PipSessionService.ValidateWindowAccess(req.StateDir, hwnd, (int)actualPid, out string pipStatus, out string pipDetail))
         {
-            return new ActionResult(false, pipStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), pipDetail);
+            return VisionRefused(pipStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), pipDetail);
         }
 
         if (req.RequireForeground && Win32Native.GetForegroundWindow() != hwnd)
-            return new ActionResult(false, "TOCTOU_FOCUS_CHANGED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Foreground HWND changed.");
+            return VisionRefused("TOCTOU_FOCUS_CHANGED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Foreground HWND changed.");
 
         AutomationElement window;
         try
@@ -862,15 +897,15 @@ public static class CaptureService
         }
         catch (Exception ex)
         {
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), ex.Message);
+            return VisionRefused("TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), ex.Message);
         }
 
         WindowDto winDto = UiaService.BuildWindowDto(window);
         if (PolicyGuard.IsL3Window(winDto.ProcessName, winDto.Title, req.StateDir))
-            return new ActionResult(false, "DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "L3 sensitive window blocked.");
+            return VisionRefused("DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "L3 sensitive window blocked.");
 
         if (!TryCaptureWindowBgra(hwnd, out byte[] preBgra, out int imgW, out int imgH, out RectDto winRect, out _, out _, out _, out _))
-            return new ActionResult(false, "CAPTURE_FAILED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Failed to capture live pixels for visual TOCTOU check.");
+            return VisionRefused("CAPTURE_FAILED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Failed to capture live pixels for visual TOCTOU check.");
 
         string preGridHash = ComputeWindowGridHash(preBgra, imgW, imgH);
         int localX = (int)Math.Round(req.TargetBounds.X - winRect.X);
@@ -890,7 +925,7 @@ public static class CaptureService
 
         // 1. Always enforce L3 hard-deny first (on both live OCR and claimed name).
         if (liveLevel == "L3" || claimedLevel == "L3")
-            return new ActionResult(false, "DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), liveLevel == "L3" ? liveReason : claimedReason);
+            return VisionRefused("DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), liveLevel == "L3" ? liveReason : claimedReason);
 
         // 2. Enforce L2 semantic commit / contextual commit on live OCR immediately (catches spoofed ElementName).
         bool liveIsCommit = liveLevel == "L2" && !liveReason.StartsWith("L2_BLIND_ACTION", StringComparison.Ordinal);
@@ -898,7 +933,7 @@ public static class CaptureService
         if ((liveIsCommit || claimedIsCommit) && !req.Approved)
         {
             string why = liveIsCommit ? $"[DaemonLiveOCR='{liveOcrText}'] {liveReason}" : claimedReason;
-            return new ActionResult(false, "HALTED_L2_CONFIRM_REQUIRED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), why);
+            return VisionRefused("HALTED_L2_CONFIRM_REQUIRED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), why);
         }
 
         // 3. C2 Hardening: Multi-signal v2 visual patch fingerprint verification (aborts mutated patches cleanly with TOCTOU_VISUAL_DRIFTED).
@@ -919,8 +954,7 @@ public static class CaptureService
             }
             if (bestSim < 0.85)
             {
-                return new ActionResult(
-                    false,
+                return VisionRefused(
                     "TOCTOU_VISUAL_DRIFTED",
                     req.ExpectedPatchHash,
                     livePatchHash,
@@ -932,8 +966,7 @@ public static class CaptureService
         // 4. If client claimed a specific VisionButton label, verify daemon live OCR agrees (anti-spoof & anti-drift).
         if (!string.IsNullOrEmpty(claimedName) && !string.IsNullOrEmpty(liveOcrText) && !OcrTextMatchesClaimed(claimedName, liveOcrText))
         {
-            return new ActionResult(
-                false,
+            return VisionRefused(
                 "TOCTOU_VISUAL_DRIFTED",
                 claimedName,
                 liveOcrText,
@@ -945,7 +978,7 @@ public static class CaptureService
         if ((liveLevel == "L2" || claimedLevel == "L2") && !req.Approved)
         {
             string why = liveLevel == "L2" ? $"[DaemonLiveOCR='{liveOcrText}'] {liveReason}" : claimedReason;
-            return new ActionResult(false, "HALTED_L2_CONFIRM_REQUIRED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), why);
+            return VisionRefused("HALTED_L2_CONFIRM_REQUIRED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), why);
         }
 
         SnapshotDto preSnap = UiaService.ScanWindowCached(window);
@@ -989,13 +1022,15 @@ public static class CaptureService
         {
             Thread.Sleep(35);
             if (!Win32Native.IsWindow(hwnd))
-                return new ActionResult(true, "CHANGED", preTreeHash, "WINDOW_CLOSED", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Window closed after vision action.");
+                return VisionSettled(true, "CHANGED", preTreeHash, "WINDOW_CLOSED", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                    "Window closed after vision action.", null, "changed", "window_closed", "none", VisionNoEscalationReason);
 
             // M6: Detect owned/child modal dialogs during settle
             if (Win32Native.HasOwnedVisibleModal(hwnd))
             {
                 postSnap = UiaService.ScanWindowCached(window);
-                return new ActionResult(true, "BLOCKED_MODAL", preTreeHash, postSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Modal dialog detected after vision action.", postSnap);
+                return VisionSettled(true, "BLOCKED_MODAL", preTreeHash, postSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                    "Modal dialog detected after vision action.", postSnap, "partial", "tree_hash", "none", VisionNoEscalationReason);
             }
 
             postSnap = UiaService.ScanWindowCached(window);
@@ -1008,7 +1043,8 @@ public static class CaptureService
             }
             if (uiaChanged || visChanged)
             {
-                return new ActionResult(true, "CHANGED", preTreeHash, postSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), null, postSnap);
+                return VisionSettled(true, "CHANGED", preTreeHash, postSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                    null, postSnap, "changed", uiaChanged ? "tree_hash" : "visual_hash", "none", VisionNoEscalationReason);
             }
 
             // H3: Guarded SendInput fallback ONLY when explicitly requested + RequireForeground + Approved
@@ -1017,10 +1053,16 @@ public static class CaptureService
                 Win32Native.GetForegroundWindow() == hwnd)
             {
                 sendInputAttempted = true;
+                if (!InputGapGuard.WaitForQuiet(req.StateDir, isActivation: false, out string igS, out string igD))
+                {
+                    return VisionRefused(igS, preTreeHash, postSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), igD);
+                }
                 Win32Native.SendAbsoluteLeftClick(screenCx, screenCy);
             }
         }
 
-        return new ActionResult(true, "NO_EFFECT", preTreeHash, postSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), "No UIA or visual change detected after settle timeout.", postSnap);
+        return VisionSettled(true, "NO_EFFECT", preTreeHash, postSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+            "No UIA or visual change detected after settle timeout.", postSnap,
+            "unverifiable", "none", "vision", "No UIA or visual change detected after settle timeout; inspect state or capture the window to verify.");
     }
 }

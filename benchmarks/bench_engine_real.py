@@ -160,6 +160,163 @@ def _terminate_proc(proc: Optional[subprocess.Popen]) -> None:
         pass
 
 
+def _start_temp_daemon(tmp_dir: Path) -> subprocess.Popen:
+    """Start one CuEngine daemon bound to the isolated temp state dir."""
+    tmp_path = Path(tmp_dir)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(
+        [str(ENGINE_EXE), "daemon", "--state-dir", str(tmp_path)],
+        cwd=str(ROOT_DIR),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    try:
+        ready_line = proc.stdout.readline() if proc.stdout else ""
+        ready_line = (ready_line or "").strip()
+        info: Any = {}
+        if ready_line:
+            try:
+                info = json.loads(ready_line)
+            except Exception:
+                info = {}
+        if not isinstance(info, dict) or info.get("status") != "DAEMON_READY":
+            raise RuntimeError(
+                f"CuEngine daemon failed to start: {ready_line[:500] or f'exit {proc.poll()}'}"
+            )
+        return proc
+    except Exception:
+        _terminate_proc(proc)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+        raise
+
+
+def _stop_temp_daemon(proc: Optional[subprocess.Popen], tmp_dir: Path) -> None:
+    """Stop the temp daemon cleanly: IPC shutdown first, terminate if still alive."""
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            shutdown_ok = False
+            try:
+                resp = cu._try_ipc(Path(tmp_dir), "shutdown", {}, timeout_s=2.0)
+                shutdown_ok = isinstance(resp, dict) and bool(resp.get("ok"))
+            except Exception:
+                pass
+            if shutdown_ok:
+                try:
+                    proc.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    pass
+    except Exception:
+        pass
+    finally:
+        try:
+            close_pipe = getattr(cu, "_close_cached_pipe", None)
+            if callable(close_pipe):
+                close_pipe()
+        except Exception:
+            pass
+        _terminate_proc(proc)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+
+def _empty_daemon_metrics(error: str = "") -> Dict[str, Any]:
+    return {
+        "daemonIpcP50Ms": 0.0,
+        "daemonIpcP95Ms": 0.0,
+        "daemonIpcMeanMs": 0.0,
+        "daemonEngineScanP50Ms": 0.0,
+        "daemonIpcMeasured": False,
+        "daemonIpcSampleCount": 0,
+        "daemonIpcError": error,
+    }
+
+
+def _measure_daemon_ipc(hwnd: str, tmp_dir: Path, iters: int) -> Dict[str, Any]:
+    """Measure warm in-daemon snapshot IPC latency with CU_IPC_PERSISTENT=1."""
+    out = _empty_daemon_metrics()
+    prev_persistent = os.environ.get("CU_IPC_PERSISTENT")
+    os.environ["CU_IPC_PERSISTENT"] = "1"
+    try:
+        # One warm-up call (excluded from reported latency) primes the persistent pipe.
+        try:
+            warm_resp = cu._try_ipc(tmp_dir, "snapshot", {"hwnd": hwnd, "cached": True})
+        except Exception as e:
+            out["daemonIpcError"] = f"warmup failed: {e}"
+            return out
+        if not isinstance(warm_resp, dict) or not warm_resp.get("ok"):
+            detail = str(warm_resp.get("error") or "") if isinstance(warm_resp, dict) else ""
+            out["daemonIpcError"] = f"warmup failed: {detail or 'no IPC response'}"
+            return out
+
+        ipc_times: List[float] = []
+        scan_times: List[float] = []
+        errors = 0
+        last_err = ""
+        for _ in range(max(1, int(iters))):
+            t0 = time.perf_counter()
+            try:
+                resp = cu._try_ipc(tmp_dir, "snapshot", {"hwnd": hwnd, "cached": True})
+            except Exception as e:
+                resp = None
+                last_err = str(e)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            if not isinstance(resp, dict) or not resp.get("ok"):
+                errors += 1
+                if isinstance(resp, dict) and resp.get("error"):
+                    last_err = str(resp.get("error"))
+                elif not last_err:
+                    last_err = "no IPC response"
+                continue
+            snap: Any = {}
+            raw_json = resp.get("resultJson")
+            if isinstance(raw_json, str) and raw_json.strip():
+                try:
+                    snap = json.loads(raw_json)
+                except Exception as e:
+                    errors += 1
+                    last_err = f"invalid resultJson: {e}"
+                    continue
+            ipc_times.append(elapsed_ms)
+            if isinstance(snap, dict):
+                scan_val = snap.get("scanMs")
+                if isinstance(scan_val, (int, float)) and not isinstance(scan_val, bool):
+                    scan_times.append(float(scan_val))
+
+        if ipc_times:
+            out["daemonIpcP50Ms"] = round(_percentile(ipc_times, 50.0), 3)
+            out["daemonIpcP95Ms"] = round(_percentile(ipc_times, 95.0), 3)
+            out["daemonIpcMeanMs"] = round(sum(ipc_times) / len(ipc_times), 3)
+            out["daemonIpcSampleCount"] = len(ipc_times)
+            out["daemonIpcMeasured"] = True
+            if scan_times:
+                out["daemonEngineScanP50Ms"] = round(_percentile(scan_times, 50.0), 3)
+            if errors:
+                out["daemonIpcError"] = f"{errors} snapshot IPC call(s) failed: {last_err}".strip()
+        else:
+            out["daemonIpcError"] = f"all snapshot IPC calls failed: {last_err}".strip()
+        return out
+    finally:
+        if prev_persistent is None:
+            os.environ.pop("CU_IPC_PERSISTENT", None)
+        else:
+            os.environ["CU_IPC_PERSISTENT"] = prev_persistent
+
+
 def _capture_fullscreen_png(out_path: Path) -> Tuple[int, int, int]:
     """Capture primary screen to PNG via PowerShell/.NET. Returns (w, h, bytes)."""
     ps_script = (
@@ -334,6 +491,8 @@ def _bench_app(
     tmp_dir: Path,
     fullscreen_image_tokens: int,
     match_existing: bool = False,
+    daemon_running: bool = False,
+    skip_daemon_ipc: bool = False,
 ) -> Dict[str, Any]:
     before_hwnds = {h for h in (_hwnd_str(w) for w in _list_windows()) if h}
     proc: Optional[subprocess.Popen] = None
@@ -376,6 +535,12 @@ def _bench_app(
 
         # Uncached snapshot
         uncached_snap, uncached_ms = _snapshot(hwnd, uncached=True)
+
+        # In-daemon warm IPC snapshots (persistent Named Pipe; excludes process spawn)
+        if daemon_running and not skip_daemon_ipc:
+            daemon_metrics = _measure_daemon_ipc(hwnd, tmp_dir, app_iters)
+        else:
+            daemon_metrics = _empty_daemon_metrics()
 
         warm_mean = sum(warm_times) / len(warm_times) if warm_times else 0.0
         warm_p50 = _percentile(warm_times, 50.0)
@@ -467,9 +632,23 @@ def _bench_app(
             "title": _win_field(matched, "title", "Title"),
             "processName": _win_field(matched, "processName", "process", "ProcessName"),
             "coldScanMs": round(cold_ms, 3),
+            # Legacy CLI snapshot metrics (subprocess; includes spawn) kept for compatibility.
             "warmMeanMs": round(warm_mean, 3),
             "warmP50Ms": round(warm_p50, 3),
             "warmP95Ms": round(warm_p95, 3),
+            "cliWarmMeanMs": round(warm_mean, 3),
+            "cliWarmP50Ms": round(warm_p50, 3),
+            "cliWarmP95Ms": round(warm_p95, 3),
+            "cliSnapshotIncludesSpawn": True,
+            "warmMetricMethod": "cli-snapshot-incl-spawn",
+            # In-daemon warm IPC metrics (persistent Named Pipe snapshot; no spawn).
+            "daemonIpcP50Ms": daemon_metrics["daemonIpcP50Ms"],
+            "daemonIpcP95Ms": daemon_metrics["daemonIpcP95Ms"],
+            "daemonIpcMeanMs": daemon_metrics["daemonIpcMeanMs"],
+            "daemonEngineScanP50Ms": daemon_metrics["daemonEngineScanP50Ms"],
+            "daemonIpcMeasured": daemon_metrics["daemonIpcMeasured"],
+            "daemonIpcSampleCount": daemon_metrics["daemonIpcSampleCount"],
+            "daemonIpcError": daemon_metrics["daemonIpcError"],
             "uncachedScanMs": round(uncached_ms, 3),
             "speedupCachedVsUncached": speedup,
             "rawNodeCount": raw_count,
@@ -501,6 +680,8 @@ def _run_real_apps(
     app_iters: int,
     tmp_dir: Path,
     fullscreen_image_tokens: int,
+    daemon_running: bool = False,
+    skip_daemon_ipc: bool = False,
 ) -> Dict[str, Any]:
     results: Dict[str, Any] = {}
 
@@ -519,6 +700,8 @@ def _run_real_apps(
             tmp_dir=tmp_dir,
             fullscreen_image_tokens=fullscreen_image_tokens,
             match_existing=True,
+            daemon_running=daemon_running,
+            skip_daemon_ipc=skip_daemon_ipc,
         )
     except Exception as e:
         results["notepad"] = {"ok": False, "error": str(e)}
@@ -537,6 +720,8 @@ def _run_real_apps(
             app_iters=app_iters,
             tmp_dir=tmp_dir,
             fullscreen_image_tokens=fullscreen_image_tokens,
+            daemon_running=daemon_running,
+            skip_daemon_ipc=skip_daemon_ipc,
         )
     except Exception as e:
         results["calculator"] = {"ok": False, "error": str(e)}
@@ -555,6 +740,8 @@ def _run_real_apps(
             app_iters=app_iters,
             tmp_dir=tmp_dir,
             fullscreen_image_tokens=fullscreen_image_tokens,
+            daemon_running=daemon_running,
+            skip_daemon_ipc=skip_daemon_ipc,
         )
     except Exception as e:
         results["explorer"] = {"ok": False, "error": str(e)}
@@ -583,6 +770,8 @@ def _run_real_apps(
                 app_iters=app_iters,
                 tmp_dir=tmp_dir,
                 fullscreen_image_tokens=fullscreen_image_tokens,
+                daemon_running=daemon_running,
+                skip_daemon_ipc=skip_daemon_ipc,
             )
     except Exception as e:
         results["chrome"] = {"ok": False, "error": str(e)}
@@ -607,11 +796,71 @@ def _run_real_apps(
                 app_iters=app_iters,
                 tmp_dir=tmp_dir,
                 fullscreen_image_tokens=fullscreen_image_tokens,
+                daemon_running=daemon_running,
+                skip_daemon_ipc=skip_daemon_ipc,
             )
     except Exception as e:
         results["vscode"] = {"ok": False, "error": str(e)}
 
     return results
+
+
+# ---------------------------------------------------------------------------
+# Reporting helpers
+# ---------------------------------------------------------------------------
+def _fmt_metric(value: Any, digits: int = 3) -> str:
+    if value is None or isinstance(value, bool):
+        return "—"
+    try:
+        return f"{float(value):.{digits}f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _format_markdown_table(result: Dict[str, Any]) -> str:
+    lines = [
+        "| App | CLI Snapshot p50 (incl. spawn) | In-Daemon IPC p50 (warm) | Daemon Engine scan p50 (ms) | UIA est. tokens | Token reduction vs fullscreen |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    apps = result.get("real_apps") or {}
+    if not isinstance(apps, dict) or apps.get("skipped"):
+        lines.append("| _(real apps skipped)_ | — | — | — | — | — |")
+        return "\n".join(lines)
+
+    rows = 0
+    for app_name, entry in apps.items():
+        if app_name == "skipped" or not isinstance(entry, dict):
+            continue
+        safe_name = str(app_name).replace("|", "\\|")
+        if not entry.get("ok"):
+            err = (
+                str(entry.get("error") or "failed")
+                .replace("|", "\\|")
+                .replace("\n", " ")
+                .strip()
+            )
+            lines.append(f"| {safe_name} | ERR: {err} | — | — | — | — |")
+            rows += 1
+            continue
+        cli_p50 = entry.get("cliWarmP50Ms", entry.get("warmP50Ms"))
+        cli_str = _fmt_metric(cli_p50, 3)
+        if entry.get("daemonIpcMeasured"):
+            ipc_str = _fmt_metric(entry.get("daemonIpcP50Ms"), 3)
+            scan_str = _fmt_metric(entry.get("daemonEngineScanP50Ms"), 3)
+        else:
+            ipc_str = "—"
+            scan_str = "—"
+        tok_str = _fmt_metric(entry.get("uiaEstTokens"), 0)
+        red_str = _fmt_metric(entry.get("tokenReductionVsFullscreenPct"), 1)
+        if red_str != "—":
+            red_str = f"{red_str}%"
+        lines.append(
+            f"| {safe_name} | {cli_str} | {ipc_str} | {scan_str} | {tok_str} | {red_str} |"
+        )
+        rows += 1
+    if rows == 0:
+        lines.append("| _(no real apps)_ | — | — | — | — | — |")
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -623,15 +872,29 @@ def run_engine_benchmark(
     app_iters: int = 10,
     skip_real_apps: bool = False,
     reuse_synthetic: Optional[Dict[str, Any]] = None,
+    skip_daemon_ipc: bool = False,
 ) -> dict:
     scales_list = [int(s) for s in scales]
     timestamp = datetime.now(timezone.utc).isoformat()
+    measurement_metadata: Dict[str, Any] = {
+        "benchmarkVersion": "2.7.0",
+        "cliWarmFields": ["warmP50Ms", "warmP95Ms", "warmMeanMs"],
+        "cliWarmAliases": ["cliWarmP50Ms", "cliWarmP95Ms", "cliWarmMeanMs"],
+        "cliWarmMethod": "CLI snapshot via subprocess (includes process spawn); legacy keys retained",
+        "cliSnapshotIncludesSpawn": True,
+        "daemonIpcEnabled": not skip_daemon_ipc,
+        "daemonIpcMethod": "In-daemon warm Named Pipe IPC snapshot with CU_IPC_PERSISTENT=1",
+        "daemonIpcStarted": False,
+        "daemonIpcError": "",
+        "daemonStateDirIsolatedTemp": True,
+    }
 
     result: Dict[str, Any] = {
         "timestampUtc": timestamp,
         "engineExe": str(ENGINE_EXE),
         "iterations": int(iterations),
         "scales": scales_list,
+        "measurementMetadata": measurement_metadata,
         "synthetic_scalability": {},
         "fullscreen_baseline": {},
         "real_apps": {},
@@ -644,8 +907,11 @@ def run_engine_benchmark(
             "appsSucceeded": 0,
             "appsTotal": 0,
             "avgWarmP50Ms": 0.0,
+            "avgCliWarmP50Ms": 0.0,
+            "avgDaemonIpcP50Ms": 0.0,
             "avgTokenReductionVsFullscreenPct": 0.0,
         }
+        result["markdownTable"] = _format_markdown_table(result)
         return result
 
     # Section A
@@ -656,6 +922,7 @@ def run_engine_benchmark(
 
     # Section B
     tmp_dir = Path(tempfile.mkdtemp(prefix="compmaster_eng_bench_"))
+    daemon_proc: Optional[subprocess.Popen] = None
     try:
         # Fullscreen baseline
         fullscreen_image_tokens = 0
@@ -675,12 +942,24 @@ def run_engine_benchmark(
         if skip_real_apps:
             result["real_apps"] = {"skipped": True}
         else:
+            daemon_ready = False
+            if not skip_daemon_ipc:
+                try:
+                    daemon_proc = _start_temp_daemon(tmp_dir)
+                    daemon_ready = daemon_proc is not None
+                except Exception as e:
+                    measurement_metadata["daemonIpcError"] = str(e)
+                    daemon_proc = None
+                measurement_metadata["daemonIpcStarted"] = daemon_ready
             result["real_apps"] = _run_real_apps(
                 app_iters=int(app_iters),
                 tmp_dir=tmp_dir,
                 fullscreen_image_tokens=fullscreen_image_tokens,
+                daemon_running=daemon_ready,
+                skip_daemon_ipc=skip_daemon_ipc,
             )
     finally:
+        _stop_temp_daemon(daemon_proc, tmp_dir)
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
     # Summary
@@ -688,6 +967,7 @@ def run_engine_benchmark(
     app_keys = ["notepad", "calculator", "explorer", "chrome", "vscode"]
     succeeded = 0
     warm_p50s: List[float] = []
+    daemon_p50s: List[float] = []
     reductions: List[float] = []
     for k in app_keys:
         entry = apps.get(k)
@@ -697,19 +977,30 @@ def run_engine_benchmark(
                 warm_p50s.append(float(entry.get("warmP50Ms") or 0.0))
             except Exception:
                 pass
+            if entry.get("daemonIpcMeasured"):
+                try:
+                    daemon_p50s.append(float(entry.get("daemonIpcP50Ms") or 0.0))
+                except Exception:
+                    pass
             try:
                 reductions.append(float(entry.get("tokenReductionVsFullscreenPct") or 0.0))
             except Exception:
                 pass
 
+    avg_warm = round(sum(warm_p50s) / len(warm_p50s), 3) if warm_p50s else 0.0
     result["summary"] = {
         "appsSucceeded": succeeded,
         "appsTotal": len(app_keys),
-        "avgWarmP50Ms": round(sum(warm_p50s) / len(warm_p50s), 3) if warm_p50s else 0.0,
+        "avgWarmP50Ms": avg_warm,
+        "avgCliWarmP50Ms": avg_warm,
+        "avgDaemonIpcP50Ms": (
+            round(sum(daemon_p50s) / len(daemon_p50s), 3) if daemon_p50s else 0.0
+        ),
         "avgTokenReductionVsFullscreenPct": (
             round(sum(reductions) / len(reductions), 2) if reductions else 0.0
         ),
     }
+    result["markdownTable"] = _format_markdown_table(result)
     return result
 
 
@@ -729,6 +1020,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--scales", type=str, default="15,200,1000")
     parser.add_argument("--app-iters", type=int, default=10)
     parser.add_argument("--skip-real-apps", action="store_true")
+    parser.add_argument(
+        "--skip-daemon-ipc",
+        action="store_true",
+        help="Skip in-daemon warm IPC snapshots (legacy CLI-only path).",
+    )
     parser.add_argument("--reuse-synthetic", type=str, default=None)
     parser.add_argument("--out", type=str, default="benchmarks/results/engine_results.json")
     args = parser.parse_args(argv)
@@ -753,6 +1049,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         app_iters=args.app_iters,
         skip_real_apps=args.skip_real_apps,
         reuse_synthetic=reused,
+        skip_daemon_ipc=args.skip_daemon_ipc,
     )
 
     out_path = Path(args.out)
@@ -767,6 +1064,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         "syntheticScales": list(result.get("synthetic_scalability", {}).keys()),
         "fullscreenBaseline": result.get("fullscreen_baseline", {}),
     }
+    table = result.get("markdownTable")
+    if isinstance(table, str) and table:
+        print(table)
     print(json.dumps(summary, ensure_ascii=False, separators=(",", ":")))
     return 0
 

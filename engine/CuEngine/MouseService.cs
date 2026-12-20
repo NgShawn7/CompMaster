@@ -104,7 +104,10 @@ internal static class MouseService
     private static bool SendMouseBatch(Win32Native.INPUT[] inputs, out int win32Err)
     {
         int cbSize = Marshal.SizeOf<Win32Native.INPUT>();
+        uint preTick = Win32Native.GetTickCount32();
         uint sent = Win32Native.SendInput((uint)inputs.Length, inputs, cbSize);
+        uint postTick = Win32Native.GetTickCount32();
+        InputGapGuard.RecordSelfInput(preTick, postTick);
         if (sent == (uint)inputs.Length)
         {
             win32Err = 0;
@@ -228,6 +231,9 @@ internal static class MouseService
         }
 
         if (KeyboardService.IsKillOrPauseActive(stateDir, out status, out detail))
+            return false;
+
+        if (!InputGapGuard.WaitForQuiet(stateDir, isActivation: false, out status, out detail))
             return false;
 
         try
@@ -395,18 +401,32 @@ internal static class MouseService
         return false;
     }
 
+    private static ActionResult RefusedMouse(string status, string detail, double elapsedMs)
+    {
+        string escalationReason = status == "USER_ACTIVE" ? InputGapGuard.UserActiveReason : detail;
+        return new ActionResult(
+            false, status, "", "", elapsedMs, detail, null, null,
+            "refused", "none", new EscalationHintDto("none", escalationReason));
+    }
+
+    private static ActionResult UnverifiableMouse(string status, string detail, double elapsedMs)
+    {
+        return new ActionResult(
+            true, status, "", "", elapsedMs, detail, null, null,
+            "unverifiable", "none", new EscalationHintDto("none", "Mouse action dispatched without UIA settle verification."));
+    }
+
     public static ActionResult ExecuteMouseAction(MouseActionRequest req)
     {
         var sw = Stopwatch.StartNew();
 
         if (KeyboardService.IsKillOrPauseActive(req.StateDir, out string killStatus, out string killDetail))
-            return new ActionResult(false, killStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), killDetail);
+            return RefusedMouse(killStatus, killDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
 
         string norm = (req.Action ?? string.Empty).Trim().ToLowerInvariant();
         if (!SupportedActions.Contains(norm))
         {
-            return new ActionResult(false, "UNSUPPORTED_ACTION", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                $"Unsupported mouse action '{req.Action}'.");
+            return RefusedMouse("UNSUPPORTED_ACTION", $"Unsupported mouse action '{req.Action}'.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         IntPtr explicitHwnd = IntPtr.Zero;
@@ -418,22 +438,21 @@ internal static class MouseService
             }
             catch (Exception ex)
             {
-                return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), ex.Message);
+                return RefusedMouse("TOCTOU_WINDOW_SWAPPED", ex.Message, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
             if (explicitHwnd == IntPtr.Zero || !Win32Native.IsWindow(explicitHwnd))
             {
-                return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                    "Target HWND is no longer a valid window.");
+                return RefusedMouse("TOCTOU_WINDOW_SWAPPED", "Target HWND is no longer a valid window.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
         }
 
         if (!ValidatePointSafety(req.X, req.Y, explicitHwnd, req.ExpectedPid, req.StateDir, out IntPtr rootHwnd, out string s1, out string d1))
-            return new ActionResult(false, s1, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), d1);
+            return RefusedMouse(s1, d1, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
 
         if (norm == "drag")
         {
             if (!ValidatePointSafety(req.EndX, req.EndY, explicitHwnd, req.ExpectedPid, req.StateDir, out _, out string s2, out string d2))
-                return new ActionResult(false, s2, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), d2);
+                return RefusedMouse(s2, d2, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         if (req.RequireForeground && rootHwnd != IntPtr.Zero)
@@ -442,15 +461,14 @@ internal static class MouseService
             IntPtr fgRoot = fg != IntPtr.Zero ? Win32Native.GetAncestor(fg, Win32Native.GA_ROOT) : IntPtr.Zero;
             if (fg != rootHwnd && fgRoot != rootHwnd)
             {
-                return new ActionResult(false, "TOCTOU_FOCUS_CHANGED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                    "Foreground window does not match target mouse window.");
+                return RefusedMouse("TOCTOU_FOCUS_CHANGED", "Foreground window does not match target mouse window.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
             }
         }
 
         if (!DispatchMouseAtPoint(rootHwnd, norm, req.X, req.Y, req.EndX, req.EndY, req.Delta, req.Horizontal, req.Steps, req.StateDir, out string mStatus, out string mDetail))
-            return new ActionResult(false, mStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), mDetail);
+            return RefusedMouse(mStatus, mDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
 
-        return new ActionResult(true, mStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), mDetail);
+        return UnverifiableMouse(mStatus, mDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
     }
 
     public static object RunHardwareStructSelfTest()

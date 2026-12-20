@@ -19,7 +19,69 @@ DEFAULT_WATCHDOG_CONFIG: Dict[str, Any] = {
     "heartbeatTimeoutMs": 5000,
 }
 
+DEFAULT_INPUT_GAP_CONFIG: Dict[str, Any] = {
+    "enabled": False,
+    "activateQuietMs": 800,
+    "activateMaxWaitMs": 3000,
+    "inputQuietMs": 400,
+    "inputMaxWaitMs": 1200,
+}
+
 _BOOT_DRIFT_TOLERANCE_MS = 120_000
+
+
+def _clamp_input_gap_int(value: Any, default: int, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    try:
+        return max(lo, min(hi, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _normalize_input_gap(raw: Any) -> Dict[str, Any]:
+    """Normalize opt-in InputGap config (clamped) with 1-to-1 parity to PolicyProfile.cs."""
+    data = raw if isinstance(raw, dict) else {}
+    enabled_raw = data.get("enabled", False)
+    enabled = enabled_raw if isinstance(enabled_raw, bool) else False
+    activate_quiet_ms = _clamp_input_gap_int(data.get("activateQuietMs", 800), 800, 50, 10000)
+    activate_max_wait_ms = _clamp_input_gap_int(data.get("activateMaxWaitMs", 3000), 3000, 50, 15000)
+    input_quiet_ms = _clamp_input_gap_int(data.get("inputQuietMs", 400), 400, 50, 10000)
+    input_max_wait_ms = _clamp_input_gap_int(data.get("inputMaxWaitMs", 1200), 1200, 50, 15000)
+
+    # Env overrides apply ONLY when the ProgramData admin profile is absent.
+    if not get_system_profile_path().exists():
+        env_enabled = (os.environ.get("CU_INPUT_GAP_ENABLED") or "").strip().lower()
+        if env_enabled in {"1", "true", "yes"}:
+            enabled = True
+        elif env_enabled in {"0", "false", "no"}:
+            enabled = False
+
+        env_quiet = (os.environ.get("CU_INPUT_GAP_QUIET_MS") or "").strip()
+        if env_quiet:
+            try:
+                q = max(50, min(10000, int(env_quiet)))
+                activate_quiet_ms = q
+                input_quiet_ms = q
+            except ValueError:
+                pass
+
+        env_max_wait = (os.environ.get("CU_INPUT_GAP_MAX_WAIT_MS") or "").strip()
+        if env_max_wait:
+            try:
+                mw = max(50, min(15000, int(env_max_wait)))
+                activate_max_wait_ms = mw
+                input_max_wait_ms = mw
+            except ValueError:
+                pass
+
+    return {
+        "enabled": enabled,
+        "activateQuietMs": activate_quiet_ms,
+        "activateMaxWaitMs": activate_max_wait_ms,
+        "inputQuietMs": input_quiet_ms,
+        "inputMaxWaitMs": input_max_wait_ms,
+    }
 
 
 def get_system_profile_path() -> Path:
@@ -117,6 +179,7 @@ def _normalize_profile(
 
     wd_raw = data.get("watchdog") if isinstance(data.get("watchdog"), dict) else {}
     watchdog = {**DEFAULT_WATCHDOG_CONFIG, **wd_raw}
+    input_gap = _normalize_input_gap(data.get("inputGap"))
 
     # If auto-reverted back to strict, ignore stale unrestricted booleans
     if auto_reverted:
@@ -141,6 +204,7 @@ def _normalize_profile(
         "revertOnReboot": revert_on_reboot,
         "autoRevertedReason": auto_reverted,
         "watchdog": watchdog,
+        "inputGap": input_gap,
         "source": source,
     }
 
@@ -171,7 +235,7 @@ def load_policy_profile(state_dir: Optional[Path] = None) -> Dict[str, Any]:
                 if prof.get("autoRevertedReason"):
                     # Persist the safe revert cleanly on disk so all components see strict immediately
                     try:
-                        _write_strict_file(local_path, prof.get("watchdog"))
+                        _write_strict_file(local_path, prof.get("watchdog"), prof.get("inputGap"))
                     except OSError:
                         pass
                 return prof
@@ -181,7 +245,11 @@ def load_policy_profile(state_dir: Optional[Path] = None) -> Dict[str, Any]:
     return _normalize_profile(None, "default_strict")
 
 
-def _write_strict_file(target: Path, watchdog: Optional[Dict[str, Any]] = None) -> None:
+def _write_strict_file(
+    target: Path,
+    watchdog: Optional[Dict[str, Any]] = None,
+    input_gap: Optional[Dict[str, Any]] = None,
+) -> None:
     payload = {
         "mode": "strict",
         "allowL2WithoutApproval": False,
@@ -189,6 +257,7 @@ def _write_strict_file(target: Path, watchdog: Optional[Dict[str, Any]] = None) 
         "allowUnrestrictedTier0": False,
         "allowAllBrowserTabs": False,
         "watchdog": watchdog or dict(DEFAULT_WATCHDOG_CONFIG),
+        "inputGap": input_gap or dict(DEFAULT_INPUT_GAP_CONFIG),
     }
     target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 

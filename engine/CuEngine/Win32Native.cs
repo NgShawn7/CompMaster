@@ -93,6 +93,13 @@ internal static class Win32Native
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct BITMAPINFOHEADER
     {
         public uint biSize;
@@ -294,6 +301,23 @@ internal static class Win32Native
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+    public static bool TryGetLastInputTick(out uint tick)
+    {
+        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (GetLastInputInfo(ref info))
+        {
+            tick = info.dwTime;
+            return true;
+        }
+        tick = 0;
+        return false;
+    }
+
+    public static uint GetTickCount32() => unchecked((uint)Environment.TickCount);
+
     [DllImport("user32.dll")]
     public static extern uint MapVirtualKeyExW(uint uCode, uint uMapType, IntPtr dwhkl);
 
@@ -400,7 +424,10 @@ internal static class Win32Native
         if (ups.Count > 0)
         {
             var arr = ups.ToArray();
+            uint preTick = GetTickCount32();
             SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
+            uint postTick = GetTickCount32();
+            InputGapGuard.RecordSelfInput(preTick, postTick);
         }
     }
 
@@ -414,7 +441,11 @@ internal static class Win32Native
         inputs[1].U.mi = new MOUSEINPUT { dx = normX, dy = normY, dwFlags = MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK };
         inputs[2].type = INPUT_MOUSE;
         inputs[2].U.mi = new MOUSEINPUT { dx = normX, dy = normY, dwFlags = MOUSEEVENTF_LEFTUP | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK };
-        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+        uint preTick = GetTickCount32();
+        bool ok = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+        uint postTick = GetTickCount32();
+        InputGapGuard.RecordSelfInput(preTick, postTick);
+        return ok;
     }
 
     [DllImport("user32.dll")]

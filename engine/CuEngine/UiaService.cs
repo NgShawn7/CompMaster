@@ -203,6 +203,7 @@ internal static class UiaService
         req.Add(AutomationElement.NameProperty);
         req.Add(AutomationElement.BoundingRectangleProperty);
         req.Add(AutomationElement.IsEnabledProperty);
+        req.Add(AutomationElement.IsPasswordProperty);
         return req;
     }
 
@@ -833,6 +834,77 @@ internal static class UiaService
         return null;
     }
 
+    private const string NoEscalationReason = "No escalation required.";
+
+    private static double MsBetween(long startTimestamp, long endTimestamp) =>
+        (endTimestamp - startTimestamp) * 1000.0 / Stopwatch.Frequency;
+
+    private static EscalationHintDto Hint(string recommended, string reason) => new(recommended, reason);
+
+    private static ActionResult Refused(
+        string status,
+        string detail,
+        double elapsedMs,
+        string preHash = "",
+        string postHash = "",
+        string verifiedBy = "none",
+        string escalation = "none",
+        string? escalationReason = null,
+        SnapshotDto? postSnapshot = null,
+        ActionProfileDto? profile = null)
+    {
+        string resolvedReason = escalationReason ??
+            (status == "USER_ACTIVE" && escalation == "none" ? InputGapGuard.UserActiveReason : detail);
+        return new ActionResult(
+            false, status, preHash, postHash, elapsedMs, detail, postSnapshot, profile,
+            "refused", verifiedBy, Hint(escalation, resolvedReason));
+    }
+
+    private static ActionResult Confirmed(
+        string preHash,
+        string postHash,
+        double elapsedMs,
+        SnapshotDto postSnapshot,
+        string verifiedBy,
+        ActionProfileDto? profile = null,
+        string? detail = null)
+    {
+        return new ActionResult(
+            true, "CHANGED", preHash, postHash, elapsedMs, detail, postSnapshot, profile,
+            "confirmed", verifiedBy, Hint("none", NoEscalationReason));
+    }
+
+    private static ActionResult Settled(
+        bool ok,
+        string status,
+        string preHash,
+        string postHash,
+        double elapsedMs,
+        string? detail,
+        SnapshotDto? postSnapshot,
+        ActionProfileDto? profile,
+        string effect,
+        string verifiedBy,
+        string escalation,
+        string escalationReason)
+    {
+        return new ActionResult(
+            ok, status, preHash, postHash, elapsedMs, detail, postSnapshot, profile,
+            effect, verifiedBy, Hint(escalation, escalationReason));
+    }
+
+    private static ActionResult NoEffectVerified(
+        string preHash,
+        double elapsedMs,
+        string detail,
+        SnapshotDto preSnapshot,
+        string verifiedBy)
+    {
+        return new ActionResult(
+            true, "NO_EFFECT", preHash, preHash, elapsedMs, detail, preSnapshot, null,
+            "no_effect", verifiedBy, Hint("none", NoEscalationReason));
+    }
+
     public static ActionResult ExecuteAtomic(ActionRequest req)
     {
         var sw = Stopwatch.StartNew();
@@ -843,37 +915,38 @@ internal static class UiaService
             string killPath = Path.Combine(req.StateDir, "KILL_SWITCH");
             if (File.Exists(killPath))
             {
-                return new ActionResult(false, "KILLED_BY_USER", "", "", sw.Elapsed.TotalMilliseconds, "KILL_SWITCH file is active.");
+                return Refused("KILLED_BY_USER", "KILL_SWITCH file is active.", sw.Elapsed.TotalMilliseconds);
             }
             string pausedPath = Path.Combine(req.StateDir, "PAUSED_FOR_HUMAN");
             if (File.Exists(pausedPath))
             {
-                return new ActionResult(false, "PAUSED_FOR_HUMAN", "", "", sw.Elapsed.TotalMilliseconds, "PAUSED_FOR_HUMAN state is active.");
+                return Refused("PAUSED_FOR_HUMAN", "PAUSED_FOR_HUMAN state is active.", sw.Elapsed.TotalMilliseconds);
             }
         }
 
         // 2. Check HWND + PID
         IntPtr hwnd = ParseHwnd(req.Hwnd);
         if (hwnd == IntPtr.Zero || !Win32Native.IsWindow(hwnd))
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", sw.Elapsed.TotalMilliseconds, "Target HWND is no longer a valid window.");
+            return Refused("TOCTOU_WINDOW_SWAPPED", "Target HWND is no longer a valid window.", sw.Elapsed.TotalMilliseconds);
 
         Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
         if ((int)actualPid != req.ExpectedPid)
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", sw.Elapsed.TotalMilliseconds, $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.");
+            return Refused("TOCTOU_WINDOW_SWAPPED", $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.", sw.Elapsed.TotalMilliseconds);
 
         // 3. UIPI integrity check
         int myRid = Win32Native.GetCurrentIntegrityRid();
         int targetRid = Win32Native.GetProcessIntegrityRid((int)actualPid);
         if (myRid >= 0 && targetRid > myRid)
         {
-            return new ActionResult(false, "UIPI_DENIED", "", "", sw.Elapsed.TotalMilliseconds,
-                $"Executor integrity {Win32Native.IntegrityRidToName(myRid)} < target {Win32Native.IntegrityRidToName(targetRid)}.");
+            return Refused("UIPI_DENIED",
+                $"Executor integrity {Win32Native.IntegrityRidToName(myRid)} < target {Win32Native.IntegrityRidToName(targetRid)}.",
+                sw.Elapsed.TotalMilliseconds);
         }
 
         // 3b. PiP Isolation Window/PID Fence
         if (!PipSessionService.ValidateWindowAccess(req.StateDir, hwnd, (int)actualPid, out string pipStatus, out string pipDetail))
         {
-            return new ActionResult(false, pipStatus, "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), pipDetail);
+            return Refused(pipStatus, pipDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 4. Optional foreground lock check
@@ -881,7 +954,7 @@ internal static class UiaService
         {
             IntPtr fg = Win32Native.GetForegroundWindow();
             if (fg != hwnd)
-                return new ActionResult(false, "TOCTOU_FOCUS_CHANGED", "", "", sw.Elapsed.TotalMilliseconds, $"Foreground HWND changed to 0x{fg.ToInt64():X8}.");
+                return Refused("TOCTOU_FOCUS_CHANGED", $"Foreground HWND changed to 0x{fg.ToInt64():X8}.", sw.Elapsed.TotalMilliseconds);
         }
 
         AutomationElement window;
@@ -891,7 +964,7 @@ internal static class UiaService
         }
         catch (Exception ex)
         {
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", sw.Elapsed.TotalMilliseconds, ex.Message);
+            return Refused("TOCTOU_WINDOW_SWAPPED", ex.Message, sw.Elapsed.TotalMilliseconds);
         }
 
         string winProcName = Win32Native.SafeGetProcessName((int)actualPid);
@@ -899,14 +972,13 @@ internal static class UiaService
         try { winTitle = window.Current.Name ?? string.Empty; } catch { }
         if (PolicyGuard.IsL3Window(winProcName, winTitle, req.StateDir))
         {
-            return new ActionResult(false, "DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                "L3_SENSITIVE_WINDOW blocked by native engine.");
+            return Refused("DENIED_L3", "L3_SENSITIVE_WINDOW blocked by native engine.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 5. Atomic target element re-validation BEFORE full-tree pre-scan (skips wasted scans on drift/disabled)
         var target = FindTargetElement(window, req);
         if (target == null)
-            return new ActionResult(false, "TOCTOU_ELEMENT_DRIFTED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Target element disappeared before commit.");
+            return Refused("TOCTOU_ELEMENT_DRIFTED", "Target element disappeared before commit.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
 
         var cur = target.Cached;
         string actualType = NormalizeControlType(cur.ControlType);
@@ -916,8 +988,7 @@ internal static class UiaService
         if (!string.Equals(actualType, req.ExpectedControlType, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(actualAutoId, req.ExpectedAutomationId, StringComparison.Ordinal))
         {
-            return new ActionResult(false, "TOCTOU_ELEMENT_DRIFTED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                $"Element identity mutated: {actualType}/{actualAutoId}");
+            return Refused("TOCTOU_ELEMENT_DRIFTED", $"Element identity mutated: {actualType}/{actualAutoId}", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         double maxDelta = Math.Max(
@@ -925,13 +996,12 @@ internal static class UiaService
             Math.Max(Math.Abs(actualBounds.W - req.ExpectedBounds.W), Math.Abs(actualBounds.H - req.ExpectedBounds.H)));
         if (maxDelta > 5.0)
         {
-            return new ActionResult(false, "TOCTOU_ELEMENT_DRIFTED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                $"Element bounding box shifted by {maxDelta:F1}px (> 5.0px threshold).");
+            return Refused("TOCTOU_ELEMENT_DRIFTED", $"Element bounding box shifted by {maxDelta:F1}px (> 5.0px threshold).", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         if (!cur.IsEnabled)
         {
-            return new ActionResult(false, "NO_EFFECT", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Target control is disabled (IsEnabled=false).");
+            return Refused("NO_EFFECT", "Target control is disabled (IsEnabled=false).", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         // 5b. Native L0-L3 policy enforcement on live element identity
@@ -947,11 +1017,11 @@ internal static class UiaService
             req.StateDir);
         if (policyLevel == "L3")
         {
-            return new ActionResult(false, "DENIED_L3", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), policyReason);
+            return Refused("DENIED_L3", policyReason, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
         if (policyLevel == "L2" && !req.Approved)
         {
-            return new ActionResult(false, "HALTED_L2_CONFIRM_REQUIRED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), policyReason);
+            return Refused("HALTED_L2_CONFIRM_REQUIRED", policyReason, Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
         long tPreStart = Stopwatch.GetTimestamp();
@@ -962,54 +1032,191 @@ internal static class UiaService
 
         // 6. Execute non-intrusive UIA Pattern (0 mouse movement)
         string act = req.Action.Trim().ToLowerInvariant();
+        bool dispatchedViaUiaPattern = false;
+        bool dispatchedViaPointer = false;
+        bool dispatchedViaKeyboard = false;
+        bool passwordSetValue = false;
         try
         {
             switch (act)
             {
                 case "invoke":
                     if (target.TryGetCurrentPattern(InvokePattern.Pattern, out object invObj))
+                    {
                         ((InvokePattern)invObj).Invoke();
+                        dispatchedViaUiaPattern = true;
+                    }
                     else
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control does not support InvokePattern.");
+                    {
+                        return Refused("NO_EFFECT", "Control does not support InvokePattern.", sw.Elapsed.TotalMilliseconds,
+                            preHash, preHash, escalation: "foreground");
+                    }
                     break;
 
                 case "set_value":
-                    if (target.TryGetCurrentPattern(ValuePattern.Pattern, out object valObj))
-                        ((ValuePattern)valObj).SetValue(req.Value ?? string.Empty);
-                    else
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control does not support ValuePattern.");
-                    break;
-
-                case "toggle":
-                    if (target.TryGetCurrentPattern(TogglePattern.Pattern, out object togObj))
-                        ((TogglePattern)togObj).Toggle();
-                    else
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control does not support TogglePattern.");
-                    break;
-
-                case "select":
-                    if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object selObj))
-                        ((SelectionItemPattern)selObj).Select();
-                    else
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control does not support SelectionItemPattern.");
-                    break;
-
-                case "expand":
-                    if (target.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object expObj))
+                {
+                    if (!target.TryGetCurrentPattern(ValuePattern.Pattern, out object valObj))
                     {
-                        var ec = (ExpandCollapsePattern)expObj;
-                        if (ec.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) ec.Expand();
-                        else ec.Collapse();
+                        return Refused("NO_EFFECT", "Control does not support ValuePattern.", sw.Elapsed.TotalMilliseconds,
+                            preHash, preHash, escalation: "foreground");
+                    }
+
+                    // Fail-closed password check BEFORE any ValuePattern read-back.
+                    bool isPassword = cur.IsPassword;
+                    if (!isPassword)
+                    {
+                        try { isPassword = target.Current.IsPassword; }
+                        catch { isPassword = true; }
+                    }
+
+                    var valPat = (ValuePattern)valObj;
+                    bool isReadOnly = false;
+                    try { isReadOnly = valPat.Current.IsReadOnly; }
+                    catch { isReadOnly = false; }
+                    if (isReadOnly)
+                    {
+                        return Refused("NO_EFFECT", "Control ValuePattern is read-only.", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            preHash, preHash, verifiedBy: "uia_readback", escalation: "foreground");
+                    }
+
+                    string desired = req.Value ?? string.Empty;
+                    valPat.SetValue(desired);
+                    dispatchedViaUiaPattern = true;
+
+                    if (!isPassword)
+                    {
+                        try
+                        {
+                            string actual = valPat.Current.Value ?? string.Empty;
+                            if (string.Equals(actual, desired, StringComparison.Ordinal))
+                            {
+                                var confirmedSnap = ScanWindowCached(window);
+                                return Confirmed(preHash, confirmedSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                                    confirmedSnap, "uia_readback",
+                                    req.Profile ? new ActionProfileDto(2, 0, 0.0, Math.Round(MsBetween(tPreStart, tPreDone), 3), "CHANGED") : null);
+                            }
+                        }
+                        catch { }
                     }
                     else
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control does not support ExpandCollapsePattern.");
+                    {
+                        // Fail-closed: never read ValuePattern.Current.Value for password controls.
+                        passwordSetValue = true;
+                    }
                     break;
+                }
+
+                case "toggle":
+                {
+                    if (!target.TryGetCurrentPattern(TogglePattern.Pattern, out object togObj))
+                    {
+                        return Refused("NO_EFFECT", "Control does not support TogglePattern.", sw.Elapsed.TotalMilliseconds,
+                            preHash, preHash, escalation: "foreground");
+                    }
+                    var togglePattern = (TogglePattern)togObj;
+                    ToggleState beforeToggle = default;
+                    bool hasBeforeToggle = false;
+                    try { beforeToggle = togglePattern.Current.ToggleState; hasBeforeToggle = true; }
+                    catch { }
+                    togglePattern.Toggle();
+                    dispatchedViaUiaPattern = true;
+                    if (hasBeforeToggle)
+                    {
+                        try
+                        {
+                            ToggleState afterToggle = togglePattern.Current.ToggleState;
+                            if (afterToggle != beforeToggle)
+                            {
+                                var confirmedSnap = ScanWindowCached(window);
+                                return Confirmed(preHash, confirmedSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                                    confirmedSnap, "uia_readback",
+                                    req.Profile ? new ActionProfileDto(2, 0, 0.0, Math.Round(MsBetween(tPreStart, tPreDone), 3), "CHANGED") : null);
+                            }
+                        }
+                        catch { }
+                    }
+                    break;
+                }
+
+                case "select":
+                {
+                    if (!target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object selObj))
+                    {
+                        return Refused("NO_EFFECT", "Control does not support SelectionItemPattern.", sw.Elapsed.TotalMilliseconds,
+                            preHash, preHash, escalation: "foreground");
+                    }
+                    var selPat = (SelectionItemPattern)selObj;
+                    bool wasSelected = false;
+                    bool hasWasSelected = false;
+                    try { wasSelected = selPat.Current.IsSelected; hasWasSelected = true; }
+                    catch { }
+                    if (hasWasSelected && wasSelected)
+                    {
+                        return NoEffectVerified(preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Item is already selected.", preSnap, "uia_readback");
+                    }
+                    selPat.Select();
+                    dispatchedViaUiaPattern = true;
+                    if (hasWasSelected)
+                    {
+                        try
+                        {
+                            if (selPat.Current.IsSelected)
+                            {
+                                var confirmedSnap = ScanWindowCached(window);
+                                return Confirmed(preHash, confirmedSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                                    confirmedSnap, "uia_readback",
+                                    req.Profile ? new ActionProfileDto(2, 0, 0.0, Math.Round(MsBetween(tPreStart, tPreDone), 3), "CHANGED") : null);
+                            }
+                        }
+                        catch { }
+                    }
+                    break;
+                }
+
+                case "expand":
+                {
+                    if (!target.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object expObj))
+                    {
+                        return Refused("NO_EFFECT", "Control does not support ExpandCollapsePattern.", sw.Elapsed.TotalMilliseconds,
+                            preHash, preHash, escalation: "foreground");
+                    }
+                    var ec = (ExpandCollapsePattern)expObj;
+                    ExpandCollapseState beforeState = ec.Current.ExpandCollapseState;
+                    if (beforeState == ExpandCollapseState.LeafNode)
+                    {
+                        return NoEffectVerified(preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Control is a leaf node and cannot expand or collapse.", preSnap, "uia_readback");
+                    }
+                    if (beforeState == ExpandCollapseState.Collapsed) ec.Expand();
+                    else ec.Collapse();
+                    dispatchedViaUiaPattern = true;
+                    try
+                    {
+                        ExpandCollapseState afterState = ec.Current.ExpandCollapseState;
+                        if (afterState != beforeState)
+                        {
+                            var confirmedSnap = ScanWindowCached(window);
+                            return Confirmed(preHash, confirmedSnap.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                                confirmedSnap, "uia_readback",
+                                req.Profile ? new ActionProfileDto(2, 0, 0.0, Math.Round(MsBetween(tPreStart, tPreDone), 3), "CHANGED") : null);
+                        }
+                    }
+                    catch { }
+                    break;
+                }
 
                 case "scroll_item":
                     if (target.TryGetCurrentPattern(ScrollItemPattern.Pattern, out object siObj))
+                    {
                         ((ScrollItemPattern)siObj).ScrollIntoView();
+                        dispatchedViaUiaPattern = true;
+                    }
                     else
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control does not support ScrollItemPattern.");
+                    {
+                        return Refused("NO_EFFECT", "Control does not support ScrollItemPattern.", sw.Elapsed.TotalMilliseconds,
+                            preHash, preHash, escalation: "foreground");
+                    }
                     break;
 
                 case "scroll":
@@ -1030,20 +1237,28 @@ internal static class UiaService
                         case "page_left": hAmt = ScrollAmount.LargeDecrement; horizontal = true; break;
                         case "page_right": hAmt = ScrollAmount.LargeIncrement; horizontal = true; break;
                         default:
-                            return new ActionResult(false, "INVALID_SCROLL_DIRECTION", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                                $"Invalid scroll direction '{req.Value}'. Use down/up/left/right/page_down/page_up/page_left/page_right.");
+                            return Refused("INVALID_SCROLL_DIRECTION",
+                                $"Invalid scroll direction '{req.Value}'. Use down/up/left/right/page_down/page_up/page_left/page_right.",
+                                Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash);
                     }
                     if (!target.TryGetCurrentPattern(ScrollPattern.Pattern, out object scrollObj))
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                            "Control does not support ScrollPattern. Use cu_mouse scroll if foreground scrolling is acceptable.");
+                    {
+                        return Refused("NO_EFFECT",
+                            "Control does not support ScrollPattern. Use cu_mouse scroll if foreground scrolling is acceptable.",
+                            Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash, escalation: "mouse");
+                    }
                     var scrollPattern = (ScrollPattern)scrollObj;
                     ScrollPattern.ScrollPatternInformation before = scrollPattern.Current;
                     if (horizontal && !before.HorizontallyScrollable)
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                            "Control is not horizontally scrollable.");
+                    {
+                        return Refused("NO_EFFECT", "Control is not horizontally scrollable.",
+                            Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash, escalation: "mouse");
+                    }
                     if (!horizontal && !before.VerticallyScrollable)
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                            "Control is not vertically scrollable.");
+                    {
+                        return Refused("NO_EFFECT", "Control is not vertically scrollable.",
+                            Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash, escalation: "mouse");
+                    }
                     double preV = before.VerticalScrollPercent;
                     double preH = before.HorizontalScrollPercent;
                     bool atBoundary = dir switch
@@ -1055,18 +1270,24 @@ internal static class UiaService
                         _ => false
                     };
                     if (atBoundary)
-                        return new ActionResult(true, "NO_EFFECT", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                            "Already at scroll boundary.", preSnap);
+                        return NoEffectVerified(preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Already at scroll boundary.", preSnap, "scroll_percent");
                     scrollPattern.Scroll(hAmt, vAmt);
-                    ScrollPattern.ScrollPatternInformation after = scrollPattern.Current;
-                    double postV = after.VerticalScrollPercent;
-                    double postH = after.HorizontalScrollPercent;
-                    if (Math.Abs(postV - preV) > 0.01 || Math.Abs(postH - preH) > 0.01)
+                    dispatchedViaUiaPattern = true;
+                    try
                     {
-                        var scrollPost = ScanWindowCached(window);
-                        return new ActionResult(true, "CHANGED", preHash, scrollPost.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                            null, scrollPost);
+                        ScrollPattern.ScrollPatternInformation after = scrollPattern.Current;
+                        double postV = after.VerticalScrollPercent;
+                        double postH = after.HorizontalScrollPercent;
+                        if (Math.Abs(postV - preV) > 0.01 || Math.Abs(postH - preH) > 0.01)
+                        {
+                            var scrollPost = ScanWindowCached(window);
+                            return Confirmed(preHash, scrollPost.TreeHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                                scrollPost, "scroll_percent",
+                                req.Profile ? new ActionProfileDto(2, 0, 0.0, Math.Round(MsBetween(tPreStart, tPreDone), 3), "CHANGED") : null);
+                        }
                     }
+                    catch { }
                     break;
                 }
 
@@ -1074,21 +1295,33 @@ internal static class UiaService
                     if (target.TryGetCurrentPattern(InvokePattern.Pattern, out object clickInvObj))
                     {
                         ((InvokePattern)clickInvObj).Invoke();
+                        dispatchedViaUiaPattern = true;
                     }
                     else
                     {
                         var cr = ToRectDto(cur.BoundingRectangle);
                         if (req.BackgroundOnly)
-                            return new ActionResult(false, "NEEDS_FOREGROUND", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                                "click fallback requires foreground input.");
+                        {
+                            return Refused("NEEDS_FOREGROUND", "click fallback requires foreground input.", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                                preHash, preHash, escalation: "foreground");
+                        }
                         if (cr.W <= 0 || cr.H <= 0)
-                            return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, "Control has empty bounds for click fallback.");
-                        if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string cfgS, out string cfgD))
-                            return new ActionResult(false, cfgS, preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), cfgD);
+                        {
+                            return Refused("NO_EFFECT", "Control has empty bounds for click fallback.", sw.Elapsed.TotalMilliseconds,
+                                preHash, preHash);
+                        }
+                        if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string cfgS, out string cfgD, req.StateDir))
+                        {
+                            return Refused(cfgS, cfgD, Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash,
+                                escalation: cfgS == "NEEDS_FOREGROUND" ? "foreground" : "none");
+                        }
                         int cx = (int)Math.Round(cr.X + cr.W * 0.5);
                         int cy = (int)Math.Round(cr.Y + cr.H * 0.5);
                         if (!MouseService.DispatchMouseAtPoint(hwnd, "click", cx, cy, 0, 0, 0, false, 0, req.StateDir, out string mS, out string mD))
-                            return new ActionResult(false, mS, preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), mD);
+                        {
+                            return Refused(mS, mD, Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash);
+                        }
+                        dispatchedViaPointer = true;
                     }
                     break;
 
@@ -1098,16 +1331,27 @@ internal static class UiaService
                 {
                     var mr = ToRectDto(cur.BoundingRectangle);
                     if (req.BackgroundOnly)
-                        return new ActionResult(false, "NEEDS_FOREGROUND", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                            $"{act} requires foreground input.");
+                    {
+                        return Refused("NEEDS_FOREGROUND", $"{act} requires foreground input.", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            preHash, preHash, escalation: "foreground");
+                    }
                     if (mr.W <= 0 || mr.H <= 0)
-                        return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, $"Control has empty bounds for {act}.");
-                    if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string mfgS, out string mfgD))
-                        return new ActionResult(false, mfgS, preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), mfgD);
+                    {
+                        return Refused("NO_EFFECT", $"Control has empty bounds for {act}.", sw.Elapsed.TotalMilliseconds,
+                            preHash, preHash);
+                    }
+                    if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string mfgS, out string mfgD, req.StateDir))
+                    {
+                        return Refused(mfgS, mfgD, Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash,
+                            escalation: mfgS == "NEEDS_FOREGROUND" ? "foreground" : "none");
+                    }
                     int mx = (int)Math.Round(mr.X + mr.W * 0.5);
                     int my = (int)Math.Round(mr.Y + mr.H * 0.5);
                     if (!MouseService.DispatchMouseAtPoint(hwnd, act, mx, my, 0, 0, 0, false, 0, req.StateDir, out string mStat, out string mDet))
-                        return new ActionResult(false, mStat, preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), mDet);
+                    {
+                        return Refused(mStat, mDet, Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash);
+                    }
+                    dispatchedViaPointer = true;
                     break;
                 }
 
@@ -1116,26 +1360,34 @@ internal static class UiaService
                 case "type_text":
                 {
                     if (req.BackgroundOnly)
-                        return new ActionResult(false, "NEEDS_FOREGROUND", preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
-                            "Keyboard actions require foreground input.");
-                    if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string fgStatus, out string fgDetail))
-                        return new ActionResult(false, fgStatus, preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), fgDetail);
+                    {
+                        return Refused("NEEDS_FOREGROUND", "Keyboard actions require foreground input.", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            preHash, preHash, escalation: "foreground");
+                    }
+                    if (!KeyboardService.EnsureTargetForeground(hwnd, req.RequireForeground, !req.RequireForeground, out string fgStatus, out string fgDetail, req.StateDir))
+                    {
+                        return Refused(fgStatus, fgDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash,
+                            escalation: fgStatus == "NEEDS_FOREGROUND" ? "foreground" : "none");
+                    }
                     try { target.SetFocus(); } catch { }
                     if (KeyboardService.IsLowIntegritySandboxTarget(hwnd))
                         Win32Native.PostMessageW(hwnd, Win32Native.WM_SETFOCUS, IntPtr.Zero, IntPtr.Zero);
                     Thread.Sleep(10);
                     if (!KeyboardService.SendToFocusedWindow(hwnd, act, req.Value ?? string.Empty, 1, 15, req.StateDir, out string kStatus, out string kDetail))
-                        return new ActionResult(false, kStatus, preHash, preHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), kDetail);
+                    {
+                        return Refused(kStatus, kDetail, Math.Round(sw.Elapsed.TotalMilliseconds, 2), preHash, preHash);
+                    }
+                    dispatchedViaKeyboard = true;
                     break;
                 }
 
                 default:
-                    return new ActionResult(false, "UNSUPPORTED_ACTION", preHash, preHash, sw.Elapsed.TotalMilliseconds, $"Unsupported action: {req.Action}");
+                    return Refused("UNSUPPORTED_ACTION", $"Unsupported action: {req.Action}", sw.Elapsed.TotalMilliseconds, preHash, preHash);
             }
         }
         catch (Exception ex)
         {
-            return new ActionResult(false, "NO_EFFECT", preHash, preHash, sw.Elapsed.TotalMilliseconds, ex.Message);
+            return Refused("NO_EFFECT", ex.Message, sw.Elapsed.TotalMilliseconds, preHash, preHash);
         }
 
         // 7. Action-Induced Diff Check (poll up to 500ms first, then up to settleTimeoutMs)
@@ -1156,7 +1408,10 @@ internal static class UiaService
             try
             {
                 if (!Win32Native.IsWindow(hwnd))
-                    return new ActionResult(true, "CHANGED", preHash, "WINDOW_CLOSED", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Window closed after action.");
+                {
+                    return Settled(true, "CHANGED", preHash, "WINDOW_CLOSED", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                        "Window closed after action.", null, null, "changed", "window_closed", "none", NoEscalationReason);
+                }
 
                 postSnap = ScanWindowCached(window);
                 scanCount++;
@@ -1169,19 +1424,54 @@ internal static class UiaService
                         new PropertyCondition(WindowPattern.IsModalProperty, true));
                     var modalEl = window.FindFirst(TreeScope.Children, modalCond);
                     if (modalEl != null)
-                        return new ActionResult(true, "BLOCKED_MODAL", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Modal dialog detected after action.", postSnap,
-                            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "BLOCKED_MODAL") : null);
+                    {
+                        return Settled(true, "BLOCKED_MODAL", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                            "Modal dialog detected after action.", postSnap,
+                            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "BLOCKED_MODAL") : null,
+                            "partial", "tree_hash", "none", NoEscalationReason);
+                    }
 
-                    return new ActionResult(true, "CHANGED", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2), null, postSnap,
-                        req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "CHANGED") : null);
+                    return Settled(true, "CHANGED", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                        null, postSnap,
+                        req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "CHANGED") : null,
+                        "changed", "tree_hash", "none", NoEscalationReason);
                 }
             }
             catch { }
         }
 
-        return new ActionResult(true, "NO_EFFECT", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+        string noEffectEscalation;
+        string noEffectReason;
+        if (passwordSetValue)
+        {
+            noEffectEscalation = "none";
+            noEffectReason = "Password controls are never read back; verify the field state without reading the secret value.";
+        }
+        else if (dispatchedViaPointer)
+        {
+            noEffectEscalation = "vision";
+            noEffectReason = "No UIA tree change after foreground pointer action; use vision/crop to verify visual state.";
+        }
+        else if (dispatchedViaKeyboard)
+        {
+            noEffectEscalation = "none";
+            noEffectReason = "Keyboard input dispatched without observable UIA tree change; inspect state or continue.";
+        }
+        else if (dispatchedViaUiaPattern)
+        {
+            noEffectEscalation = "foreground";
+            noEffectReason = "UIA pattern dispatched without observable tree change; retry with foreground input or inspect state.";
+        }
+        else
+        {
+            noEffectEscalation = "none";
+            noEffectReason = NoEscalationReason;
+        }
+
+        return Settled(true, "NO_EFFECT", preHash, postHash, Math.Round(sw.Elapsed.TotalMilliseconds, 2),
             "UIA tree hash unchanged after settle window.", postSnap,
-            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "NO_EFFECT") : null);
+            req.Profile ? new ActionProfileDto(scanCount, pollIdx, Math.Round(waitSw.Elapsed.TotalMilliseconds, 3), Math.Round(PMs(tPreStart, tPreDone), 3), "NO_EFFECT") : null,
+            "unverifiable", "none", noEffectEscalation, noEffectReason);
     }
 
     public static ActionResult WaitForCondition(IntPtr hwnd, WaitForPredicate pred)

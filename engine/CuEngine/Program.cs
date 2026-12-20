@@ -34,7 +34,7 @@ internal static class Program
         Win32Native.EnablePerMonitorDpiV2();
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("Usage: CuEngine <list-windows|snapshot|act|key-act|mouse-act|launch|vision-act|capture|wait-for|replay-step|verify-postcondition|pip|daemon|bench-phase0|selftest-e2e|selftest-bench-v26|selftest-keyboard|selftest-mouse|selftest-policy>");
+            Console.Error.WriteLine("Usage: CuEngine <list-windows|snapshot|act|key-act|mouse-act|launch|vision-act|capture|wait-for|replay-step|verify-postcondition|pip|daemon|bench-phase0|selftest-e2e|selftest-bench-v26|selftest-bench-v27|selftest-keyboard|selftest-mouse|selftest-policy|selftest-input-gap>");
             return 1;
         }
 
@@ -303,6 +303,11 @@ internal static class Program
                 return WpfTestBench.RunBenchV26();
             }
 
+            case "selftest-bench-v27":
+            {
+                return WpfTestBench.RunBenchV27();
+            }
+
             case "selftest-keyboard":
             {
                 var report = KeyboardService.RunHardwareStructSelfTest();
@@ -326,6 +331,13 @@ internal static class Program
                     l3Count = PolicyGuard.L3PatternCount,
                     safeGuiCount = PolicyGuard.SafeGuiLaunchTargets.Count
                 }, JsonOpts));
+                return 0;
+            }
+
+            case "selftest-input-gap":
+            {
+                var report = InputGapGuard.RunSelfTest();
+                Console.WriteLine(JsonSerializer.Serialize(report, JsonOpts));
                 return 0;
             }
 
