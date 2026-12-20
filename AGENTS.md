@@ -18,21 +18,23 @@
 | `docs/ADR-001-core-engine-and-ipc.md` | Changing `CuEngine` (.NET 9), UIA3/UIA2, Named Pipe IPC, or transport design. |
 | `docs/PROGRESS.md` | Resuming multi-phase R&D work or checking historical phase checkpoints. |
 | `docs/STRATEGY_v2.3_ROADMAP.md` | Planning v2.3+ features, distribution, Skill Studio, or Grounding VLM work. |
-| `docs/IDEAS.md` | Reviewing or appending saved backlog ideas and competitor notes. |
 | `docs/REDTEAM_REPORT.md` | Reviewing adversarial security test results (`tests.test_phase5_redteam`). |
 | `docs/PHASE*_PLAN.md`, `docs/computer_use_rd_roadmap.md` | Historical phase specs (read-only reference unless explicitly updating). |
 | `rules/AGENTS.md` | Runtime security rules shipped **inside the plugin** for MCP consumers (not repo dev rules). |
 
+> Internal research/idea notes (if present locally) live in `docs/local do not push github/` (gitignored, not public).
+
 ## 3. Codebase Layout
 
 - `engine/CuEngine/` — .NET 9 Windows UIA3/UIA2, input, WGC capture, OCR, PiP, and `PolicyGuard.cs` (L0–L3).
-- `engine/CuWatchdog/` & `engine/CuTray/` — Out-of-process kill switch (`TerminateJobObject`) and system tray/AuraOverlay.
+- `engine/CuWatchdog/` & `engine/CuTray/` — Out-of-process kill switch (`TerminateJobObject`) and system tray/status overlay.
 - `cu_mcp/` — Universal MCP server (`stdio` + Streamable HTTP), tool registrations (`cu_mcp/tools/`), and local Control Center (`control_center.py`).
 - `daemon/` — Python stdlib orchestration: Chrome MV3 bridge (`tier1_browser/`), OCR & Local Grounding VLM (`tier2_vision/`), ROI crop (`tier3_roi/`), PiP (`pip_isolation/`), and 0-token Skill Compiler (`skill_compiler/`).
 - `browser-extension/` — Chrome MV3 extension for DOM/ARIA & Tab Group isolation.
 - `tests/` — Standard `unittest` suite (`python -m unittest discover -s tests -v`).
 
-## 4. Security Boundaries (Always Enforce)
+## 4. Security & Git Boundaries (Always Enforce)
 
 - Never read, print, or mutate `.cu_state/`, `session.key`, `control_center.json`, `mcp_http.token`, `.env`, or `.ssh`.
 - Never weaken L0–L3 policy gates, `CuWatchdog` one-way latch, or loopback-only grounding defaults.
+- **Never stage, commit, or push** anything inside `docs/local do not push github/` or `docs/IDEAS.md` (local-only private notes, ignored in `.gitignore`). Never use `git add -f` on them.
