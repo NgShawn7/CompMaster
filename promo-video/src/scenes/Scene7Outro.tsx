@@ -119,7 +119,7 @@ export const Scene7Outro: React.FC = () => {
             boxShadow: "0 0 40px rgba(56,189,248,0.38)",
           }}
         >
-          github.com/unhuconlon-afk/CompMaster
+          github.com/NgShawn7/CompMaster
         </div>
 
         <div

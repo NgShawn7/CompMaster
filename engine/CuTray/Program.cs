@@ -86,6 +86,7 @@ internal static class Program
         private readonly ToolStripMenuItem _openItem;
         private readonly ToolStripMenuItem _skillStudioItem;
         private readonly ToolStripMenuItem _appsItem;
+        private readonly ToolStripMenuItem _settingsItem;
         private readonly ToolStripMenuItem _safeItem;
         private readonly ToolStripMenuItem _turboItem;
         private readonly ToolStripMenuItem _unresItem;
@@ -110,28 +111,30 @@ internal static class Program
             _stayOpen = stayOpen;
 
             var menu = new ContextMenuStrip();
-            _headerItem = new ToolStripMenuItem("Local-First Computer Use") { Enabled = false };
-            _openItem = new ToolStripMenuItem("Mở Control Center (Dashboard)", null, (_, _) => OpenDashboard());
-            _skillStudioItem = new ToolStripMenuItem("Mở Skill Studio (Ghi & Biên dịch)", null, (_, _) => OpenDashboard("skills"));
-            _appsItem = new ToolStripMenuItem("Quyền ứng dụng (App Consent)", null, (_, _) => OpenDashboard("apps"));
-            _safeItem = new ToolStripMenuItem("Chế độ An Toàn (Safe)", null, async (_, _) => await PostModeAsync("strict"));
-            _turboItem = new ToolStripMenuItem("Chế độ Turbo (Nhanh, vẫn khóa L3)", null, async (_, _) => await PostModeAsync("turbo"));
-            _unresItem = new ToolStripMenuItem("Chế độ Toàn Quyền (30 phút)", null, async (_, _) => await PostModeAsync("unrestricted", 30));
-            _killToggleItem = new ToolStripMenuItem("DỪNG KHẨN CẤP (Kill Switch)", null, async (_, _) => await ToggleKillAsync());
+            _headerItem = new ToolStripMenuItem("CompMaster") { Enabled = false };
+            _openItem = new ToolStripMenuItem("Mở bảng điều khiển", null, (_, _) => OpenDashboard("overview"));
+            _skillStudioItem = new ToolStripMenuItem("Kịch bản tự động", null, (_, _) => OpenDashboard("skills"));
+            _appsItem = new ToolStripMenuItem("Quyền ứng dụng", null, (_, _) => OpenDashboard("apps"));
+            _settingsItem = new ToolStripMenuItem("Cài đặt hệ thống", null, (_, _) => OpenDashboard("settings"));
+            _safeItem = new ToolStripMenuItem("Chế độ Tiêu chuẩn", null, async (_, _) => await PostModeAsync("strict"));
+            _turboItem = new ToolStripMenuItem("Chế độ Nhanh", null, async (_, _) => await PostModeAsync("turbo"));
+            _unresItem = new ToolStripMenuItem("Chế độ Mở rộng (30 phút)", null, async (_, _) => await PostModeAsync("unrestricted", 30));
+            _killToggleItem = new ToolStripMenuItem("Tạm dừng khẩn cấp", null, async (_, _) => await ToggleKillAsync());
             bool auraInitEnabled = !string.Equals(Environment.GetEnvironmentVariable("CU_DISABLE_AURA"), "1", StringComparison.Ordinal);
             _aura = new AuraController(stateDir, initiallyEnabled: auraInitEnabled);
-            _auraItem = new ToolStripMenuItem("Hiệu ứng Aura viền màn hình") { Checked = auraInitEnabled };
+            _auraItem = new ToolStripMenuItem("Viền báo trạng thái") { Checked = auraInitEnabled };
             _auraItem.Click += (_, _) =>
             {
                 _aura.Enabled = !_aura.Enabled;
                 _auraItem.Checked = _aura.Enabled;
             };
-            var exitItem = new ToolStripMenuItem("Thoát icon khay hệ thống", null, (_, _) => ExitThread());
+            var exitItem = new ToolStripMenuItem("Đóng khay hệ thống", null, (_, _) => ExitThread());
 
             menu.Items.Add(_headerItem);
             menu.Items.Add(_openItem);
             menu.Items.Add(_skillStudioItem);
             menu.Items.Add(_appsItem);
+            menu.Items.Add(_settingsItem);
             menu.Items.Add(_auraItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_safeItem);
@@ -146,12 +149,12 @@ internal static class Program
             {
                 Visible = true,
                 ContextMenuStrip = menu,
-                Text = "Local-First Computer Use — An Toàn"
+                Text = "CompMaster — Tiêu chuẩn"
             };
             _notifyIcon.MouseClick += (_, e) =>
             {
                 if (e.Button == MouseButtons.Left)
-                    OpenDashboard();
+                    OpenDashboard("overview");
             };
             _notifyIcon.BalloonTipClicked += (_, _) =>
             {
@@ -308,8 +311,8 @@ internal static class Program
                             if (string.Equals(src, "watchdog", StringComparison.OrdinalIgnoreCase))
                             {
                                 var ans = MessageBox.Show(
-                                    "CuWatchdog đã kích hoạt dừng khẩn cấp. Xác nhận môi trường đã an toàn để mở khóa?",
-                                    "Xác nhận mở khóa Watchdog",
+                                    "CuWatchdog đã kích hoạt tạm dừng khẩn cấp. Hãy xác nhận môi trường hiện tại đã an toàn trước khi tiếp tục hoạt động.",
+                                    "Xác nhận tiếp tục hoạt động",
                                     MessageBoxButtons.YesNo,
                                     MessageBoxIcon.Warning);
                                 if (ans != DialogResult.Yes)
@@ -436,7 +439,7 @@ internal static class Program
             int pendingCount = pendingIds.Count;
             _appsItem.Text = pendingCount > 0
                 ? $"Quyền ứng dụng ({pendingCount} chờ duyệt)"
-                : "Quyền ứng dụng (App Consent)";
+                : "Quyền ứng dụng";
 
             bool hasNew = false;
             foreach (string id in pendingIds)
@@ -459,7 +462,7 @@ internal static class Program
             _notifyIcon.ShowBalloonTip(
                 5000,
                 "Yêu cầu quyền ứng dụng",
-                $"Có {pendingCount} ứng dụng đang chờ xác nhận trong Control Center.",
+                $"Có {pendingCount} ứng dụng đang chờ xác nhận trong bảng điều khiển.",
                 ToolTipIcon.Info);
         }
 
@@ -491,24 +494,21 @@ internal static class Program
             }
             catch { }
 
-            string modeLabel = _isKilled
-                ? "ĐÃ DỪNG (KILL)"
+            string tip = _isKilled
+                ? "CompMaster — Đang tạm dừng"
                 : _currentMode switch
                 {
-                    "turbo" => "Turbo",
-                    "unrestricted" => _remainingSec.HasValue
-                        ? $"Toàn Quyền ({_remainingSec.Value / 60:D2}:{_remainingSec.Value % 60:D2})"
-                        : "Toàn Quyền",
-                    _ => "An Toàn"
+                    "turbo" => "CompMaster — Nhanh",
+                    "unrestricted" => "CompMaster — Mở rộng",
+                    _ => "CompMaster — Tiêu chuẩn"
                 };
 
-            _headerItem.Text = $"Trạng thái: {modeLabel}";
+            _headerItem.Text = "CompMaster";
             _safeItem.Checked = !_isKilled && _currentMode == "strict";
             _turboItem.Checked = !_isKilled && _currentMode == "turbo";
             _unresItem.Checked = !_isKilled && _currentMode == "unrestricted";
-            _killToggleItem.Text = _isKilled ? "▶ Tiếp tục hoạt động (Resume)" : "🛑 DỪNG KHẨN CẤP (Kill Switch)";
+            _killToggleItem.Text = _isKilled ? "Tiếp tục hoạt động" : "Tạm dừng khẩn cấp";
 
-            string tip = $"Computer Use — {modeLabel} (Click: Mở Dashboard)";
             _notifyIcon.Text = tip.Length > 63 ? tip[..63] : tip;
 
             string visKey = _isKilled ? "killed" : _currentMode;

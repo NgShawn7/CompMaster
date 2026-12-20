@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug! Please search existing issues first.
-        **Note:** Do NOT report security vulnerabilities here — use [GitHub Security Advisories](https://github.com/unhuconlon-afk/CompMaster/security/advisories/new) instead.
+        **Note:** Do NOT report security vulnerabilities here — use [GitHub Security Advisories](https://github.com/NgShawn7/CompMaster/security/advisories/new) instead.
 
   - type: textarea
     id: description

@@ -41,7 +41,7 @@ We are aware of the following current limitations and welcome improvements:
 
 If you encounter an accessibility barrier in the Control Center web UI, System Tray, Aura overlay, CLI output, or documentation, please let us know:
 
-* **Open a GitHub Issue:** [https://github.com/unhuconlon-afk/CompMaster/issues/new/choose](https://github.com/unhuconlon-afk/CompMaster/issues/new/choose) (mention `accessibility` in the title or description)
+* **Open a GitHub Issue:** [https://github.com/NgShawn7/CompMaster/issues/new/choose](https://github.com/NgShawn7/CompMaster/issues/new/choose) (mention `accessibility` in the title or description)
 * **Direct Contact:** **unhuconlon@gmail.com**
 
 When reporting an issue, please include:

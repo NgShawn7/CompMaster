@@ -1,23 +1,12 @@
 # CompMaster
 
-[![Windows CI & Release](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml/badge.svg)](https://github.com/unhuconlon-afk/CompMaster/actions/workflows/windows-ci-release.yml)
-[![Release](https://img.shields.io/badge/release-v2.8.0-0284c7.svg)](https://github.com/unhuconlon-afk/CompMaster/releases/latest)
+[![Windows CI & Release](https://github.com/NgShawn7/CompMaster/actions/workflows/windows-ci-release.yml/badge.svg)](https://github.com/NgShawn7/CompMaster/actions/workflows/windows-ci-release.yml)
+[![Release](https://img.shields.io/badge/release-v2.8.1-0284c7.svg)](https://github.com/NgShawn7/CompMaster/releases/latest)
 [![Python 3.10+ Zero Deps](https://img.shields.io/badge/python-3.10%2B%20(zero%20pip%20deps)-22c55e.svg)](#installation)
 [![.NET 9 Native](https://img.shields.io/badge/.NET%209-Windows%20Native-512bd4.svg)](#installation)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
 
 CompMaster (`local-computer-use`) is a local-first Windows desktop & browser automation engine exposed as a Universal MCP Server (stdio & Streamable HTTP `2025-03-26`) and Antigravity Plugin.
-
-https://github.com/user-attachments/assets/8f596c41-a35d-4941-9b70-6f03e442cdc8
-
-> **55s Official Promo Video** — Prompt injection hijack → VHS rewind → Ocean-Blue 4-Edge Aura + L0–L3 Guardrails & `<200ms` Kill Switch → 0-Token Compiled Skill Replay (`55.8 ms/step`) → Real-World Benchmarks (`-85%` tokens, `7.2×` faster).
-
-![CompMaster Live Demo — Ocean-Blue Aura, OS-Level Kill Switch & 0-Token Skill Replay](assets/demo.gif)
-
-> **Live 30s Demo on Windows 11** *(reproducible via `python scripts/record_demo.py`)*:
-> 1. **Ocean-Blue 4-Edge Aura + Zero-Screenshot UIA:** CompMaster drives a native WPF app via cached UIA3 patterns (`0` image tokens, `0` cursor hijacking) and compiles an HMAC-signed `$arg_0, $arg_1` skill.
-> 2. **OS-Level Emergency Kill (`Win+Alt+K` / `CuWatchdog.exe`):** Instant out-of-process `TerminateJobObject` kill (~184 ms) with a 600 ms **Red Kill-Switch Flash** and one-way `WATCHDOG_LATCH_LOCKED` safety latch.
-> 3. **0-Token Compiled Skill Replay (`cu_skill`):** Deterministic local playback at `<100 ms/step` and **`0` LLM tokens** (`-85.0%` tokens & `7.2×` speedup over 10 runs).
 
 It does the following:
 
@@ -68,10 +57,10 @@ python -m cu_mcp install --clients auto
    * **.NET 9 SDK** (only needed when building from source; release zips bundle prebuilt `CuEngine.exe`, `CuWatchdog.exe`, and `CuTray.exe`)
 
 2. **Option A — Prebuilt Windows Release Zip (Recommended — No `.NET` SDK required):**
-   * Download `local-computer-use-v2.8.0.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.8.0.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/unhuconlon-afk/CompMaster/releases/latest).
+   * Download `local-computer-use-v2.8.1.zip` (Antigravity Plugin) or `local-computer-use-mcp-v2.8.1.zip` (Universal MCP for Claude/Cursor/Windsurf/VS Code/Codex) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/NgShawn7/CompMaster/releases/latest).
    * Verify the archive hash in PowerShell before extracting:
      ```powershell
-     Get-FileHash .\local-computer-use-mcp-v2.8.0.zip -Algorithm SHA256
+     Get-FileHash .\local-computer-use-mcp-v2.8.1.zip -Algorithm SHA256
      Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
      ```
    * Run `python -m cu_mcp install --clients auto` from the extracted folder.
@@ -119,6 +108,20 @@ v2.8.0 adds **opt-in per-app consent** without changing the default: `defaultApp
 * **Enterprise `appRules`:** Rules match `aumid`, `exe`, `publisher`, `product`, or `sha256`; `deny` always beats `allow`; higher specificity wins with `prompt` beating `allow` on ties; `launch: false` blocks launching. Precedence is `ProgramData\LocalComputerUse\policy_profile.json` → env override (`CU_DEFAULT_APP_ACCESS`) → local `<stateDir>\policy_profile.json`, and `requireInteractiveConsent: true` blocks MCP approval while allowing Control Center / System Tray approval.
 * **Control Center `/#apps` + System Tray UX:** The authenticated Control Center adds a **Quyền Ứng Dụng** tab (`/#apps`) for pending requests (allow session / Remember / deny), active grants, and revocation (WORM-audited), plus a `CuTray.exe` menu entry and balloon notification for new pending consent requests.
 * **MCP `cu_control`:** Adds `list_apps`, `app_consent` (requires `approved=true`; still subject to `requireInteractiveConsent`), and `revoke_app`; `cu_status` exposes `appRules`, `pendingConsentCount`, `activeAppGrantsCount`, and `consentTampered`.
+
+### Minimalist Control Center Redesign, Polite Naming & Windows Autostart (`v2.8.1`)
+
+v2.8.1 redesigns the local Control Center around a clean, dark/light dual-theme interface with five focused views and calmer, user-friendly Vietnamese labels:
+
+* **Minimalist 5-View UI:** Dual dark/light theme (`data-theme`, persisted via `cu_cc_theme`) with sidebar navigation for `Tổng quan` (overview), `Nhật ký & Kiểm toán` (activity/audit), `Quyền ứng dụng` (apps), `Kịch bản tự động` (skills), and `Cài đặt hệ thống` (system settings), plus a `Ctrl+K` command palette and responsive mobile layout.
+* **Polite Naming:** User-facing labels use `CompMaster`, safety modes `Tiêu chuẩn` (`strict`) / `Nhanh` (`turbo`) / `Mở rộng` (`unrestricted`), emergency control `Tạm dừng khẩn cấp`, and `Viền báo trạng thái` for the screen edge status indicator. The Control Center HTML uses zero emojis and zero inline JS event attributes.
+* **Live Settings & Policy Editors:** Authenticated `/#settings` edits `appRules` (`POST /api/policy/app-rules`) and opt-in `inputGap` (`POST /api/policy/input-gap`) with automatic clamping, preservation of untouched fields, read-only `ProgramData` system-profile lock (`409 SYSTEM_PROFILE_LOCKED`), live diagnostics (`GET /api/system`), and one-click audit/telemetry JSON export (`GET /api/audit/export`).
+* **Per-User Windows Logon Autostart:** Opt-in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry (no Admin/UAC, launches `pythonw.exe` without a console flash):
+  ```powershell
+  python -m cu_mcp autostart enable
+  python -m cu_mcp autostart status
+  python -m cu_mcp autostart disable
+  ```
 
 ## Usage
 
@@ -239,24 +242,24 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 18 unit, integration, packaging & red-team test suites (128 tests)
+└── tests/                   # 19 unit, integration, packaging & red-team test suites (132 tests)
 ```
 
 ## Testing & Packaging
 
 ```powershell
-# Run all 18 test suites (128 tests)
-python -m unittest tests.test_v2_8_app_consent_and_identity tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Run all 19 test suites (132 tests)
+python -m unittest tests.test_v2_8_1_control_center_ui_and_autostart tests.test_v2_8_app_consent_and_identity tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all
 
 # Verify downloaded release archive integrity on Windows
-Get-FileHash .\local-computer-use-v2.8.0.zip -Algorithm SHA256
+Get-FileHash .\local-computer-use-v2.8.1.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'local-computer-use.*\.zip$'
 ```
 
-Automated builds, full 18-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
+Automated builds, full 19-suite Windows tests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml).
 
 ## Notes & Troubleshooting
 

@@ -10,14 +10,23 @@ import subprocess
 import sys
 from typing import List, Optional
 
-from cu_mcp import __version__, lifecycle
+from cu_mcp import __version__, autostart, lifecycle
 from cu_mcp.control_center import DEFAULT_CONTROL_CENTER_PORT, serve_control_center
 from cu_mcp.paths import ROOT_DIR, get_state_dir
 from cu_mcp.protocol import McpServer
 from cu_mcp.setup_clients import install_clients, run_doctor, uninstall_clients
 from cu_mcp.transports import serve_http, serve_stdio
 
-_SUBCOMMANDS = {"serve", "install", "uninstall", "doctor", "register-chrome", "control-center", "dashboard"}
+_SUBCOMMANDS = {
+    "serve",
+    "install",
+    "uninstall",
+    "doctor",
+    "register-chrome",
+    "control-center",
+    "dashboard",
+    "autostart",
+}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -62,6 +71,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_dash.add_argument("--state-dir", default=None)
     p_dash.add_argument("--no-tray", action="store_true")
     p_dash.add_argument("--no-open", action="store_true")
+
+    p_auto = sub.add_parser("autostart", help="Manage per-user Windows logon auto-start for Control Center")
+    p_auto.add_argument("action", choices=["enable", "disable", "status"], nargs="?", default="status")
+    p_auto.add_argument("--port", type=int, default=DEFAULT_CONTROL_CENTER_PORT)
+    p_auto.add_argument("--state-dir", default=None)
+    p_auto.add_argument("--no-tray", action="store_true")
     return parser
 
 
@@ -139,7 +154,34 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.command == "control-center":
         sd = get_state_dir(args.state_dir)
-        return serve_control_center(sd, port=int(args.port))
+        return serve_control_center(sd, port=int(args.port), start_tray=not bool(args.no_tray))
+
+    if args.command == "autostart":
+        action = str(args.action or "status").strip().lower()
+        res: dict
+        if action == "status":
+            res = autostart.get_autostart_status(ROOT_DIR)
+        elif action in {"enable", "disable"}:
+            explicit_state_dir = (
+                Path(args.state_dir).expanduser().resolve() if args.state_dir else None
+            )
+            res = autostart.set_autostart(
+                action == "enable",
+                ROOT_DIR,
+                port=int(args.port),
+                state_dir=explicit_state_dir,
+                no_tray=bool(args.no_tray),
+            )
+        else:
+            res = {
+                "ok": False,
+                "status": "INVALID_AUTOSTART_ACTION",
+                "detail": f"Unsupported autostart action: {action}",
+            }
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        if action == "status":
+            return 0 if res.get("ok") else 2
+        return 0 if res.get("ok") else 1
 
     if args.command == "dashboard":
         sd = get_state_dir(args.state_dir)

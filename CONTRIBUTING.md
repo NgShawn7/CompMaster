@@ -33,7 +33,7 @@ Before making changes, keep CompMaster's architectural constraints in mind:
 ### Clone & Build
 
 ```powershell
-git clone https://github.com/unhuconlon-afk/CompMaster.git
+git clone https://github.com/NgShawn7/CompMaster.git
 cd CompMaster
 
 # Build all three .NET 9 Release binaries
@@ -93,7 +93,7 @@ python -m unittest tests.test_v2_3_aura_and_hardening -v
 
 ### Reporting Bugs or Requesting Features
 
-* Search existing [GitHub Issues](https://github.com/unhuconlon-afk/CompMaster/issues) first to avoid duplicates.
+* Search existing [GitHub Issues](https://github.com/NgShawn7/CompMaster/issues) first to avoid duplicates.
 * Use the provided **Bug Report** or **Feature Request** issue forms and include `python -m cu_mcp doctor` output for environment issues.
 * **Do NOT open a public issue for security vulnerabilities.** See [SECURITY.md](SECURITY.md) for private reporting instructions.
 

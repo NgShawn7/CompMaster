@@ -20,7 +20,9 @@ from urllib.parse import parse_qs, urlparse
 import urllib.request
 
 from cu_mcp import __version__, lifecycle
+from cu_mcp.autostart import get_autostart_status, set_autostart
 from cu_mcp.paths import ROOT_DIR, ensure_sys_paths
+from cu_mcp.setup_clients import run_doctor
 from cu_mcp.transports.http_local import is_allowed_origin
 
 ensure_sys_paths()
@@ -40,7 +42,13 @@ from daemon.skill_compiler import (  # noqa: E402
     validate_skill_id,
 )
 from daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
-from policy_profile import get_system_profile_path, load_policy_profile, write_local_policy_profile  # noqa: E402
+from policy_profile import (  # noqa: E402
+    get_system_profile_path,
+    load_policy_profile,
+    update_local_app_rules,
+    update_local_input_gap,
+    write_local_policy_profile,
+)
 from token_telemetry import reset_metrics, summarize_metrics  # noqa: E402
 import app_consent  # noqa: E402
 import cu  # noqa: E402
@@ -213,11 +221,119 @@ def collect_app_consent_state(state_dir: Path) -> Dict[str, Any]:
     }
 
 
+def _collect_pip_diagnostics(state_dir: Path) -> Dict[str, Any]:
+    path = Path(state_dir) / "pip_session.json"
+    empty = {"active": False, "mode": None, "allowedWindowCount": 0}
+    if not path.exists():
+        return empty
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return dict(empty)
+    if not isinstance(data, dict):
+        return dict(empty)
+    allowed = data.get("allowedWindows")
+    return {
+        "active": bool(data.get("active", False)),
+        "mode": str(data.get("mode") or "") or None,
+        "allowedWindowCount": len(allowed) if isinstance(allowed, list) else 0,
+    }
+
+
+def _collect_worm_status(state_dir: Path) -> Dict[str, Any]:
+    try:
+        db_path = Path(state_dir) / "audit_worm.sqlite"
+        if not db_path.exists():
+            return {"ok": True, "count": 0}
+        res = WormAuditLog(state_dir).verify_chain()
+        if not isinstance(res, dict):
+            return {"ok": False, "count": 0}
+        try:
+            count = int(res.get("entries") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        out: Dict[str, Any] = {"ok": bool(res.get("ok")), "count": count}
+        if not out["ok"] and res.get("error"):
+            out["error"] = str(res.get("error"))
+        return out
+    except Exception as exc:
+        return {"ok": False, "count": 0, "error": str(exc)}
+
+
+def _sanitize_doctor_summary(raw: Any) -> Dict[str, Any]:
+    data = raw if isinstance(raw, dict) else {}
+    bins = data.get("binaries") if isinstance(data.get("binaries"), dict) else {}
+    chrome = data.get("chromeNativeHost") if isinstance(data.get("chromeNativeHost"), dict) else {}
+    grounding = data.get("groundingVlm") if isinstance(data.get("groundingVlm"), dict) else {}
+    clients_raw = data.get("clients") if isinstance(data.get("clients"), dict) else {}
+    clients = [
+        {"name": str(name), "configExists": bool(info.get("configExists"))}
+        for name, info in sorted(clients_raw.items())
+        if isinstance(info, dict)
+    ]
+    return {
+        "ok": bool(data.get("ok")),
+        "binaries": {
+            "cuEngineExists": bool(bins.get("cuEngineExists")),
+            "cuWatchdogExists": bool(bins.get("cuWatchdogExists")),
+        },
+        "daemonRunning": bool(data.get("daemonRunning")),
+        "killSwitchActive": bool(data.get("killSwitchActive")),
+        "chromeNativeHost": {
+            "supported": bool(chrome.get("supported", False)),
+            "registered": bool(chrome.get("registered", False)),
+            "manifestExists": bool(chrome.get("manifestExists", False)),
+        },
+        "groundingVlm": {
+            "configured": bool(grounding.get("configured", False)),
+            "model": grounding.get("model"),
+            "endpointHost": grounding.get("endpointHost"),
+            "loopbackOnly": bool(grounding.get("loopbackOnly", True)),
+            "allowRemote": bool(grounding.get("allowRemote", False)),
+        },
+        "clients": clients,
+    }
+
+
+def collect_system_diagnostics(state_dir: Path) -> Dict[str, Any]:
+    """Read-only system diagnostics with no secrets, tokens or private keys exposed."""
+    sd = Path(state_dir)
+    try:
+        autostart_info = get_autostart_status(ROOT_DIR)
+    except Exception as exc:
+        autostart_info = {
+            "ok": False,
+            "supported": False,
+            "enabled": False,
+            "command": None,
+            "detail": str(exc),
+        }
+    try:
+        doctor_raw = run_doctor()
+    except Exception:
+        doctor_raw = {}
+    return {
+        "ok": True,
+        "version": __version__,
+        "tsMs": int(time.time() * 1000),
+        "stateDir": str(sd),
+        "systemLocked": bool(get_system_profile_path().exists()),
+        "autostart": autostart_info,
+        "doctor": _sanitize_doctor_summary(doctor_raw),
+        "pip": _collect_pip_diagnostics(sd),
+        "wormStatus": _collect_worm_status(sd),
+    }
+
+
 def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
     sd = Path(state_dir)
     sd.mkdir(parents=True, exist_ok=True)
     ping_res = lifecycle._ping_daemon(sd, timeout_s=0.35)
     profile = load_policy_profile(sd)
+    try:
+        autostart_enabled = bool(get_autostart_status(ROOT_DIR).get("enabled"))
+    except Exception:
+        autostart_enabled = False
     kf = sd / "KILL_SWITCH"
     kill_info: Any = None
     if kf.exists():
@@ -314,1084 +430,2551 @@ def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
         "unifiedLog": _build_unified_log(metrics, audit_recent),
         "skillSummary": skill_summary,
         "appConsentSummary": app_consent_summary,
+        "autostartEnabled": autostart_enabled,
     }
 
 
 def _render_control_center_html(csrf_token: str) -> str:
-    return f"""<!DOCTYPE html>
-<html lang="vi">
+    return r"""<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Local-First Computer Use — Control Center</title>
+<title>CompMaster — Bảng điều khiển cục bộ</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('cu_cc_theme');
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+})();
+</script>
 <style>
-  :root {{
-    --bg:#0b1120; --panel:#111a2e; --panel2:#162238; --border:#24324d;
-    --text:#e6edf7; --muted:#91a4be;
-    --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#38bdf8; --purple:#a78bfa;
-  }}
-  * {{ box-sizing:border-box; }}
-  body {{ margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }}
-  .topbar {{
-    position:sticky; top:0; z-index:20; background:rgba(11,17,32,0.95); backdrop-filter:blur(10px);
-    border-bottom:1px solid var(--border); padding:14px 22px;
-    display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between;
-  }}
-  .brand {{ display:flex; align-items:center; gap:12px; }}
-  .dot {{ width:12px; height:12px; border-radius:50%; background:var(--green); box-shadow:0 0 10px var(--green); flex-shrink:0; }}
-  .dot.turbo {{ background:var(--amber); box-shadow:0 0 10px var(--amber); }}
-  .dot.unrestricted {{ background:var(--red); box-shadow:0 0 12px var(--red); }}
-  .dot.killed {{ background:#991b1b; box-shadow:0 0 14px var(--red); animation:pulse 1s infinite; }}
-  @keyframes pulse {{ 0%,100% {{ opacity:1; }} 50% {{ opacity:0.35; }} }}
-  .brand h1 {{ margin:0; font-size:17px; font-weight:700; letter-spacing:0.2px; }}
-  .brand .sub {{ font-size:12px; color:var(--muted); margin-top:2px; }}
-  .controls {{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; }}
-  .seg {{ display:inline-flex; background:#0c1425; border:1px solid var(--border); border-radius:10px; padding:3px; gap:3px; }}
-  .seg button {{
-    border:none; background:transparent; color:var(--muted); padding:7px 13px; border-radius:8px;
-    font-size:13px; font-weight:600; cursor:pointer; transition:all .15s;
-  }}
-  .seg button:hover {{ color:var(--text); background:rgba(255,255,255,0.05); }}
-  .seg button.active-strict {{ background:rgba(34,197,94,0.18); color:#86efac; box-shadow:inset 0 0 0 1px rgba(34,197,94,0.45); }}
-  .seg button.active-turbo {{ background:rgba(245,158,11,0.2); color:#fcd34d; box-shadow:inset 0 0 0 1px rgba(245,158,11,0.5); }}
-  .seg button.active-unrestricted {{ background:rgba(239,68,68,0.22); color:#fca5a5; box-shadow:inset 0 0 0 1px rgba(239,68,68,0.55); }}
-  .countdown {{
-    display:none; font-size:12px; font-weight:700; color:#fca5a5; background:rgba(239,68,68,0.16);
-    border:1px solid rgba(239,68,68,0.45); padding:5px 10px; border-radius:999px; font-variant-numeric:tabular-nums;
-  }}
-  .btn-kill {{
-    border:none; border-radius:10px; padding:9px 16px; font-size:13px; font-weight:700; cursor:pointer;
-    background:#dc2626; color:#fff; box-shadow:0 2px 10px rgba(220,38,38,0.35); transition:all .15s;
-  }}
-  .btn-kill:hover {{ background:#b91c1c; }}
-  .btn-kill.resume {{ background:#16a34a; box-shadow:0 2px 10px rgba(22,163,74,0.35); }}
-  .btn-kill.resume:hover {{ background:#15803d; }}
-  .banner {{
-    display:none; padding:10px 22px; font-size:13px; font-weight:600; border-bottom:1px solid var(--border);
-  }}
-  .banner.warn-turbo {{ background:rgba(245,158,11,0.12); color:#fde68a; }}
-  .banner.warn-unrestricted {{ background:rgba(239,68,68,0.15); color:#fecaca; }}
-  .banner.warn-killed {{ background:rgba(220,38,38,0.25); color:#fee2e2; }}
-  .wrap {{ max-width:1280px; margin:0 auto; padding:20px 22px 40px; }}
-  .pills {{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }}
-  .pill {{
-    font-size:12px; color:var(--muted); background:var(--panel); border:1px solid var(--border);
-    padding:5px 10px; border-radius:999px; display:inline-flex; align-items:center; gap:6px;
-  }}
-  .pill b {{ color:var(--text); }}
-  .kpis {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:16px; }}
-  .card {{ background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:15px 16px; }}
-  .kpi-lbl {{ font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:0.4px; }}
-  .kpi-val {{ font-size:26px; font-weight:700; margin-top:6px; font-variant-numeric:tabular-nums; }}
-  .kpi-sub {{ font-size:12px; color:var(--muted); margin-top:3px; }}
-  .c-green {{ color:var(--green); }} .c-blue {{ color:var(--blue); }} .c-amber {{ color:var(--amber); }} .c-purple {{ color:var(--purple); }}
-  .grid2 {{ display:grid; grid-template-columns:2fr 1fr; gap:14px; margin-bottom:16px; }}
-  @media (max-width:920px) {{ .grid2 {{ grid-template-columns:1fr; }} }}
-  h2 {{ margin:0 0 12px; font-size:15px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }}
-  .bar-row {{ margin-bottom:10px; }}
-  .bar-head {{ display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px; }}
-  .bar-track {{ height:8px; background:#1e293b; border-radius:999px; overflow:hidden; }}
-  .bar-fill {{ height:100%; background:linear-gradient(90deg,var(--blue),var(--purple)); border-radius:999px; }}
-  .toolbar {{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; }}
-  .filter-inp {{
-    background:#0c1425; border:1px solid var(--border); color:var(--text); border-radius:8px;
-    padding:6px 11px; font-size:13px; min-width:220px;
-  }}
-  .chip {{
-    border:1px solid var(--border); background:#0c1425; color:var(--muted); border-radius:8px;
-    padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer;
-  }}
-  .chip.active {{ background:rgba(56,189,248,0.16); color:#7dd3fc; border-color:rgba(56,189,248,0.5); }}
-  .btn-ghost {{
-    border:1px solid var(--border); background:transparent; color:var(--muted); border-radius:8px;
-    padding:6px 10px; font-size:12px; cursor:pointer;
-  }}
-  .btn-ghost:hover {{ color:var(--text); border-color:#475569; }}
-  table {{ width:100%; border-collapse:collapse; font-size:13px; }}
-  th, td {{ padding:9px 10px; border-bottom:1px solid #1b2740; text-align:left; vertical-align:middle; }}
-  th {{ color:var(--muted); font-weight:600; font-size:11.5px; text-transform:uppercase; }}
-  td.num, th.num {{ text-align:right; font-variant-numeric:tabular-nums; }}
-  .badge {{ display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }}
-  .b-ok {{ background:rgba(34,197,94,0.16); color:#86efac; }}
-  .b-err {{ background:rgba(239,68,68,0.2); color:#fca5a5; }}
-  .b-l2 {{ background:rgba(245,158,11,0.2); color:#fcd34d; }}
-  .b-l3 {{ background:rgba(239,68,68,0.25); color:#fecaca; }}
-  .b-l0 {{ background:rgba(148,163,184,0.16); color:#cbd5e1; }}
-  .modal-bg {{
-    display:none; position:fixed; inset:0; background:rgba(2,6,23,0.75); z-index:50;
-    align-items:center; justify-content:center; padding:16px;
-  }}
-  .modal-bg.open {{ display:flex; }}
-  .modal {{
-    background:var(--panel2); border:1px solid rgba(239,68,68,0.5); border-radius:14px;
-    max-width:440px; width:100%; padding:20px; box-shadow:0 20px 50px rgba(0,0,0,0.6);
-  }}
-  .modal h3 {{ margin:0 0 8px; color:#fca5a5; font-size:17px; }}
-  .modal p {{ margin:0 0 14px; color:var(--muted); font-size:13px; line-height:1.5; }}
-  .modal label {{ display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px; cursor:pointer; }}
-  .modal-actions {{ display:flex; justify-content:flex-end; gap:10px; margin-top:16px; }}
-  .toast {{
-    position:fixed; bottom:18px; right:18px; background:#1e293b; border:1px solid var(--border);
-    color:var(--text); padding:10px 14px; border-radius:10px; font-size:13px; display:none; z-index:60;
-  }}
-  .tabs {{ display:flex; gap:8px; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:10px; flex-wrap:wrap; }}
-  .tab-btn {{
-    border:1px solid var(--border); background:var(--panel); color:var(--muted); border-radius:10px;
-    padding:8px 14px; font-size:13px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:8px;
-  }}
-  .tab-btn:hover {{ color:var(--text); border-color:#475569; }}
-  .tab-btn.active {{ background:rgba(56,189,248,0.16); color:#7dd3fc; border-color:rgba(56,189,248,0.55); }}
-  .tab-btn.has-pending {{ border-color:rgba(245,158,11,0.5); color:#fcd34d; }}
-  .tab-btn.has-pending.active {{ border-color:rgba(245,158,11,0.72); }}
-  .rec-dot {{ width:8px; height:8px; border-radius:50%; background:var(--red); display:none; animation:pulse 1s infinite; }}
-  .rec-dot.on {{ display:inline-block; }}
-  .btn-pri {{
-    border:none; border-radius:9px; padding:8px 14px; font-size:13px; font-weight:700; cursor:pointer;
-    background:#0284c7; color:#fff; transition:all .15s;
-  }}
-  .btn-pri:hover {{ background:#0369a1; }}
-  .btn-pri:disabled {{ opacity:0.45; cursor:not-allowed; }}
-  .btn-rec {{ background:#dc2626; color:#fff; }}
-  .btn-rec:hover {{ background:#b91c1c; }}
-  .btn-ok {{ background:#16a34a; color:#fff; }}
-  .btn-ok:hover {{ background:#15803d; }}
-  .step-chips {{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }}
-  .step-chip {{ font-size:11.5px; background:#0c1425; border:1px solid var(--border); color:#cbd5e1; padding:3px 8px; border-radius:6px; font-family:ui-monospace,Consolas,monospace; }}
-  .cand-card {{ background:#0c1425; border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; }}
-  .cand-row {{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }}
-  .modal-wide {{ max-width:680px; border-color:rgba(56,189,248,0.45); }}
-  .modal-wide h3 {{ color:#7dd3fc; }}
-  textarea.pack-inp {{
-    width:100%; min-height:110px; background:#0b1120; border:1px solid var(--border); color:var(--text);
-    border-radius:8px; padding:10px; font-family:ui-monospace,Consolas,monospace; font-size:12px; resize:vertical;
-  }}
-  .preview-box {{
-    margin-top:12px; background:#0b1120; border:1px solid var(--border); border-radius:10px; padding:12px; max-height:280px; overflow-y:auto;
-  }}
-  .err-box {{ background:rgba(239,68,68,0.16); border:1px solid rgba(239,68,68,0.5); color:#fecaca; padding:10px 12px; border-radius:8px; font-size:12.5px; margin-top:10px; }}
-  .warn-box {{ background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#fde68a; padding:8px 10px; border-radius:8px; font-size:12px; margin-bottom:8px; }}
+  :root, [data-theme="dark"] {
+    --bg:#09090b; --surface:#111113; --elevated:#18181b; --border:#27272a; --border-subtle:#1f1f23;
+    --text:#fafafa; --text-secondary:#a1a1aa; --muted:#71717a; --accent:#fafafa; --accent-fg:#09090b;
+    --ok:#10b981; --ok-soft:rgba(16,185,129,0.14); --ok-fg:#34d399;
+    --warn:#f59e0b; --warn-soft:rgba(245,158,11,0.14); --warn-fg:#fbbf24;
+    --danger:#f43f5e; --danger-soft:rgba(244,63,94,0.14); --danger-fg:#fb7185;
+    --hover:#1c1c20; --overlay:rgba(0,0,0,0.64); --shadow:0 12px 32px rgba(0,0,0,0.4);
+    --font:"Inter", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
+    --mono:"JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  [data-theme="light"] {
+    --bg:#fafafa; --surface:#ffffff; --elevated:#f4f4f5; --border:#e4e4e7; --border-subtle:#f1f1f4;
+    --text:#09090b; --text-secondary:#52525b; --muted:#71717a; --accent:#18181b; --accent-fg:#fafafa;
+    --ok:#10b981; --ok-soft:rgba(16,185,129,0.12); --ok-fg:#047857;
+    --warn:#f59e0b; --warn-soft:rgba(245,158,11,0.14); --warn-fg:#b45309;
+    --danger:#f43f5e; --danger-soft:rgba(244,63,94,0.10); --danger-fg:#be123c;
+    --hover:#f4f4f5; --overlay:rgba(9,9,11,0.40); --shadow:0 12px 32px rgba(9,9,11,0.10);
+    --font:"Inter", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
+    --mono:"JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:var(--bg); color:var(--text); font-family:var(--font); font-size:13px; line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  h1, h2, h3 { letter-spacing:-0.02em; }
+  button, input, select, textarea { font-family:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .ico { width:16px; height:16px; flex:none; display:inline-block; vertical-align:middle; }
+  .mono { font-family:var(--mono); font-variant-numeric:tabular-nums; }
+  .break { word-break:break-all; }
+  .muted-text { color:var(--muted); font-size:12px; }
+  .mt-12 { margin-top:12px; }
+  .mb-16 { margin-bottom:16px; }
+
+  .sidebar {
+    position:fixed; top:0; left:0; bottom:0; width:236px; z-index:40; display:flex; flex-direction:column;
+    background:var(--surface); border-right:1px solid var(--border);
+    transition:transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .sidebar-head {
+    height:56px; padding:0 16px; display:flex; align-items:center; justify-content:space-between;
+    border-bottom:1px solid var(--border-subtle); flex:none;
+  }
+  .brand { display:flex; align-items:center; gap:12px; min-width:0; }
+  .brand-mark { display:flex; align-items:center; justify-content:center; color:var(--text); flex:none; }
+  .brand-name { font-size:14px; font-weight:600; letter-spacing:-0.02em; line-height:1.2; }
+  .brand-sub { font-size:11px; color:var(--muted); margin-top:4px; line-height:1.2; }
+  .nav { padding:12px 8px; display:flex; flex-direction:column; gap:4px; flex:1; overflow-y:auto; }
+  .nav-item {
+    display:flex; align-items:center; gap:12px; width:100%; padding:8px 12px; border-radius:8px;
+    border:none; background:transparent; color:var(--text-secondary); font-size:13px; font-weight:500;
+    cursor:pointer; text-align:left; transition:all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .nav-item:hover { background:var(--hover); color:var(--text); }
+  .nav-item.active { background:var(--elevated); color:var(--text); }
+  .nav-ico { width:16px; height:16px; flex:none; }
+  .nav-label { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .nav-badge {
+    display:none; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 4px;
+    box-sizing:border-box;
+    border-radius:999px; font-size:11px; font-weight:600; background:var(--elevated); color:var(--text-secondary);
+    border:1px solid var(--border); font-variant-numeric:tabular-nums;
+  }
+  .nav-badge.show { display:inline-flex; }
+  .nav-badge.alert { background:var(--warn-soft); color:var(--warn-fg); border-color:rgba(245,158,11,0.3); }
+  .nav-rec-dot {
+    display:none; width:8px; height:8px; border-radius:50%; background:var(--danger); flex:none;
+    animation:pulse 1.4s ease-in-out infinite;
+  }
+  .nav-rec-dot.show { display:inline-block; }
+  .sidebar-foot {
+    padding:12px 16px; border-top:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:8px; flex:none;
+    font-size:11px; color:var(--muted);
+  }
+  .foot-row { display:flex; align-items:center; gap:8px; min-width:0; }
+  .foot-dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none; }
+  .foot-dot.ok { background:var(--ok); }
+  .foot-dot.warn { background:var(--warn); }
+  .foot-dot.off { background:var(--border); }
+  .foot-val { margin-left:auto; color:var(--text-secondary); font-family:var(--mono); font-size:11px; white-space:nowrap; }
+  .foot-version { padding-top:4px; border-top:1px solid var(--border-subtle); display:flex; justify-content:space-between; gap:8px; }
+  .icon-btn {
+    display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; padding:0; flex:none;
+    border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text-secondary);
+    cursor:pointer; transition:all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .icon-btn:hover { background:var(--hover); color:var(--text); }
+  .mobile-only { display:none; }
+
+  .scrim {
+    display:none; position:fixed; inset:0; background:var(--overlay); z-index:35;
+  }
+  .scrim.open { display:block; }
+  .main { margin-left:236px; min-width:0; min-height:100vh; }
+  .topbar {
+    position:sticky; top:0; z-index:30; height:56px; padding:0 24px; display:flex; align-items:center;
+    justify-content:space-between; gap:16px; background:var(--bg); border-bottom:1px solid var(--border);
+  }
+  .topbar-left { display:flex; align-items:center; gap:12px; min-width:0; }
+  .view-title { font-size:14px; font-weight:600; letter-spacing:-0.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .topbar-right { display:flex; align-items:center; gap:8px; flex:none; }
+  .seg {
+    display:inline-flex; align-items:center; gap:4px; padding:4px; border:1px solid var(--border);
+    border-radius:8px; background:var(--surface);
+  }
+  .seg button {
+    display:inline-flex; align-items:center; justify-content:center; height:28px; padding:0 12px; border:none;
+    border-radius:6px; background:transparent; color:var(--text-secondary); font-size:12px; font-weight:500;
+    cursor:pointer; white-space:nowrap; transition:all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .seg button:hover { color:var(--text); }
+  .seg button.active { background:var(--accent); color:var(--accent-fg); }
+  .countdown {
+    display:none; align-items:center; height:32px; padding:0 12px; border-radius:999px; font-size:12px;
+    color:var(--danger-fg); background:var(--danger-soft); border:1px solid rgba(244,63,94,0.25);
+    font-family:var(--mono); font-variant-numeric:tabular-nums; white-space:nowrap;
+  }
+  .countdown.show { display:inline-flex; }
+  .btn {
+    display:inline-flex; align-items:center; justify-content:center; gap:8px; height:32px; padding:0 12px;
+    border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text);
+    font-size:12px; font-weight:500; white-space:nowrap; cursor:pointer;
+    transition:all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .btn:hover { background:var(--hover); }
+  .btn:disabled { opacity:0.45; cursor:not-allowed; }
+  .btn:disabled:hover { background:var(--surface); }
+  .btn-primary { background:var(--accent); color:var(--accent-fg); border-color:transparent; }
+  .btn-primary:hover { background:var(--accent); opacity:0.9; }
+  .btn-primary:disabled:hover { background:var(--accent); }
+  .btn-danger { background:var(--danger); color:#ffffff; border-color:transparent; }
+  .btn-danger:hover { background:var(--danger); opacity:0.9; }
+  .btn-ok { background:var(--ok); color:#ffffff; border-color:transparent; }
+  .btn-ok:hover { background:var(--ok); opacity:0.9; }
+  .btn-ghost { border-color:transparent; background:transparent; color:var(--text-secondary); }
+  .btn-ghost:hover { background:var(--hover); color:var(--text); }
+  .btn-danger-ghost { border-color:transparent; background:transparent; color:var(--danger-fg); }
+  .btn-danger-ghost:hover { background:var(--danger-soft); color:var(--danger-fg); }
+  .btn-sm { height:28px; padding:0 8px; font-size:11px; gap:4px; }
+  .kbd-hint {
+    display:inline-flex; align-items:center; height:20px; padding:0 4px; border-radius:4px; border:1px solid var(--border);
+    font-size:10px; color:var(--muted); font-family:var(--mono);
+  }
+
+  .banner {
+    display:none; padding:12px 24px; align-items:flex-start; gap:12px; font-size:13px;
+    border-bottom:1px solid var(--border);
+  }
+  .banner.show { display:flex; }
+  .banner .ico { margin-top:4px; }
+  .banner.warn-turbo { background:var(--warn-soft); color:var(--warn-fg); border-bottom-color:rgba(245,158,11,0.25); }
+  .banner.warn-unrestricted { background:var(--danger-soft); color:var(--danger-fg); border-bottom-color:rgba(244,63,94,0.25); }
+  .banner.warn-killed { background:var(--danger-soft); color:var(--danger-fg); border-bottom-color:rgba(244,63,94,0.25); }
+
+  .page { max-width:1280px; margin:0 auto; padding:24px; }
+  .view { display:none; }
+  .view.active { display:block; }
+  .card {
+    background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px;
+  }
+  .card-head {
+    display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px;
+  }
+  .card-title {
+    margin:0; font-size:13px; font-weight:600; letter-spacing:-0.02em; display:flex; align-items:center;
+    gap:8px; flex-wrap:wrap;
+  }
+  .card-desc { margin:0 0 16px; color:var(--text-secondary); font-size:12px; }
+  .count-label { color:var(--muted); font-size:12px; font-weight:400; }
+
+  .status-strip { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:12px; margin-bottom:24px; }
+  .status-tile {
+    display:flex; align-items:center; gap:12px; padding:12px; border:1px solid var(--border);
+    border-radius:8px; background:var(--surface); min-width:0;
+  }
+  .status-dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none; }
+  .status-dot.ok { background:var(--ok); }
+  .status-dot.warn { background:var(--warn); }
+  .status-dot.danger { background:var(--danger); }
+  .status-dot.off { background:var(--border); }
+  .status-body { min-width:0; }
+  .status-label { font-size:11px; color:var(--muted); line-height:1.3; }
+  .status-value { font-size:12px; font-weight:500; margin-top:4px; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .kpi-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin-bottom:24px; }
+  .kpi-card { padding:16px; }
+  .kpi-label { font-size:12px; color:var(--text-secondary); }
+  .kpi-value {
+    margin-top:8px; font-size:24px; font-weight:600; letter-spacing:-0.02em; line-height:1.2;
+    font-family:var(--mono); font-variant-numeric:tabular-nums;
+  }
+  .kpi-sub { margin-top:4px; font-size:11px; color:var(--muted); }
+  .grid-2 { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); gap:12px; margin-bottom:24px; }
+
+  .toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .toolbar-right { display:flex; align-items:center; gap:8px; margin-left:auto; flex-wrap:wrap; }
+  .chips { display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; }
+  .chip {
+    height:28px; padding:0 12px; border-radius:999px; border:1px solid var(--border); background:transparent;
+    color:var(--text-secondary); font-size:11px; font-weight:500; cursor:pointer;
+    transition:all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .chip:hover { background:var(--hover); color:var(--text); }
+  .chip.active { background:var(--elevated); color:var(--text); border-color:var(--border); }
+  .input {
+    height:32px; padding:0 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg);
+    color:var(--text); font-size:12px; min-width:0; transition:border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .input::placeholder { color:var(--muted); }
+  .input:focus { border-color:var(--accent); outline:none; }
+  .input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .input:disabled { opacity:0.5; cursor:not-allowed; }
+  select.input { padding-right:24px; }
+  textarea.input { height:auto; min-height:120px; padding:8px; resize:vertical; font-family:var(--mono); font-size:12px; }
+  .search-input { min-width:240px; }
+
+  .table-wrap { overflow-x:auto; border:1px solid var(--border-subtle); border-radius:8px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th {
+    text-align:left; padding:8px 12px; font-size:11px; font-weight:500; color:var(--muted);
+    border-bottom:1px solid var(--border); white-space:nowrap; background:var(--surface);
+  }
+  td { padding:8px 12px; border-bottom:1px solid var(--border-subtle); vertical-align:middle; }
+  tbody tr:last-child td { border-bottom:none; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.time-cell { white-space:nowrap; color:var(--muted); }
+  tr.clickable { cursor:pointer; transition:background 0.15s cubic-bezier(0.4, 0, 0.2, 1); }
+  tr.clickable:hover, tr.clickable:focus-visible { background:var(--hover); }
+  tr.detail-row td { background:var(--bg); padding:12px; }
+  .detail-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
+  .detail-item { min-width:0; }
+  .detail-label { font-size:11px; color:var(--muted); margin-bottom:4px; }
+  .detail-value { font-size:12px; color:var(--text); word-break:break-word; }
+
+  .badge {
+    display:inline-flex; align-items:center; gap:4px; padding:4px 8px; border-radius:999px; font-size:11px;
+    font-weight:500; border:1px solid transparent; white-space:nowrap; line-height:1.4;
+  }
+  .badge-neutral { background:var(--elevated); color:var(--text-secondary); border-color:var(--border); }
+  .badge-ok { background:var(--ok-soft); color:var(--ok-fg); border-color:rgba(16,185,129,0.25); }
+  .badge-warn { background:var(--warn-soft); color:var(--warn-fg); border-color:rgba(245,158,11,0.25); }
+  .badge-danger { background:var(--danger-soft); color:var(--danger-fg); border-color:rgba(244,63,94,0.25); }
+
+  .canvas-box { min-height:200px; }
+  .empty-state { padding:32px 12px; text-align:center; color:var(--muted); font-size:12px; }
+  .tl-grid { stroke:var(--border-subtle); stroke-width:1; stroke-dasharray:2 4; }
+  .tl-axis { fill:var(--muted); font-size:10px; font-family:var(--mono); }
+  .tl-used { fill:var(--text); opacity:0.82; }
+  .tl-saved { fill:var(--muted); opacity:0.35; }
+  .tl-legend { display:flex; align-items:center; gap:12px; font-size:11px; color:var(--muted); }
+  .tl-legend-item { display:inline-flex; align-items:center; gap:4px; }
+  .tl-swatch { width:8px; height:8px; border-radius:2px; display:inline-block; }
+  .tl-swatch.used { background:var(--text); opacity:0.82; }
+  .tl-swatch.saved { background:var(--muted); opacity:0.35; }
+  .bar-row { margin-bottom:12px; }
+  .bar-row:last-child { margin-bottom:0; }
+  .bar-head { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; margin-bottom:4px; }
+  .bar-name { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bar-track { height:4px; background:var(--border-subtle); border-radius:999px; overflow:hidden; }
+  .bar-fill { height:100%; background:var(--text); opacity:0.82; border-radius:999px; }
+
+  .callout {
+    display:flex; align-items:flex-start; gap:8px; padding:12px; border-radius:8px; font-size:12px;
+    border:1px solid var(--border); background:var(--elevated); color:var(--text-secondary); margin-bottom:16px;
+  }
+  .callout.danger { background:var(--danger-soft); color:var(--danger-fg); border-color:rgba(244,63,94,0.25); }
+  .callout.warn { background:var(--warn-soft); color:var(--warn-fg); border-color:rgba(245,158,11,0.25); }
+  .callout.info { background:var(--elevated); color:var(--text-secondary); border-color:var(--border); }
+  .callout .ico { margin-top:4px; }
+
+  .form-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; margin-bottom:16px; }
+  .form-grid-4 { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin-top:16px; margin-bottom:16px; }
+  .field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .field-label { font-size:12px; color:var(--text-secondary); }
+  .field .input { width:100%; }
+  .switch-list { display:flex; flex-direction:column; gap:12px; margin-bottom:16px; }
+  .switch { position:relative; display:inline-flex; align-items:center; gap:12px; cursor:pointer; font-size:12px; color:var(--text); }
+  .switch input { position:absolute; opacity:0; width:0; height:0; }
+  .switch-track {
+    position:relative; width:36px; height:20px; border-radius:999px; background:var(--border); flex:none;
+    transition:background 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .switch-track::after {
+    content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%;
+    background:var(--surface); transition:transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), background 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .switch input:checked + .switch-track { background:var(--accent); }
+  .switch input:checked + .switch-track::after { transform:translateX(16px); background:var(--accent-fg); }
+  .switch input:focus-visible + .switch-track { outline:2px solid var(--accent); outline-offset:2px; }
+  .switch input:disabled + .switch-track { opacity:0.45; }
+  .form-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+
+  .setting-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid var(--border-subtle); }
+  .setting-row:last-child { border-bottom:none; }
+  .setting-title { font-size:12px; font-weight:500; }
+  .setting-desc { font-size:11px; color:var(--muted); margin-top:4px; }
+  .kv { display:flex; align-items:flex-start; gap:12px; padding:8px 0; border-top:1px solid var(--border-subtle); }
+  .kv-label { width:140px; flex:none; font-size:11px; color:var(--muted); }
+  .kv-val { font-size:12px; min-width:0; flex:1; }
+  .diag-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; margin-bottom:16px; }
+  .diag-item { border:1px solid var(--border-subtle); border-radius:8px; padding:12px; min-width:0; }
+  .diag-label { font-size:11px; color:var(--muted); margin-bottom:8px; }
+  .diag-value { font-size:12px; font-weight:500; margin-bottom:4px; }
+  .diag-sub { font-size:11px; color:var(--muted); word-break:break-word; }
+
+  .cand-card { border:1px solid var(--border-subtle); border-radius:8px; padding:12px; margin-bottom:12px; }
+  .cand-card:last-child { margin-bottom:0; }
+  .cand-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .cand-info { min-width:0; flex:1; }
+  .cand-title { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; }
+  .cand-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .step-chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+  .step-chip {
+    font-size:11px; background:var(--bg); border:1px solid var(--border-subtle); color:var(--text-secondary);
+    padding:4px 8px; border-radius:6px; font-family:var(--mono);
+  }
+
+  .modal-backdrop {
+    display:none; position:fixed; inset:0; z-index:80; background:var(--overlay); backdrop-filter:blur(4px);
+    align-items:flex-start; justify-content:center; padding:12vh 16px 24px; overflow-y:auto;
+  }
+  .modal-backdrop.open { display:flex; }
+  .modal {
+    width:100%; max-width:440px; background:var(--surface); border:1px solid var(--border); border-radius:12px;
+    padding:20px; box-shadow:var(--shadow);
+  }
+  .modal-lg { max-width:720px; }
+  .modal-title { margin:0 0 8px; font-size:15px; font-weight:600; }
+  .modal-text { margin:0 0 16px; color:var(--text-secondary); font-size:12px; line-height:1.6; }
+  .modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; flex-wrap:wrap; }
+  .modal-close-row { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:8px; }
+  .modal-close-row .modal-title { margin:0; }
+  .file-input { font-size:12px; color:var(--text-secondary); }
+  .preview-box {
+    margin-top:12px; border:1px solid var(--border-subtle); border-radius:8px; padding:12px;
+    max-height:320px; overflow-y:auto; background:var(--bg);
+  }
+  .err-box {
+    margin-top:12px; padding:12px; border-radius:8px; font-size:12px; background:var(--danger-soft);
+    border:1px solid rgba(244,63,94,0.25); color:var(--danger-fg);
+  }
+
+  .palette { width:100%; max-width:520px; background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); overflow:hidden; }
+  .palette-input-wrap { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--border-subtle); color:var(--muted); }
+  .palette-input { flex:1; border:none; background:transparent; color:var(--text); font-size:13px; outline:none; height:24px; }
+  .palette-list { max-height:360px; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:4px; }
+  .palette-item {
+    display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; padding:8px 12px;
+    border:none; border-radius:8px; background:transparent; color:var(--text); font-size:12px; cursor:pointer; text-align:left;
+    transition:background 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .palette-item:hover, .palette-item.active { background:var(--hover); }
+  .palette-item-left { display:flex; align-items:center; gap:12px; min-width:0; }
+  .palette-item-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .palette-item-hint { font-size:11px; color:var(--muted); flex:none; }
+  .palette-empty { padding:24px 12px; text-align:center; color:var(--muted); font-size:12px; }
+
+  .toast {
+    position:fixed; right:24px; bottom:24px; z-index:100; max-width:360px; padding:12px 16px; border-radius:8px;
+    background:var(--surface); border:1px solid var(--border); color:var(--text); font-size:12px;
+    box-shadow:var(--shadow); opacity:0; transform:translateY(8px); pointer-events:none;
+    transition:opacity 0.15s cubic-bezier(0.4, 0, 0.2, 1), transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .toast.show { opacity:1; transform:translateY(0); }
+  .toast.error { border-color:rgba(244,63,94,0.4); color:var(--danger-fg); }
+
+  .skeleton {
+    background:var(--elevated); border-radius:4px; color:transparent !important; animation:pulse 1.6s ease-in-out infinite;
+    min-height:12px; display:inline-block; width:100%;
+  }
+  .skeleton-block { height:16px; margin-bottom:8px; border-radius:8px; }
+  @keyframes pulse { 0%, 100% { opacity:1; } 50% { opacity:0.45; } }
+
+  [data-theme="dark"] .theme-sun { display:none; }
+  [data-theme="light"] .theme-moon { display:none; }
+
+  @media (max-width: 1120px) {
+    .kpi-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    .status-strip { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+    .diag-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 960px) {
+    .sidebar { transform:translateX(-100%); box-shadow:var(--shadow); }
+    .sidebar.open { transform:translateX(0); }
+    .mobile-only { display:inline-flex; }
+    .main { margin-left:0; }
+    .topbar { padding:0 16px; }
+    .page { padding:16px; }
+    .banner { padding:12px 16px; }
+    .grid-2 { grid-template-columns:1fr; }
+  }
+  @media (max-width: 720px) {
+    .view-title { display:none; }
+    .kbd-hint { display:none; }
+    .seg button { padding:0 8px; font-size:11px; }
+    .status-strip { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    .form-grid, .form-grid-4 { grid-template-columns:1fr; }
+    .detail-grid { grid-template-columns:1fr; }
+    .diag-grid { grid-template-columns:1fr; }
+    .kv { flex-direction:column; gap:4px; }
+    .kv-label { width:auto; }
+  }
+  @media (max-width: 560px) {
+    .kpi-grid { grid-template-columns:1fr; }
+    .kill-label { display:none; }
+    .topbar { gap:8px; padding:0 12px; }
+    .topbar-right { gap:4px; }
+    .countdown { padding:0 8px; font-size:11px; }
+    #viewTitle { display:none; }
+  }
 </style>
 </head>
 <body>
-<div class="topbar">
-  <div class="brand">
-    <div id="statusDot" class="dot"></div>
-    <div>
-      <h1>Local-First Computer Use — Control Center</h1>
-      <div class="sub" id="subMeta">Đang tải trạng thái hệ thống...</div>
+<div id="scrim" class="scrim"></div>
+<aside id="sidebar" class="sidebar" aria-label="Điều hướng chính">
+  <div class="sidebar-head">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="1.5" y="1.5" width="17" height="17" rx="4" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M12.5 7A4 4 0 1 0 12.5 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <div>
+        <div class="brand-name">CompMaster</div>
+        <div class="brand-sub">Bảng điều khiển cục bộ</div>
+      </div>
     </div>
   </div>
-  <div class="controls">
-    <div class="seg" role="group" aria-label="Safety Mode">
-      <button id="btnStrict" onclick="setMode('strict')">🛡️ An Toàn</button>
-      <button id="btnTurbo" onclick="setMode('turbo')">⚡ Turbo</button>
-      <button id="btnUnrestricted" onclick="openUnrestrictedModal()">🔓 Toàn Quyền</button>
+  <nav class="nav" aria-label="Các mục">
+    <button type="button" class="nav-item active" data-view="overview" aria-current="page">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <span class="nav-label">Tổng quan</span>
+    </button>
+    <button type="button" class="nav-item" data-view="activity">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      <span class="nav-label">Nhật ký &amp; Kiểm toán</span>
+    </button>
+    <button type="button" class="nav-item" data-view="apps">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+      <span class="nav-label">Quyền ứng dụng</span>
+      <span id="navAppsBadge" class="nav-badge alert">0</span>
+    </button>
+    <button type="button" class="nav-item" data-view="skills">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span class="nav-label">Kịch bản tự động</span>
+      <span id="navRecDot" class="nav-rec-dot" aria-hidden="true"></span>
+      <span id="navSkillsBadge" class="nav-badge">0</span>
+    </button>
+    <button type="button" class="nav-item" data-view="settings">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      <span class="nav-label">Cài đặt hệ thống</span>
+    </button>
+  </nav>
+  <div class="sidebar-foot">
+    <div class="foot-row">
+      <span id="footEngineDot" class="foot-dot off"></span>
+      <span>Engine</span>
+      <span id="footEngineVal" class="foot-val">...</span>
     </div>
-    <span id="countdownPill" class="countdown"></span>
-    <button id="btnKill" class="btn-kill" onclick="toggleKill()">🛑 DỪNG KHẨN CẤP</button>
+    <div class="foot-row">
+      <span id="footWatchdogDot" class="foot-dot off"></span>
+      <span>Watchdog</span>
+      <span id="footWatchdogVal" class="foot-val">...</span>
+    </div>
+    <div class="foot-version">
+      <span>Phiên bản</span>
+      <span id="footVersion" class="mono">...</span>
+    </div>
+  </div>
+</aside>
+
+<div class="main">
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" id="btnMenu" class="icon-btn mobile-only" aria-label="Mở điều hướng" aria-expanded="false">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div id="viewTitle" class="view-title">Tổng quan</div>
+    </div>
+    <div class="topbar-right">
+      <div class="seg seg-mode" role="group" aria-label="Chế độ bảo vệ">
+        <button type="button" data-mode="strict" aria-pressed="true">Tiêu chuẩn</button>
+        <button type="button" data-mode="turbo" aria-pressed="false">Nhanh</button>
+        <button type="button" data-mode="unrestricted" aria-pressed="false">Mở rộng</button>
+      </div>
+      <span id="countdownPill" class="countdown"></span>
+      <button type="button" id="btnKill" class="btn btn-danger">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+        <span id="killLabel" class="kill-label">Tạm dừng khẩn cấp</span>
+      </button>
+      <button type="button" id="btnPalette" class="btn btn-ghost" aria-label="Mở bảng lệnh nhanh">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>
+        <span class="kbd-hint">Ctrl K</span>
+      </button>
+      <button type="button" id="btnTheme" class="icon-btn" aria-label="Chuyển giao diện Tối hoặc Sáng">
+        <svg class="ico theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
+        <svg class="ico theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="modeBanner" class="banner" role="status">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    <span id="modeBannerText"></span>
+  </div>
+
+  <main class="page">
+    <section id="view-overview" class="view active" data-view="overview">
+      <div id="statusStrip" class="status-strip"></div>
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label">Tổng yêu cầu</div>
+          <div id="kpiCalls" class="kpi-value skeleton">0</div>
+          <div class="kpi-sub">Lệnh đã được ghi nhận</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Token đã dùng</div>
+          <div id="kpiUsed" class="kpi-value skeleton">0</div>
+          <div id="kpiInOut" class="kpi-sub">Vào 0 · Ra 0</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Tiết kiệm ước tính</div>
+          <div id="kpiSaved" class="kpi-value skeleton">0</div>
+          <div id="kpiSavedPct" class="kpi-sub">0% so với 1080p full-screen</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Độ trễ trung bình</div>
+          <div id="kpiLatency" class="kpi-value skeleton">0 ms</div>
+          <div id="kpiImg" class="kpi-sub">Ảnh gửi model: 0 tok</div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Dòng thời gian token</h2>
+            <div class="tl-legend">
+              <span class="tl-legend-item"><span class="tl-swatch used"></span>Đã dùng</span>
+              <span class="tl-legend-item"><span class="tl-swatch saved"></span>Tiết kiệm</span>
+            </div>
+          </div>
+          <div id="timelineBox" class="canvas-box"><div class="skeleton skeleton-block" style="height:200px;"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Phân bổ theo công cụ</h2></div>
+          <div id="toolBars"><div class="skeleton skeleton-block" style="height:160px;"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Hoạt động gần đây</h2>
+          <button type="button" id="btnViewAllLog" class="btn btn-sm btn-ghost">Xem toàn bộ nhật ký</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời gian</th><th>Loại</th><th>Hành động / Công cụ</th><th>Cấp</th><th>Trạng thái</th><th class="num">Token</th>
+              </tr>
+            </thead>
+            <tbody id="recentBody"><tr><td colspan="6"><div class="skeleton skeleton-block"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-activity" class="view" data-view="activity">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Nhật ký &amp; Kiểm toán</h2>
+          <span id="wormBadge" class="badge badge-neutral">Đang kiểm tra chuỗi WORM</span>
+        </div>
+        <div class="toolbar mb-16">
+          <input id="logSearch" class="input search-input" type="search" placeholder="Tìm theo công cụ, mục tiêu, cấp..." aria-label="Tìm trong nhật ký" />
+          <div class="chips" role="group" aria-label="Bộ lọc nhật ký">
+            <button type="button" class="chip active" data-filter="all">Tất cả</button>
+            <button type="button" class="chip" data-filter="policy">Bảo mật L0–L3</button>
+            <button type="button" class="chip" data-filter="blocked">Bị chặn</button>
+            <button type="button" class="chip" data-filter="tool">Công cụ</button>
+          </div>
+          <div class="toolbar-right">
+            <button type="button" id="btnExportAudit" class="btn btn-sm">Xuất JSON</button>
+            <button type="button" id="btnResetMetrics" class="btn btn-sm">Xóa bộ đếm token</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời gian</th><th>Loại</th><th>Hành động / Công cụ</th><th>Cấp</th><th>Trạng thái</th>
+                <th class="num">Độ trễ</th><th class="num">Token</th><th class="num">Tiết kiệm</th>
+              </tr>
+            </thead>
+            <tbody id="logBody"><tr><td colspan="8"><div class="skeleton skeleton-block"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-apps" class="view" data-view="apps">
+      <div id="appsTamperBanner" class="callout danger" style="display:none;"></div>
+      <div class="card mb-16">
+        <div class="card-head"><h2 class="card-title">Chính sách quyền ứng dụng</h2></div>
+        <div id="appsLockedNotice" class="callout warn" style="display:none;">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Cấu hình đang bị khóa bởi chính sách hệ thống. Các thay đổi cục bộ tạm thời không khả dụng.</span>
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label">Quyền mặc định</span>
+            <select id="appDefaultAccess" class="input">
+              <option value="allow">Cho phép mặc định (allow)</option>
+              <option value="prompt">Hỏi trước khi dùng (prompt)</option>
+              <option value="deny">Từ chối mặc định (deny)</option>
+            </select>
+          </label>
+        </div>
+        <div class="switch-list">
+          <label class="switch">
+            <input type="checkbox" id="chkAllowPersistent" />
+            <span class="switch-track"></span>
+            <span>Cho phép ghi nhớ lâu dài</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" id="chkAllowUnsigned" />
+            <span class="switch-track"></span>
+            <span>Cho phép ghi nhớ ứng dụng chưa ký</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" id="chkRequireInteractive" />
+            <span class="switch-track"></span>
+            <span>Bắt buộc duyệt trực tiếp trên giao diện</span>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="btnSaveAppPolicy" class="btn btn-primary">Lưu chính sách</button>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title">Yêu cầu chờ duyệt <span id="appsPendingCount" class="count-label">0 yêu cầu</span></h2>
+        </div>
+        <div id="appsPendingBox"></div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title">Quyền đang hoạt động <span id="appsGrantCount" class="count-label">0 quyền</span></h2>
+          <div class="toolbar">
+            <button type="button" id="btnRevokeAll" class="btn btn-sm">Thu hồi tất cả phiên</button>
+            <button type="button" id="btnRefreshApps" class="btn btn-sm">Làm mới</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ứng dụng / Nhà phát hành / Đường dẫn</th><th>Phạm vi</th><th>Quyết định</th><th>Nguồn duyệt</th><th>Thời điểm</th><th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="appsGrantsBody"><tr><td colspan="6"><div class="skeleton skeleton-block"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Quy tắc ứng dụng <span id="appsRulesCount" class="count-label">0 quy tắc</span></h2>
+          <button type="button" id="btnAddRule" class="btn btn-sm btn-primary">Thêm quy tắc</button>
+        </div>
+        <div id="appsRulesBox"></div>
+      </div>
+    </section>
+
+    <section id="view-skills" class="view" data-view="skills">
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title">Ghi &amp; tổng hợp kịch bản</h2>
+          <div class="toolbar">
+            <button type="button" id="btnMineSkills" class="btn btn-sm">Tự động tổng hợp</button>
+            <button type="button" id="btnOpenImport" class="btn btn-sm">Nhập tệp (.cuskill.json)</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <input id="recLabelInput" class="input search-input" type="text" placeholder="Tên tác vụ (ví dụ: invoice_submit)" aria-label="Tên tác vụ cần ghi" />
+          <button type="button" id="btnRecToggle" class="btn btn-primary">Bắt đầu ghi</button>
+          <span id="recStatusTxt" class="muted-text">Chưa ghi. Nhập tên tác vụ, bấm Bắt đầu ghi, chạy tác vụ hai lần rồi chọn Biên dịch.</span>
+        </div>
+        <div id="activeTraceBox" class="mt-12"></div>
+      </div>
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title">Ứng viên có thể biên dịch <span id="candCountLbl" class="count-label">0 ứng viên</span></h2>
+        </div>
+        <div id="candidatesBox"><div class="skeleton skeleton-block" style="height:64px;"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Kịch bản đã lưu <span id="skillCountLbl" class="count-label">0 kịch bản</span></h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã kịch bản</th><th>Mô tả</th><th>Tham số</th><th class="num">Bước</th><th>Bảo mật</th><th class="num">Lượt chạy</th><th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="skillsBody"><tr><td colspan="7"><div class="skeleton skeleton-block"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view" data-view="settings">
+      <div class="card mb-16">
+        <div class="card-head"><h2 class="card-title">Khởi động cùng Windows</h2></div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Tự khởi động cùng Windows</div>
+            <div class="setting-desc">Mở bảng điều khiển và khay hệ thống mỗi khi đăng nhập Windows.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="chkAutostart" aria-label="Tự khởi động cùng Windows" />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+        <div class="mt-12">
+          <div class="kv">
+            <span class="kv-label">Khóa đăng ký</span>
+            <span id="autostartRegPath" class="kv-val mono break">HKCU\Software\Microsoft\Windows\CurrentVersion\Run</span>
+          </div>
+          <div class="kv">
+            <span class="kv-label">Lệnh khởi chạy</span>
+            <span id="autostartCommand" class="kv-val mono break">—</span>
+          </div>
+        </div>
+        <div id="autostartNotice" class="muted-text mt-12"></div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head"><h2 class="card-title">Tạm nhường thao tác người dùng</h2></div>
+        <p class="card-desc">Tạm dừng thao tác tự động khi bạn đang dùng chuột hoặc bàn phím, rồi tiếp tục sau khi người dùng ngừng thao tác.</p>
+        <div id="inputGapLockedNotice" class="callout warn" style="display:none;">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Cấu hình đang bị khóa bởi chính sách hệ thống. Các thay đổi cục bộ tạm thời không khả dụng.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="igEnabled" />
+          <span class="switch-track"></span>
+          <span>Bật tạm nhường thao tác người dùng</span>
+        </label>
+        <div class="form-grid-4">
+          <label class="field">
+            <span class="field-label">Chờ yên lặng khi kích hoạt (ms)</span>
+            <input type="number" id="igActivateQuietMs" class="input mono" min="50" max="10000" step="50" />
+          </label>
+          <label class="field">
+            <span class="field-label">Chờ tối đa khi kích hoạt (ms)</span>
+            <input type="number" id="igActivateMaxWaitMs" class="input mono" min="50" max="15000" step="50" />
+          </label>
+          <label class="field">
+            <span class="field-label">Chờ yên lặng khi nhập liệu (ms)</span>
+            <input type="number" id="igInputQuietMs" class="input mono" min="50" max="10000" step="50" />
+          </label>
+          <label class="field">
+            <span class="field-label">Chờ tối đa khi nhập liệu (ms)</span>
+            <input type="number" id="igInputMaxWaitMs" class="input mono" min="50" max="15000" step="50" />
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="btnSaveInputGap" class="btn btn-primary">Lưu cấu hình</button>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head"><h2 class="card-title">Hiển thị</h2></div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Giao diện</div>
+            <div class="setting-desc">Chọn tông màu Tối hoặc Sáng cho bảng điều khiển.</div>
+          </div>
+          <div class="seg" role="group" aria-label="Giao diện">
+            <button type="button" id="themeDark" data-theme-choice="dark" aria-pressed="true">Tối</button>
+            <button type="button" id="themeLight" data-theme-choice="light" aria-pressed="false">Sáng</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Viền báo trạng thái</div>
+            <div class="setting-desc">Điều khiển từ khay hệ thống (CuTray) trong mục Viền báo trạng thái.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Chẩn đoán &amp; Kết nối</h2>
+          <button type="button" id="btnRefreshSystem" class="btn btn-sm">Làm mới</button>
+        </div>
+        <div id="diagBox"><div class="skeleton skeleton-block" style="height:120px;"></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="unresModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="unresModalTitle">
+    <h3 id="unresModalTitle" class="modal-title">Bật chế độ Mở rộng?</h3>
+    <p class="modal-text">AI sẽ thực hiện thao tác mà không hỏi xác nhận và có thể truy cập các mục nhạy cảm. Phanh tạm dừng khẩn cấp Win+Alt+K và nút Tạm dừng khẩn cấp vẫn luôn hoạt động.</p>
+    <div class="field mb-16">
+      <label class="field-label" for="unresDuration">Thời gian tự động trở về Tiêu chuẩn</label>
+      <select id="unresDuration" class="input">
+        <option value="15">15 phút</option>
+        <option value="30" selected>30 phút</option>
+        <option value="60">60 phút</option>
+        <option value="0">Không tự động trở về</option>
+      </select>
+    </div>
+    <label class="switch">
+      <input type="checkbox" id="chkRevertReboot" checked />
+      <span class="switch-track"></span>
+      <span>Tự động trở về Tiêu chuẩn khi khởi động lại máy</span>
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="unresModal">Hủy</button>
+      <button type="button" id="btnConfirmUnres" class="btn btn-danger">Bật chế độ Mở rộng</button>
+    </div>
   </div>
 </div>
 
-<div id="modeBanner" class="banner"></div>
-
-<div class="wrap">
-  <div class="pills" id="statusPills"></div>
-
-  <div class="tabs" role="tablist">
-    <button id="tabMonitor" class="tab-btn active" onclick="switchTab('monitor')">📊 Giám Sát &amp; Bảo Mật</button>
-    <button id="tabSkills" class="tab-btn" onclick="switchTab('skills')">
-      <span id="recTabDot" class="rec-dot"></span>
-      ⚡ Skill Studio (0-Token Replay)
-      <span id="skillTabBadge" class="badge b-l0">0</span>
-    </button>
-    <button id="tabApps" class="tab-btn" onclick="switchTab('apps')">
-      Quyền Ứng Dụng
-      <span id="appsTabBadge" class="badge b-l0">0</span>
-    </button>
-  </div>
-
-  <div id="viewMonitor">
-  <div class="kpis">
-    <div class="card"><div class="kpi-lbl">Tổng Token Đã Dùng</div><div id="kpiUsed" class="kpi-val c-blue">0</div><div id="kpiInOut" class="kpi-sub">In: 0 • Out: 0</div></div>
-    <div class="card"><div class="kpi-lbl">Tiết Kiệm Ước Tính</div><div id="kpiSaved" class="kpi-val c-green">0</div><div class="kpi-sub">So với chụp full-screen 1080p</div></div>
-    <div class="card"><div class="kpi-lbl">Tỉ Lệ Tiết Kiệm</div><div id="kpiPct" class="kpi-val c-green">0%</div><div class="kpi-sub">UIA/DOM 0-screenshot + Skill</div></div>
-    <div class="card"><div class="kpi-lbl">Tổng Số Lệnh</div><div id="kpiCalls" class="kpi-val c-purple">0</div><div id="kpiImg" class="kpi-sub">Ảnh gửi model: 0 tok</div></div>
-  </div>
-
-  <div class="grid2">
-    <div class="card">
-      <h2>Dòng Thời Gian Token <span style="font-size:11.5px;color:var(--muted);font-weight:400;">Xanh dương: đã dùng • Xanh lá: tiết kiệm</span></h2>
-      <div id="timelineBox" style="min-height:210px;"></div>
-    </div>
-    <div class="card">
-      <h2>Phân Bổ Theo Tool</h2>
-      <div id="toolBars"></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>
-      <span>Nhật Ký Hoạt Động &amp; Quyết Định Bảo Mật (Live)</span>
-      <div class="toolbar">
-        <button class="chip active" id="fltAll" onclick="setFilter('all')">Tất cả</button>
-        <button class="chip" id="fltPolicy" onclick="setFilter('policy')">Bảo mật (L0–L3)</button>
-        <button class="chip" id="fltBlocked" onclick="setFilter('blocked')">Bị chặn / Lỗi</button>
-        <input id="searchBox" class="filter-inp" type="text" placeholder="Lọc tool, mục tiêu, L2/L3..." oninput="renderTable()" />
-        <button class="btn-ghost" onclick="resetTelemetry()">Xóa bộ đếm token</button>
-      </div>
-    </h2>
-    <div style="overflow-x:auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>Thời gian</th><th>Loại</th><th>Hành động / Tool</th><th>Cấp</th><th>Trạng thái</th>
-            <th class="num">Độ trễ</th><th class="num">Token</th><th class="num">Tiết kiệm</th>
-          </tr>
-        </thead>
-        <tbody id="logBody"></tbody>
-      </table>
-    </div>
-  </div>
-  </div>
-
-  <div id="viewSkills" style="display:none;">
-    <div class="card" style="margin-bottom:16px;">
-      <h2>
-        <span>🎙️ Ghi &amp; Biên Dịch Skill 1-Click (Agent Trace Recorder)</span>
-        <div class="toolbar">
-          <button class="btn-ghost" onclick="openImportModal()">📥 Import .cuskill.json</button>
-          <button class="btn-ghost" onclick="mineSkills()">⛏️ Auto-Mine tất cả</button>
-        </div>
-      </h2>
-      <div class="toolbar" style="margin-bottom:10px;">
-        <input id="recLabelInp" class="filter-inp" type="text" placeholder="Tên tác vụ (vd: invoice_submit)..." />
-        <button id="btnRecToggle" class="btn-pri btn-rec" onclick="toggleRecording()">🔴 Bắt đầu ghi</button>
-        <span id="recStatusTxt" style="font-size:12.5px;color:var(--muted);">Chưa ghi — Bấm Bắt đầu ghi, cho agent chạy tác vụ 2 lần rồi bấm Biên dịch 1-Click.</span>
-      </div>
-      <div id="activeTraceBox"></div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px;">
-      <h2>
-        <span>✨ Ứng Viên Sẵn Sàng Biên Dịch (≥ 2 Traces tương thích)</span>
-        <span id="candCountLbl" style="font-size:12px;color:var(--muted);font-weight:400;">0 ứng viên</span>
-      </h2>
-      <div id="candidatesBox"></div>
-    </div>
-
-    <div class="card">
-      <h2>
-        <span>🔐 Thư Viện Skill Đã Ký Cục Bộ (HMAC session.key)</span>
-        <span id="skillCountLbl" style="font-size:12px;color:var(--muted);font-weight:400;">0 skills</span>
-      </h2>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>Skill ID</th><th>Mô tả</th><th>Tham số ($arg)</th><th class="num">Bước</th><th>Bảo mật / HMAC</th><th class="num">Chạy / Avg</th><th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody id="skillsBody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <div id="viewApps" style="display:none;">
-    <div class="card" style="margin-bottom:16px;">
-      <h2><span>Chính Sách Quyền Ứng Dụng</span></h2>
-      <div id="appsPolicyBox"></div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px;">
-      <h2>
-        <span>Yêu Cầu Chờ Duyệt <span id="appsPendingCount" style="font-size:12px;color:var(--muted);font-weight:400;">0 yêu cầu</span></span>
-      </h2>
-      <div id="appsPendingBox"></div>
-    </div>
-
-    <div class="card">
-      <h2>
-        <span>Quyền Đang Hoạt Động <span id="appsGrantCount" style="font-size:12px;color:var(--muted);font-weight:400;">0 quyền</span></span>
-        <div class="toolbar">
-          <button class="btn-ghost" onclick="revokeAllSession()">Thu hồi tất cả phiên</button>
-          <button class="btn-ghost" onclick="fetchApps()">Làm mới</button>
-        </div>
-      </h2>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>Ứng dụng / Publisher / Path</th>
-              <th>Phạm vi</th>
-              <th>Quyết định</th>
-              <th>Nguồn duyệt</th>
-              <th>Thời điểm</th>
-              <th>Hành động</th>
-            </tr>
-          </thead>
-          <tbody id="appsGrantsBody"></tbody>
-        </table>
-      </div>
+<div id="watchdogModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="watchdogModalTitle">
+    <h3 id="watchdogModalTitle" class="modal-title">Tiếp tục hoạt động?</h3>
+    <p class="modal-text">CuWatchdog đã kích hoạt tạm dừng khẩn cấp. Hãy xác nhận môi trường hiện tại đã an toàn trước khi mở khóa và tiếp tục hoạt động.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="watchdogModal">Hủy</button>
+      <button type="button" id="btnConfirmWatchdog" class="btn btn-primary">Xác nhận tiếp tục</button>
     </div>
   </div>
 </div>
 
-<div id="importModal" class="modal-bg">
-  <div class="modal modal-wide">
-    <h3>📥 Import Workflow Pack (.cuskill.json) — Kiểm Duyệt L2</h3>
-    <p>Mọi gói skill ngoại lai đều bị quét tĩnh theo chuẩn <b>Strict L3</b> và tự tính lại cấp <b>L2</b> cục bộ trước khi ký lại bằng <code>session.key</code> của máy bạn.</p>
-    <div class="toolbar" style="margin-bottom:8px;">
-      <input type="file" id="packFileInp" accept=".json,.cuskill.json" onchange="loadPackFile(this)" style="font-size:12px;color:var(--muted);" />
-      <input type="text" id="importSkillIdInp" class="filter-inp" style="min-width:170px;" placeholder="Đổi Skill ID (tùy chọn)" />
-      <label style="margin:0;font-size:12px;"><input type="checkbox" id="chkOverwriteSkill" /> Ghi đè nếu trùng ID</label>
+<div id="ruleModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="ruleModalTitle">
+    <div class="modal-close-row">
+      <h3 id="ruleModalTitle" class="modal-title">Thêm quy tắc ứng dụng</h3>
+      <button type="button" class="icon-btn" data-close="ruleModal" aria-label="Đóng">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
-    <textarea id="packJsonInp" class="pack-inp" placeholder="Chọn file .cuskill.json hoặc dán nội dung JSON vào đây..."></textarea>
+    <p class="modal-text">Điền ít nhất một tiêu chí khớp. Quy tắc áp dụng cho các yêu cầu quyền và hành động khởi chạy ứng dụng.</p>
+    <div class="form-grid">
+      <label class="field">
+        <span class="field-label">Mã quy tắc (không bắt buộc)</span>
+        <input type="text" id="ruleId" class="input" placeholder="ví dụ: office_word" />
+      </label>
+      <label class="field">
+        <span class="field-label">Tệp thực thi</span>
+        <input type="text" id="ruleExe" class="input" placeholder="ví dụ: WINWORD.EXE" />
+      </label>
+      <label class="field">
+        <span class="field-label">Nhà phát hành</span>
+        <input type="text" id="rulePublisher" class="input" placeholder="Tên nhà phát hành đã ký" />
+      </label>
+      <label class="field">
+        <span class="field-label">Tên sản phẩm</span>
+        <input type="text" id="ruleProduct" class="input" placeholder="Tên sản phẩm" />
+      </label>
+      <label class="field">
+        <span class="field-label">AUMID</span>
+        <input type="text" id="ruleAumid" class="input" placeholder="Application User Model ID" />
+      </label>
+      <label class="field">
+        <span class="field-label">SHA-256</span>
+        <input type="text" id="ruleSha256" class="input mono" placeholder="Băm SHA-256 đầy đủ" />
+      </label>
+      <label class="field">
+        <span class="field-label">Quyền truy cập</span>
+        <select id="ruleAccess" class="input">
+          <option value="allow">Cho phép</option>
+          <option value="prompt" selected>Hỏi trước</option>
+          <option value="deny">Từ chối</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Quyền khởi chạy</span>
+        <select id="ruleLaunch" class="input">
+          <option value="default" selected>Mặc định</option>
+          <option value="allow">Cho phép</option>
+          <option value="block">Chặn</option>
+        </select>
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="ruleModal">Hủy</button>
+      <button type="button" id="btnSaveRule" class="btn btn-primary">Lưu quy tắc</button>
+    </div>
+  </div>
+</div>
+
+<div id="importModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+    <div class="modal-close-row">
+      <h3 id="importModalTitle" class="modal-title">Nhập tệp kịch bản (.cuskill.json)</h3>
+      <button type="button" class="icon-btn" data-close="importModal" aria-label="Đóng">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="modal-text">Mọi gói kịch bản bên ngoài đều được quét tĩnh theo chuẩn Strict L3 và tự tính lại cấp L2 cục bộ trước khi ký lại bằng session.key của máy này. Các bước L2 sẽ yêu cầu duyệt khi chạy, các bước L3 bị từ chối.</p>
+    <div class="toolbar mb-16">
+      <input type="file" id="packFileInp" class="file-input" accept=".json,.cuskill.json" aria-label="Chọn tệp kịch bản" />
+      <input type="text" id="importSkillIdInp" class="input" placeholder="Đổi mã kịch bản (không bắt buộc)" />
+      <label class="switch">
+        <input type="checkbox" id="chkOverwriteSkill" />
+        <span class="switch-track"></span>
+        <span>Ghi đè nếu trùng mã</span>
+      </label>
+    </div>
+    <textarea id="packJsonInp" class="input" placeholder="Chọn tệp .cuskill.json hoặc dán nội dung JSON vào đây..."></textarea>
     <div id="importErrorBox" class="err-box" style="display:none;"></div>
     <div id="importPreviewBox" class="preview-box" style="display:none;"></div>
     <div class="modal-actions">
-      <button class="btn-ghost" onclick="closeImportModal()">Đóng</button>
-      <button class="btn-pri" onclick="previewImportPack()">🔍 Quét bảo mật &amp; Xem trước</button>
-      <button id="btnConfirmImport" class="btn-pri btn-ok" onclick="confirmImportPack()" disabled>🛡️ Xác nhận L2 &amp; Ký cục bộ</button>
+      <button type="button" class="btn" data-close="importModal">Đóng</button>
+      <button type="button" id="btnPreviewImport" class="btn btn-primary">Quét an toàn &amp; Xem trước</button>
+      <button type="button" id="btnConfirmImport" class="btn btn-ok" disabled>Xác nhận L2 &amp; Ký cục bộ</button>
     </div>
   </div>
 </div>
 
-<div id="unresModal" class="modal-bg">
-  <div class="modal">
-    <h3>⚠️ Bật chế độ Toàn Quyền (Unrestricted)?</h3>
-    <p>AI sẽ chạy không hỏi xác nhận và có thể truy cập cả các mục nhạy cảm. Chỉ còn giữ duy nhất phanh dừng khẩn cấp <b>Win+Alt+K</b> và nút <b>DỪNG KHẨN CẤP</b>.</p>
-    <label><input type="checkbox" id="chkAutoRevert" checked /> Tự động quay về <b>An Toàn</b> sau 30 phút</label>
-    <label><input type="checkbox" id="chkRevertReboot" checked /> Tự động quay về <b>An Toàn</b> khi khởi động lại máy</label>
-    <div class="modal-actions">
-      <button class="btn-ghost" onclick="closeUnrestrictedModal()">Hủy</button>
-      <button class="btn-kill" onclick="confirmUnrestricted()">Bật Toàn Quyền</button>
+<div id="paletteModal" class="modal-backdrop" aria-hidden="true">
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Bảng lệnh nhanh">
+    <div class="palette-input-wrap">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="paletteInput" class="palette-input" type="text" placeholder="Tìm mục hoặc thao tác nhanh..." aria-label="Tìm lệnh nhanh" />
     </div>
+    <div id="paletteList" class="palette-list"></div>
   </div>
 </div>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script>
-window.__CU_CSRF__ = {json.dumps(csrf_token)};
-let lastState = null;
-let lastSkillState = null;
-let lastAppsState = null;
-let activeFilter = 'all';
-let activeTab = (window.location.hash === '#skills') ? 'skills' : ((window.location.hash === '#apps') ? 'apps' : 'monitor');
-let pendingImport = null;
+window.__CU_CSRF__ = __CSRF_JSON__;
+(function () {
+  'use strict';
 
-function esc(s) {{
-  return String(s ?? '').replace(/[&<>"']/g, m => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[m]));
-}}
-function fmtNum(n) {{ return Number(n || 0).toLocaleString('en-US'); }}
-function fmtTime(ms) {{
-  if (!ms) return '-';
-  const d = new Date(ms);
-  return d.toTimeString().slice(0,8);
-}}
-function fmtCountdown(sec) {{
-  if (sec == null || sec < 0) return '';
-  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
-  return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
-}}
-function showToast(msg) {{
-  const t = document.getElementById('toast');
-  t.textContent = msg; t.style.display = 'block';
-  clearTimeout(window.__toastTimer);
-  window.__toastTimer = setTimeout(() => t.style.display = 'none', 2600);
-}}
+  var ICON_PLAY = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+  var ICON_PAUSE = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
+  var ICONS = {
+    overview: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
+    activity: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+    apps: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
+    skills: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+    settings: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+    sun: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>',
+    download: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    refresh: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
+    power: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>'
+  };
 
-async function apiPost(path, body) {{
-  const res = await fetch(path, {{
-    method: 'POST',
-    headers: {{ 'Content-Type': 'application/json', 'X-CU-CSRF': window.__CU_CSRF__ }},
-    body: JSON.stringify(body || {{}})
-  }});
-  const data = await res.json();
-  if (!res.ok || data.ok === false) {{
-    showToast('Lỗi: ' + (data.detail || data.error || data.status || res.status));
-  }}
-  await fetchState();
-  return data;
-}}
+  var VIEWS = {
+    overview: { title: 'Tổng quan', hash: '#overview' },
+    activity: { title: 'Nhật ký & Kiểm toán', hash: '#activity' },
+    apps: { title: 'Quyền ứng dụng', hash: '#apps' },
+    skills: { title: 'Kịch bản tự động', hash: '#skills' },
+    settings: { title: 'Cài đặt hệ thống', hash: '#settings' }
+  };
 
-async function setMode(mode) {{
-  const d = await apiPost('/api/mode', {{ mode }});
-  if (d.ok) showToast(mode === 'turbo' ? 'Đã bật chế độ Turbo ⚡' : 'Đã chuyển về chế độ An Toàn 🛡️');
-}}
-function openUnrestrictedModal() {{
-  document.getElementById('unresModal').classList.add('open');
-}}
-function closeUnrestrictedModal() {{
-  document.getElementById('unresModal').classList.remove('open');
-}}
-async function confirmUnrestricted() {{
-  const autoMin = document.getElementById('chkAutoRevert').checked ? 30 : 0;
-  const revReboot = document.getElementById('chkRevertReboot').checked;
-  closeUnrestrictedModal();
-  const d = await apiPost('/api/mode', {{ mode: 'unrestricted', autoRevertMinutes: autoMin, revertOnReboot: revReboot }});
-  if (d.ok) showToast('Đã bật Toàn Quyền 🔓' + (autoMin ? ' (tự hoàn tác sau 30 phút)' : ''));
-}}
-async function toggleKill() {{
-  if (!lastState) return;
-  if (lastState.killSwitchActive || lastState.pausedForHuman) {{
-    const isWatchdog = lastState.killSwitch && String(lastState.killSwitch.source || '').toLowerCase() === 'watchdog';
-    let payload = {{}};
-    if (isWatchdog) {{
-      if (!confirm('CuWatchdog đã kích hoạt dừng khẩn cấp. Xác nhận môi trường đã an toàn để mở khóa?')) return;
-      payload = {{ confirmWatchdogReset: true }};
-    }}
-    const d = await apiPost('/api/resume', payload);
-    if (d.ok) showToast('Đã tiếp tục hoạt động ▶');
-  }} else {{
-    const d = await apiPost('/api/kill', {{}});
-    if (d.ok) showToast('ĐÃ KÍCH HOẠT DỪNG KHẨN CẤP 🛑');
-  }}
-}}
-async function resetTelemetry() {{
-  if (!confirm('Xóa toàn bộ bộ đếm token lịch sử?')) return;
-  const d = await apiPost('/api/metrics/reset', {{}});
-  if (d.ok) showToast('Đã đặt lại bộ đếm token');
-}}
+  var lastState = null;
+  var lastSkillState = null;
+  var lastAppsState = null;
+  var lastSystemState = null;
+  var activeView = 'overview';
+  var activeFilter = 'all';
+  var expandedLogKey = null;
+  var pendingImport = null;
+  var appPolicyDirty = false;
+  var inputGapDirty = false;
+  var candInputVals = {};
+  var paletteItems = [];
+  var paletteIndex = 0;
+  var toastTimer = null;
 
-function setFilter(f) {{
-  activeFilter = f;
-  for (const [id, val] of [['fltAll','all'],['fltPolicy','policy'],['fltBlocked','blocked']]) {{
-    document.getElementById(id).classList.toggle('active', val === f);
-  }}
-  renderTable();
-}}
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+    });
+  }
+  function fmtNum(n) { return Number(n || 0).toLocaleString('en-US'); }
+  function fmtTime(ms) {
+    if (!ms) return '-';
+    try { return new Date(Number(ms)).toLocaleTimeString('vi-VN', { hour12: false }); } catch (e) { return '-'; }
+  }
+  function fmtCountdown(sec) {
+    if (sec == null || sec < 0) return '';
+    var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+  function showToast(msg, isError) {
+    var t = $('toast');
+    if (!t) return;
+    t.textContent = String(msg || '');
+    t.className = 'toast show' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, 2800);
+  }
 
-function renderTimeline(events) {{
-  const box = document.getElementById('timelineBox');
-  const slice = (events || []).slice(-40);
-  if (!slice.length) {{
-    box.innerHTML = '<div style="color:var(--muted);padding:60px 0;text-align:center;font-size:13px;">Chưa có dữ liệu lệnh cu_* nào.</div>';
-    return;
-  }}
-  const w = 780, h = 210, pl = 46, pr = 12, pt = 14, pb = 24;
-  const pw = w - pl - pr, ph = h - pt - pb;
-  const maxV = Math.max(100, ...slice.map(e => (e.totalTokens || 0) + (e.savedTokensEst || 0)));
-  const slot = pw / slice.length, bw = Math.max(4, Math.min(20, slot * 0.68));
-  let svg = `<svg viewBox="0 0 ${{w}} ${{h}}" style="width:100%;height:auto;display:block;">`;
-  for (const f of [0, 0.25, 0.5, 0.75, 1]) {{
-    const y = pt + ph * (1 - f);
-    svg += `<line x1="${{pl}}" y1="${{y}}" x2="${{w-pr}}" y2="${{y}}" stroke="#23314d" stroke-dasharray="3 3"/>`;
-    svg += `<text x="${{pl-6}}" y="${{y+4}}" text-anchor="end" fill="#8fa0b8" font-size="10">${{Math.round(maxV*f)}}</text>`;
-  }}
-  slice.forEach((ev, i) => {{
-    const tot = ev.totalTokens || 0, sav = ev.savedTokensEst || 0;
-    const x = pl + i * slot + (slot - bw) / 2;
-    const ht = (tot / maxV) * ph, hs = (sav / maxV) * ph;
-    const yt = pt + ph - ht, ys = yt - hs;
-    svg += `<rect x="${{x.toFixed(1)}}" y="${{ys.toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{Math.max(0,hs).toFixed(1)}}" rx="2" fill="#22c55e" opacity="0.65"><title>${{esc(ev.tool)}} | Tiết kiệm: ${{sav}}</title></rect>`;
-    svg += `<rect x="${{x.toFixed(1)}}" y="${{yt.toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{Math.max(1,ht).toFixed(1)}}" rx="2" fill="#38bdf8"><title>${{esc(ev.tool)}} | Dùng: ${{tot}}</title></rect>`;
-  }});
-  svg += '</svg>';
-  box.innerHTML = svg;
-}}
+  function applyTheme(theme) {
+    var t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+    try { localStorage.setItem('cu_cc_theme', t); } catch (e) {}
+    var bd = $('themeDark'), bl = $('themeLight');
+    if (bd && bl) {
+      bd.classList.toggle('active', t === 'dark');
+      bl.classList.toggle('active', t === 'light');
+      bd.setAttribute('aria-pressed', t === 'dark' ? 'true' : 'false');
+      bl.setAttribute('aria-pressed', t === 'light' ? 'true' : 'false');
+    }
+  }
+  function toggleTheme() {
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+  }
 
-function renderToolBars(byTool) {{
-  const box = document.getElementById('toolBars');
-  const entries = Object.entries(byTool || {{}}).sort((a,b) => (b[1].totalTokens||0) - (a[1].totalTokens||0));
-  if (!entries.length) {{
-    box.innerHTML = '<div style="color:var(--muted);font-size:13px;">Chưa có thống kê tool.</div>';
-    return;
-  }}
-  const maxT = Math.max(1, ...entries.map(e => e[1].totalTokens || 0));
-  box.innerHTML = entries.slice(0, 8).map(([name, d]) => {{
-    const pct = Math.max(3, Math.round(((d.totalTokens || 0) / maxT) * 100));
-    return `<div class="bar-row"><div class="bar-head"><span><b>${{esc(name)}}</b> (${{d.calls}} lần)</span><span>${{fmtNum(d.totalTokens)}} tok</span></div><div class="bar-track"><div class="bar-fill" style="width:${{pct}}%"></div></div></div>`;
-  }}).join('');
-}}
+  function openModal(id) {
+    var m = $(id);
+    if (!m) return;
+    m.classList.add('open');
+    m.setAttribute('aria-hidden', 'false');
+  }
+  function closeModal(id) {
+    var m = $(id);
+    if (!m) return;
+    m.classList.remove('open');
+    m.setAttribute('aria-hidden', 'true');
+  }
+  function closeAllModals() {
+    var nodes = document.querySelectorAll('.modal-backdrop.open');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].classList.remove('open');
+      nodes[i].setAttribute('aria-hidden', 'true');
+    }
+  }
+  function openSidebar() {
+    var sb = $('sidebar'), sc = $('scrim');
+    if (sb) sb.classList.add('open');
+    if (sc) sc.classList.add('open');
+    var b = $('btnMenu');
+    if (b) b.setAttribute('aria-expanded', 'true');
+  }
+  function closeSidebar() {
+    var sb = $('sidebar'), sc = $('scrim');
+    if (sb) sb.classList.remove('open');
+    if (sc) sc.classList.remove('open');
+    var b = $('btnMenu');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  }
 
-function renderTable() {{
-  if (!lastState) return;
-  const q = (document.getElementById('searchBox').value || '').trim().toLowerCase();
-  const rows = (lastState.unifiedLog || []).filter(item => {{
-    if (activeFilter === 'policy' && item.kind !== 'policy') return false;
-    if (activeFilter === 'blocked' && item.ok) return false;
-    if (q) {{
-      const hay = `${{item.tool}} ${{item.target}} ${{item.level}} ${{item.status}} ${{item.detail}} ${{item.source}}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }}
-    return true;
-  }});
-  const tbody = document.getElementById('logBody');
-  if (!rows.length) {{
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px;">Không có bản ghi phù hợp.</td></tr>';
-    return;
-  }}
-  tbody.innerHTML = rows.slice(0, 80).map(r => {{
-    const lvlCls = r.level === 'L3' ? 'b-l3' : (r.level === 'L2' ? 'b-l2' : 'b-l0');
-    const stCls = r.ok ? 'b-ok' : 'b-err';
-    const targetTxt = r.target ? ` <span style="color:var(--muted);font-size:12px;">→ ${{esc(r.target)}}</span>` : '';
-    const detTxt = r.detail ? `<div style="color:var(--muted);font-size:11.5px;margin-top:2px;">${{esc(r.detail)}}</div>` : '';
-    return `<tr>
-      <td style="white-space:nowrap;color:var(--muted);">${{fmtTime(r.tsMs)}}</td>
-      <td>${{r.kind === 'policy' ? '🛡️ Bảo mật' : '⚙️ Tool'}}</td>
-      <td><b>${{esc(r.tool)}}</b>${{targetTxt}}${{detTxt}}</td>
-      <td>${{r.level ? `<span class="badge ${{lvlCls}}">${{esc(r.level)}}</span>` : '-'}}</td>
-      <td><span class="badge ${{stCls}}">${{esc(r.status)}}</span></td>
-      <td class="num">${{r.elapsedMs ? r.elapsedMs.toFixed(0)+' ms' : '-'}}</td>
-      <td class="num">${{r.totalTokens ? fmtNum(r.totalTokens) : '-'}}</td>
-      <td class="num c-green">${{r.savedTokensEst ? '+'+fmtNum(r.savedTokensEst) : '-'}}</td>
-    </tr>`;
-  }}).join('');
-}}
+  async function apiPost(path, body, opts) {
+    opts = opts || {};
+    var data = { ok: false };
+    try {
+      var res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CU-CSRF': window.__CU_CSRF__ },
+        body: JSON.stringify(body || {})
+      });
+      var parsed = null;
+      try { parsed = await res.json(); } catch (e) { parsed = null; }
+      data = parsed && typeof parsed === 'object' ? parsed : {};
+      if (!res.ok || data.ok === false) {
+        var msg = data.detail || data.error || data.status || ('HTTP ' + res.status);
+        showToast('Không thực hiện được: ' + msg, true);
+      }
+    } catch (e) {
+      data = { ok: false, error: 'NETWORK_ERROR' };
+      showToast('Không kết nối được máy chủ cục bộ.', true);
+    }
+    if (opts.refreshState !== false) await fetchState();
+    return data;
+  }
 
-function renderState(s) {{
-  lastState = s;
-  const prof = s.policyProfile || {{ mode: 'strict' }};
-  const mode = prof.mode || 'strict';
-  const killed = !!s.killSwitchActive;
+  async function fetchState() {
+    try {
+      var res = await fetch('/api/state', { cache: 'no-store' });
+      if (res.ok) renderState(await res.json());
+    } catch (e) {}
+  }
+  async function fetchApps() {
+    try {
+      var res = await fetch('/api/apps', { cache: 'no-store' });
+      if (res.ok) renderApps(await res.json());
+    } catch (e) {}
+  }
+  async function fetchSkills() {
+    try {
+      var res = await fetch('/api/skills', { cache: 'no-store' });
+      if (res.ok) renderSkillStudio(await res.json());
+    } catch (e) {}
+  }
+  async function fetchSystem() {
+    try {
+      var res = await fetch('/api/system', { cache: 'no-store' });
+      if (res.ok) {
+        lastSystemState = await res.json();
+        renderSystem();
+        renderStatusStrip();
+        renderInputGapSettings();
+      }
+    } catch (e) {}
+  }
 
-  const dot = document.getElementById('statusDot');
-  dot.className = 'dot ' + (killed ? 'killed' : mode);
+  function normalizeView(raw) {
+    var v = String(raw || '');
+    if (v.charAt(0) === '#') v = v.slice(1);
+    v = v.toLowerCase();
+    if (v === 'monitor' || v === 'overview' || !v) return 'overview';
+    if (v === 'activity' || v === 'apps' || v === 'skills' || v === 'settings') return v;
+    return 'overview';
+  }
+  function setView(view, opts) {
+    opts = opts || {};
+    var v = normalizeView(view);
+    activeView = v;
+    var sections = document.querySelectorAll('.view');
+    for (var i = 0; i < sections.length; i++) sections[i].classList.toggle('active', sections[i].dataset.view === v);
+    var navs = document.querySelectorAll('.nav-item[data-view]');
+    for (var j = 0; j < navs.length; j++) {
+      var on = navs[j].dataset.view === v;
+      navs[j].classList.toggle('active', on);
+      if (on) navs[j].setAttribute('aria-current', 'page'); else navs[j].removeAttribute('aria-current');
+    }
+    $('viewTitle').textContent = VIEWS[v].title;
+    if (!opts.skipHash) {
+      var target = VIEWS[v].hash;
+      if (window.location.hash !== target) {
+        try { history.replaceState(null, '', target); } catch (e) { window.location.hash = target; }
+      }
+    }
+    closeSidebar();
+    if (v === 'apps') fetchApps();
+    if (v === 'skills') fetchSkills();
+    if (v === 'settings') { fetchSystem(); renderInputGapSettings(); }
+  }
 
-  document.getElementById('btnStrict').className = mode === 'strict' ? 'active-strict' : '';
-  document.getElementById('btnTurbo').className = mode === 'turbo' ? 'active-turbo' : '';
-  document.getElementById('btnUnrestricted').className = mode === 'unrestricted' ? 'active-unrestricted' : '';
+  function renderTimeline(events) {
+    var box = $('timelineBox');
+    var slice = (events || []).slice(-40);
+    if (!slice.length) {
+      box.innerHTML = '<div class="empty-state">Chưa có dữ liệu lệnh nào được ghi nhận.</div>';
+      return;
+    }
+    var w = 760, h = 200, pl = 48, pr = 12, pt = 12, pb = 24;
+    var pw = w - pl - pr, ph = h - pt - pb;
+    var maxV = 100;
+    for (var k = 0; k < slice.length; k++) {
+      var ev0 = slice[k] || {};
+      var tot0 = Math.max(0, Number(ev0.totalTokens) || 0);
+      var sav0 = Math.max(0, Number(ev0.savedTokensEst) || 0);
+      if (tot0 + sav0 > maxV) maxV = tot0 + sav0;
+    }
+    var slot = pw / slice.length;
+    var bw = Math.max(4, Math.min(20, slot * 0.68));
+    var svg = '<svg viewBox="0 0 760 200" role="img" aria-label="Dòng thời gian token" style="width:100%;height:auto;display:block;">';
+    var fracs = [0, 0.25, 0.5, 0.75, 1];
+    for (var f = 0; f < fracs.length; f++) {
+      var y = pt + ph * (1 - fracs[f]);
+      svg += '<line class="tl-grid" x1="' + pl + '" y1="' + y.toFixed(1) + '" x2="' + (w - pr) + '" y2="' + y.toFixed(1) + '"></line>';
+      svg += '<text class="tl-axis" x="' + (pl - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end">' + esc(fmtNum(Math.round(maxV * fracs[f]))) + '</text>';
+    }
+    for (var i = 0; i < slice.length; i++) {
+      var ev = slice[i] || {};
+      var tot = Math.max(0, Number(ev.totalTokens) || 0);
+      var sav = Math.max(0, Number(ev.savedTokensEst) || 0);
+      var x = pl + i * slot + (slot - bw) / 2;
+      var ht = (tot / maxV) * ph;
+      var hs = (sav / maxV) * ph;
+      var yt = pt + ph - ht;
+      var ys = yt - hs;
+      svg += '<rect class="tl-saved" x="' + x.toFixed(1) + '" y="' + ys.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0, hs).toFixed(1) + '" rx="2"><title>' + esc(ev.tool || '') + ' · Tiết kiệm ' + esc(fmtNum(sav)) + '</title></rect>';
+      svg += '<rect class="tl-used" x="' + x.toFixed(1) + '" y="' + yt.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, ht).toFixed(1) + '" rx="2"><title>' + esc(ev.tool || '') + ' · Đã dùng ' + esc(fmtNum(tot)) + '</title></rect>';
+    }
+    svg += '</svg>';
+    box.innerHTML = svg;
+  }
 
-  const cd = document.getElementById('countdownPill');
-  if (mode === 'unrestricted' && prof.remainingSeconds != null) {{
-    cd.style.display = 'inline-block';
-    cd.textContent = '⏱ Tự hoàn tác: ' + fmtCountdown(prof.remainingSeconds);
-  }} else {{
-    cd.style.display = 'none';
-  }}
+  function renderToolBars(byTool) {
+    var box = $('toolBars');
+    var entries = Object.keys(byTool || {}).map(function (name) {
+      var d = byTool[name] || {};
+      return { name: name, tok: Math.max(0, Number(d.totalTokens) || 0), calls: Math.max(0, Number(d.calls) || 0) };
+    }).sort(function (a, b) { return b.tok - a.tok; });
+    if (!entries.length) {
+      box.innerHTML = '<div class="empty-state">Chưa có thống kê công cụ.</div>';
+      return;
+    }
+    var maxT = 1;
+    for (var i = 0; i < entries.length; i++) if (entries[i].tok > maxT) maxT = entries[i].tok;
+    box.innerHTML = entries.slice(0, 8).map(function (e) {
+      var pct = Math.max(4, Math.min(100, Math.round((e.tok / maxT) * 100)));
+      return '<div class="bar-row"><div class="bar-head"><span class="bar-name">' + esc(e.name) + ' <span class="muted-text">(' + esc(fmtNum(e.calls)) + ' lần)</span></span><span class="mono muted-text">' + esc(fmtNum(e.tok)) + ' tok</span></div><div class="bar-track"><div class="bar-fill" style="width:' + pct + '%"></div></div></div>';
+    }).join('');
+  }
 
-  const killBtn = document.getElementById('btnKill');
-  if (killed || s.pausedForHuman) {{
-    killBtn.className = 'btn-kill resume';
-    killBtn.textContent = '▶ TIẾP TỤC HOẠT ĐỘNG';
-  }} else {{
-    killBtn.className = 'btn-kill';
-    killBtn.textContent = '🛑 DỪNG KHẨN CẤP';
-  }}
+  function levelBadge(level) {
+    var lv = String(level || '');
+    if (!lv) return '-';
+    var cls = lv === 'L3' ? 'badge-danger' : (lv === 'L2' ? 'badge-warn' : 'badge-neutral');
+    return '<span class="badge ' + cls + '">' + esc(lv) + '</span>';
+  }
+  function statusBadge(ok, status) {
+    return '<span class="badge ' + (ok ? 'badge-ok' : 'badge-danger') + '">' + esc(status || (ok ? 'OK' : 'LỖI')) + '</span>';
+  }
+  function kindLabel(kind) {
+    return kind === 'policy' ? 'Bảo mật' : 'Công cụ';
+  }
 
-  const banner = document.getElementById('modeBanner');
-  if (killed) {{
-    banner.className = 'banner warn-killed';
-    banner.style.display = 'block';
-    banner.textContent = '🛑 ĐANG KÍCH HOẠT DỪNG KHẨN CẤP (KILL_SWITCH). Mọi thao tác AI đều bị chặn cứng. Bấm "TIẾP TỤC HOẠT ĐỘNG" khi bạn đã sẵn sàng.';
-  }} else if (mode === 'unrestricted') {{
-    banner.className = 'banner warn-unrestricted';
-    banner.style.display = 'block';
-    banner.textContent = '🔓 CHẾ ĐỘ TOÀN QUYỀN ĐANG BẬT — AI không bị hỏi xác nhận và có thể truy cập ứng dụng nhạy cảm. Phanh khẩn cấp Win+Alt+K luôn hoạt động.';
-  }} else if (mode === 'turbo') {{
-    banner.className = 'banner warn-turbo';
-    banner.style.display = 'block';
-    banner.textContent = '⚡ CHẾ ĐỘ TURBO ĐANG BẬT — Bỏ qua hỏi xác nhận L2 để chạy nhanh liền mạch. Ứng dụng mật khẩu & bí mật (L3) vẫn được khóa chặt.';
-  }} else {{
-    banner.style.display = 'none';
-  }}
+  function renderRecent() {
+    var tbody = $('recentBody');
+    if (!lastState) return;
+    var rows = (lastState.unifiedLog || []).slice(0, 8);
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state">Chưa có hoạt động nào được ghi nhận.</div></td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map(function (r) {
+      var targetTxt = r.target ? ' <span class="muted-text">' + esc(r.target) + '</span>' : '';
+      return '<tr>' +
+        '<td class="time-cell mono">' + esc(fmtTime(r.tsMs)) + '</td>' +
+        '<td>' + esc(kindLabel(r.kind)) + '</td>' +
+        '<td><strong>' + esc(r.tool || '-') + '</strong>' + targetTxt + '</td>' +
+        '<td>' + levelBadge(r.level) + '</td>' +
+        '<td>' + statusBadge(!!r.ok, r.status) + '</td>' +
+        '<td class="num mono">' + (r.totalTokens ? esc(fmtNum(r.totalTokens)) : '-') + '</td>' +
+        '</tr>';
+    }).join('');
+  }
 
-  document.getElementById('subMeta').textContent = `v${{s.version}} • ${{s.stateDir}}`;
-  const clientNames = (s.clients || []).map(c => c.client || ('PID ' + c.pid)).join(', ');
-  document.getElementById('statusPills').innerHTML = `
-    <span class="pill">CuEngine: <b>${{s.daemonRunning ? 'Đang chạy (PID ' + (s.daemonPid || '?') + ')' : 'Chờ lệnh (Lazy)'}}</b></span>
-    <span class="pill">CuWatchdog: <b>${{s.watchdogPid ? 'PID ' + s.watchdogPid : 'Sẵn sàng'}}</b></span>
-    <span class="pill">AI Client đang nối: <b>${{s.activeClients || 0}}</b>${{clientNames ? ' (' + esc(clientNames) + ')' : ''}}</span>
-    <span class="pill">Phanh khẩn cấp: <b>Win+Alt+K</b></span>
-  `;
+  function logRowKey(r, idx) {
+    return String(r.tsMs || 0) + '|' + String(r.kind || '') + '|' + String(r.tool || '') + '|' + String(idx);
+  }
+  function renderLogDetail(r) {
+    var elapsed = r.elapsedMs ? Number(r.elapsedMs).toFixed(1) + ' ms' : '-';
+    return '<div class="detail-grid">' +
+      '<div class="detail-item"><div class="detail-label">Nguồn</div><div class="detail-value mono">' + esc(r.source || '-') + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Mục tiêu</div><div class="detail-value mono break">' + esc(r.target || '-') + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Chi tiết</div><div class="detail-value break">' + esc(r.detail || '-') + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Độ trễ</div><div class="detail-value mono">' + esc(elapsed) + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Tổng token</div><div class="detail-value mono">' + esc(r.totalTokens ? fmtNum(r.totalTokens) : '0') + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Tiết kiệm ước tính</div><div class="detail-value mono">' + esc(r.savedTokensEst ? fmtNum(r.savedTokensEst) : '0') + '</div></div>' +
+      '</div>';
+  }
+  function renderActivityTable() {
+    if (!lastState) return;
+    var input = $('logSearch');
+    var q = (input ? input.value : '').trim().toLowerCase();
+    var rows = (lastState.unifiedLog || []).filter(function (item) {
+      if (activeFilter === 'policy' && item.kind !== 'policy') return false;
+      if (activeFilter === 'tool' && item.kind === 'policy') return false;
+      if (activeFilter === 'blocked' && item.ok) return false;
+      if (q) {
+        var hay = [item.tool, item.target, item.level, item.status, item.detail, item.source].join(' ').toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+    var tbody = $('logBody');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state">Không có bản ghi phù hợp.</div></td></tr>';
+      return;
+    }
+    var html = '';
+    rows.slice(0, 100).forEach(function (r, idx) {
+      var key = logRowKey(r, idx);
+      var expanded = expandedLogKey === key;
+      var targetTxt = r.target ? ' <span class="muted-text">' + esc(r.target) + '</span>' : '';
+      html += '<tr class="clickable" tabindex="0" data-log-key="' + esc(key) + '" aria-expanded="' + (expanded ? 'true' : 'false') + '">' +
+        '<td class="time-cell mono">' + esc(fmtTime(r.tsMs)) + '</td>' +
+        '<td>' + esc(kindLabel(r.kind)) + '</td>' +
+        '<td><strong>' + esc(r.tool || '-') + '</strong>' + targetTxt + '</td>' +
+        '<td>' + levelBadge(r.level) + '</td>' +
+        '<td>' + statusBadge(!!r.ok, r.status) + '</td>' +
+        '<td class="num mono">' + (r.elapsedMs ? esc(Number(r.elapsedMs).toFixed(1)) + ' ms' : '-') + '</td>' +
+        '<td class="num mono">' + (r.totalTokens ? esc(fmtNum(r.totalTokens)) : '-') + '</td>' +
+        '<td class="num mono">' + (r.savedTokensEst ? '+' + esc(fmtNum(r.savedTokensEst)) : '-') + '</td>' +
+        '</tr>';
+      if (expanded) html += '<tr class="detail-row"><td colspan="8">' + renderLogDetail(r) + '</td></tr>';
+    });
+    tbody.innerHTML = html;
+    var trs = tbody.querySelectorAll('tr[data-log-key]');
+    for (var i = 0; i < trs.length; i++) {
+      (function (tr) {
+        var activate = function () {
+          var k = tr.getAttribute('data-log-key') || '';
+          expandedLogKey = (expandedLogKey === k) ? null : k;
+          renderActivityTable();
+        };
+        tr.addEventListener('click', activate);
+        tr.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); activate(); }
+        });
+      })(trs[i]);
+    }
+  }
 
-  const m = s.metrics || {{}};
-  document.getElementById('kpiUsed').textContent = fmtNum(m.totalTokens);
-  document.getElementById('kpiInOut').textContent = `In: ${{fmtNum(m.totalInputTokens)}} • Out: ${{fmtNum(m.totalOutputTokens)}}`;
-  document.getElementById('kpiSaved').textContent = fmtNum(m.totalSavedTokensEst);
-  document.getElementById('kpiPct').textContent = (m.savingsPct || 0).toFixed(1) + '%';
-  document.getElementById('kpiCalls').textContent = fmtNum(m.totalCalls);
-  document.getElementById('kpiImg').textContent = `Ảnh gửi model: ${{fmtNum(m.totalImageTokens)}} tok`;
+  function isSystemLocked() {
+    if (lastSystemState && typeof lastSystemState.systemLocked === 'boolean') return lastSystemState.systemLocked;
+    if (lastState && lastState.appConsentSummary && typeof lastState.appConsentSummary.systemLocked === 'boolean') return lastState.appConsentSummary.systemLocked;
+    return false;
+  }
 
-  renderTimeline(m.recentEvents || []);
-  renderToolBars(m.byTool || {{}});
-  renderTable();
+  function renderStatusStrip() {
+    var box = $('statusStrip');
+    if (!box) return;
+    if (!lastState) {
+      box.innerHTML = '<div class="status-tile"><span class="skeleton skeleton-block" style="height:16px;"></span></div>'.repeat(5);
+      return;
+    }
+    var s = lastState;
+    var pip = lastSystemState && lastSystemState.pip ? lastSystemState.pip : null;
+    var pipTxt = pip ? (pip.active ? ('Đang bật' + (pip.mode ? ' · ' + pip.mode : '')) : 'Đang tắt') : 'Đang kiểm tra';
+    var pipDot = pip ? (pip.active ? 'ok' : 'off') : 'off';
+    var tiles = [
+      { label: 'Engine', value: s.daemonRunning ? ('Đang chạy' + (s.daemonPid ? ' · PID ' + s.daemonPid : '')) : 'Chờ lệnh', dot: s.daemonRunning ? 'ok' : 'off' },
+      { label: 'Watchdog', value: s.watchdogPid ? ('PID ' + s.watchdogPid) : 'Sẵn sàng', dot: s.watchdogPid ? 'ok' : 'off' },
+      { label: 'Client kết nối', value: String(Number(s.activeClients || 0)), dot: Number(s.activeClients || 0) > 0 ? 'ok' : 'off' },
+      { label: 'Tự khởi động', value: s.autostartEnabled ? 'Đang bật' : 'Đang tắt', dot: s.autostartEnabled ? 'ok' : 'off' },
+      { label: 'PiP', value: pipTxt, dot: pipDot }
+    ];
+    box.innerHTML = tiles.map(function (t) {
+      return '<div class="status-tile"><span class="status-dot ' + t.dot + '"></span><div class="status-body"><div class="status-label">' + esc(t.label) + '</div><div class="status-value">' + esc(t.value) + '</div></div></div>';
+    }).join('');
+  }
 
-  const ss = s.skillSummary || {{}};
-  document.getElementById('recTabDot').classList.toggle('on', !!ss.recordingActive);
-  const badge = document.getElementById('skillTabBadge');
-  if (ss.readyCandidatesCount > 0) {{
-    badge.className = 'badge b-ok';
-    badge.textContent = `${{ss.skillCount || 0}} • +${{ss.readyCandidatesCount}} mới`;
-  }} else {{
-    badge.className = 'badge b-l0';
-    badge.textContent = String(ss.skillCount || 0);
-  }}
+  function renderState(s) {
+    lastState = s;
+    var prof = s.policyProfile || { mode: 'strict' };
+    var mode = prof.mode || 'strict';
+    var killed = !!s.killSwitchActive;
+    var paused = killed || !!s.pausedForHuman;
 
-  const ac = s.appConsentSummary || {{}};
-  const pendingApps = Number(ac.pendingCount || 0);
-  const appsBadge = document.getElementById('appsTabBadge');
-  appsBadge.className = pendingApps > 0 ? 'badge b-l2' : 'badge b-l0';
-  appsBadge.textContent = String(pendingApps);
-  document.getElementById('tabApps').classList.toggle('has-pending', pendingApps > 0);
-}}
+    var modeButtons = document.querySelectorAll('.seg-mode button[data-mode]');
+    for (var i = 0; i < modeButtons.length; i++) {
+      var active = !paused && modeButtons[i].dataset.mode === mode;
+      modeButtons[i].classList.toggle('active', active);
+      modeButtons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
 
-function switchTab(tab) {{
-  activeTab = (tab === 'skills' || tab === 'apps') ? tab : 'monitor';
-  document.getElementById('tabMonitor').classList.toggle('active', activeTab === 'monitor');
-  document.getElementById('tabSkills').classList.toggle('active', activeTab === 'skills');
-  document.getElementById('tabApps').classList.toggle('active', activeTab === 'apps');
-  document.getElementById('viewMonitor').style.display = activeTab === 'monitor' ? 'block' : 'none';
-  document.getElementById('viewSkills').style.display = activeTab === 'skills' ? 'block' : 'none';
-  document.getElementById('viewApps').style.display = activeTab === 'apps' ? 'block' : 'none';
-  if (activeTab === 'skills') {{
-    history.replaceState(null, '', '#skills');
-    fetchSkills();
-  }} else if (activeTab === 'apps') {{
-    history.replaceState(null, '', '#apps');
-    fetchApps();
-  }} else {{
-    history.replaceState(null, '', '#');
-  }}
-}}
+    var cd = $('countdownPill');
+    if (mode === 'unrestricted' && prof.remainingSeconds != null) {
+      cd.textContent = 'Tự trở về sau ' + fmtCountdown(prof.remainingSeconds);
+      cd.classList.add('show');
+    } else {
+      cd.textContent = '';
+      cd.classList.remove('show');
+    }
 
-window.addEventListener('hashchange', () => {{
-  const h = String(window.location.hash || '');
-  const t = h === '#skills' ? 'skills' : (h === '#apps' ? 'apps' : 'monitor');
-  if (t !== activeTab) switchTab(t);
-}});
+    var killBtn = $('btnKill');
+    if (paused) {
+      killBtn.className = 'btn btn-ok';
+      killBtn.innerHTML = ICON_PLAY + '<span id="killLabel" class="kill-label">Tiếp tục hoạt động</span>';
+      killBtn.setAttribute('aria-label', 'Tiếp tục hoạt động');
+    } else {
+      killBtn.className = 'btn btn-danger';
+      killBtn.innerHTML = ICON_PAUSE + '<span id="killLabel" class="kill-label">Tạm dừng khẩn cấp</span>';
+      killBtn.setAttribute('aria-label', 'Tạm dừng khẩn cấp');
+    }
 
-function renderSkillStudio(st) {{
-  lastSkillState = st;
-  const recOn = !!st.recordingActive;
-  const act = st.activeTrace;
-  const btn = document.getElementById('btnRecToggle');
-  const txt = document.getElementById('recStatusTxt');
-  const actBox = document.getElementById('activeTraceBox');
-  if (recOn) {{
-    btn.className = 'btn-pri btn-ok';
-    btn.textContent = '⏹ Dừng & Lưu Trace';
-    txt.innerHTML = `<b style="color:#fca5a5;">ĐANG GHI</b>: ${{esc(act.label || act.traceId)}} (${{act.stepCount || 0}} bước)`;
-  }} else {{
-    btn.className = 'btn-pri btn-rec';
-    btn.textContent = '🔴 Bắt đầu ghi';
-    txt.textContent = 'Chưa ghi — Bấm Bắt đầu ghi, cho agent chạy tác vụ 2 lần rồi bấm Biên dịch 1-Click.';
-  }}
-  if (act && (act.stepsPreview || []).length) {{
-    actBox.innerHTML = '<div class="step-chips">' + act.stepsPreview.map(p => `<span class="step-chip">${{esc(p)}}</span>`).join('') + '</div>';
-  }} else {{
-    actBox.innerHTML = '';
-  }}
+    var banner = $('modeBanner');
+    var bannerText = $('modeBannerText');
+    if (killed) {
+      banner.className = 'banner show warn-killed';
+      bannerText.textContent = 'Hệ thống đang tạm dừng khẩn cấp — Toàn bộ thao tác tự động đã được khóa.';
+    } else if (mode === 'unrestricted') {
+      banner.className = 'banner show warn-unrestricted';
+      bannerText.textContent = 'Chế độ Mở rộng đang bật — Toàn quyền tạm thời, tự trở về Tiêu chuẩn khi hết hạn hoặc khởi động lại.';
+    } else if (mode === 'turbo') {
+      banner.className = 'banner show warn-turbo';
+      bannerText.textContent = 'Chế độ Nhanh đang bật — Tự động duyệt thao tác L2, vẫn giữ bảo vệ L3 và mật khẩu.';
+    } else {
+      banner.className = 'banner';
+      bannerText.textContent = '';
+    }
 
-  const cands = st.candidates || [];
-  document.getElementById('candCountLbl').textContent = `${{cands.length}} ứng viên`;
-  const cBox = document.getElementById('candidatesBox');
-  if (!cands.length) {{
-    cBox.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:8px 0;">Chưa có nhóm ≥ 2 trace tương thích. Hãy ghi nhận hoặc chạy tác vụ ít nhất 2 lần để tự suy luận biến $arg_0..$arg_N.</div>';
-  }} else {{
-    cBox.innerHTML = cands.map((c, idx) => {{
-      const win = c.targetWindow || {{}};
-      const winLbl = [win.processName, win.title].filter(Boolean).join(' — ') || 'desktop';
-      const chips = (c.stepsPreview || []).map(p => `<span class="step-chip">${{esc(p)}}</span>`).join('');
-      return `<div class="cand-card">
-        <div class="cand-row">
-          <div>
-            <b>${{esc(winLbl)}}</b>
-            <span class="badge b-ok" style="margin-left:6px;">${{c.traceCount}} traces • ${{c.stepCount}} bước</span>
-          </div>
-          <div class="toolbar">
-            <input id="candId_${{idx}}" class="filter-inp" style="min-width:170px;" value="${{esc(c.suggestedSkillId)}}" />
-            <button class="btn-pri" onclick="compileCandidate(${{idx}})">⚡ Biên dịch 1-Click</button>
-          </div>
-        </div>
-        <div class="step-chips">${{chips}}</div>
-      </div>`;
-    }}).join('');
-  }}
+    var footEngineDot = $('footEngineDot'), footEngineVal = $('footEngineVal');
+    footEngineDot.className = 'foot-dot ' + (s.daemonRunning ? 'ok' : 'off');
+    footEngineVal.textContent = s.daemonRunning ? 'Đang chạy' : 'Chờ lệnh';
+    var footWatchdogDot = $('footWatchdogDot'), footWatchdogVal = $('footWatchdogVal');
+    footWatchdogDot.className = 'foot-dot ' + (s.watchdogPid ? 'ok' : 'off');
+    footWatchdogVal.textContent = s.watchdogPid ? ('PID ' + s.watchdogPid) : 'Sẵn sàng';
+    $('footVersion').textContent = 'v' + String(s.version || '');
 
-  const skills = st.skills || [];
-  document.getElementById('skillCountLbl').textContent = `${{skills.length}} skills`;
-  const tbody = document.getElementById('skillsBody');
-  if (!skills.length) {{
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">Chưa có skill nào được biên dịch hoặc import.</td></tr>';
-  }} else {{
-    tbody.innerHTML = skills.map(sk => {{
-      const slots = (sk.slots || []).map(x => '$' + x).join(', ') || '-';
-      const hmacBadge = sk.hmacValid ? '<span class="badge b-ok">HMAC Valid</span>' : '<span class="badge b-err">TAMPERED</span>';
-      const l2Badge = sk.requiresApproval ? ' <span class="badge b-l2">L2</span>' : ' <span class="badge b-l0">L1</span>';
-      const stObj = sk.stats || {{}};
-      const runTxt = `${{stObj.runs || 0}} lần${{stObj.avgStepMs ? ' • ' + Number(stObj.avgStepMs).toFixed(0) + 'ms' : ''}}`;
-      const sid = sk.skillId || '';
-      return `<tr>
-        <td><b>${{esc(sid)}}</b></td>
-        <td style="color:var(--muted);max-width:260px;">${{esc(sk.description || sk.error || '')}}</td>
-        <td><code>${{esc(slots)}}</code></td>
-        <td class="num">${{sk.steps || 0}}</td>
-        <td>${{hmacBadge}}${{l2Badge}}</td>
-        <td class="num">${{esc(runTxt)}}</td>
-        <td style="white-space:nowrap;">
-          <button class="btn-ghost" onclick="exportSkill(${{JSON.stringify(sid)}})" ${{sk.hmacValid ? '' : 'disabled'}}>⬇️ Export</button>
-          <button class="btn-ghost" style="color:#fca5a5;" onclick="deleteSkill(${{JSON.stringify(sid)}})">🗑️</button>
-        </td>
-      </tr>`;
-    }}).join('');
-  }}
-}}
+    renderStatusStrip();
 
-async function fetchSkills() {{
-  try {{
-    const res = await fetch('/api/skills', {{ cache: 'no-store' }});
-    if (res.ok) renderSkillStudio(await res.json());
-  }} catch (e) {{}}
-}}
+    var m = s.metrics || {};
+    var kpiCalls = $('kpiCalls'), kpiUsed = $('kpiUsed'), kpiSaved = $('kpiSaved'), kpiLatency = $('kpiLatency');
+    kpiCalls.classList.remove('skeleton');
+    kpiUsed.classList.remove('skeleton');
+    kpiSaved.classList.remove('skeleton');
+    kpiLatency.classList.remove('skeleton');
+    kpiCalls.textContent = fmtNum(m.totalCalls);
+    kpiUsed.textContent = fmtNum(m.totalTokens);
+    $('kpiInOut').textContent = 'Vào ' + fmtNum(m.totalInputTokens) + ' · Ra ' + fmtNum(m.totalOutputTokens);
+    kpiSaved.textContent = fmtNum(m.totalSavedTokensEst);
+    $('kpiSavedPct').textContent = (Number(m.savingsPct) || 0).toFixed(1) + '% so với 1080p full-screen';
+    var sumCalls = 0, sumMs = 0;
+    var byTool = m.byTool || {};
+    Object.keys(byTool).forEach(function (k) {
+      var bt = byTool[k] || {};
+      var calls = Number(bt.calls) || 0;
+      sumCalls += calls;
+      sumMs += calls * (Number(bt.avgElapsedMs) || 0);
+    });
+    var avgMs = sumCalls > 0 ? (sumMs / sumCalls) : 0;
+    kpiLatency.textContent = avgMs.toFixed(1) + ' ms';
+    $('kpiImg').textContent = 'Ảnh gửi model: ' + fmtNum(m.totalImageTokens) + ' tok';
 
-async function toggleRecording() {{
-  const recOn = !!(lastSkillState && lastSkillState.recordingActive);
-  if (recOn) {{
-    const d = await apiPost('/api/skills/trace/stop', {{}});
-    if (d.ok) showToast(`Đã lưu trace (${{d.stepCount || 0}} bước)`);
-  }} else {{
-    const label = (document.getElementById('recLabelInp').value || '').trim();
-    const d = await apiPost('/api/skills/trace/start', {{ label }});
-    if (d.ok) showToast('Đang ghi nhận trace mới 🔴');
-  }}
-  await fetchSkills();
-}}
+    renderTimeline(m.recentEvents || []);
+    renderToolBars(byTool);
+    renderRecent();
+    renderActivityTable();
 
-async function compileCandidate(idx) {{
-  const c = (lastSkillState && lastSkillState.candidates || [])[idx];
-  if (!c) return;
-  const inp = document.getElementById('candId_' + idx);
-  const skillId = (inp ? inp.value : c.suggestedSkillId || '').trim();
-  const d = await apiPost('/api/skills/compile', {{ skillId, traceIds: c.traceIds }});
-  if (d.ok) showToast(`Đã biên dịch & ký HMAC skill '${{d.skill.skillId}}' ⚡`);
-  await fetchSkills();
-}}
+    var ss = s.skillSummary || {};
+    $('navRecDot').classList.toggle('show', !!ss.recordingActive);
+    var skillBadge = $('navSkillsBadge');
+    var skillCount = Number(ss.skillCount || 0);
+    skillBadge.textContent = String(skillCount);
+    skillBadge.classList.add('show');
 
-async function mineSkills() {{
-  const d = await apiPost('/api/skills/mine', {{ minRuns: 2 }});
-  if (d.ok) showToast(`Auto-Mine xong: ${{(d.compiled || []).length}} skill mới`);
-  await fetchSkills();
-}}
+    var ac = s.appConsentSummary || {};
+    var pendingApps = Number(ac.pendingCount || 0);
+    var appsBadge = $('navAppsBadge');
+    appsBadge.textContent = String(pendingApps);
+    appsBadge.classList.toggle('show', pendingApps > 0);
 
-function exportSkill(skillId) {{
-  window.location.href = '/api/skills/export?id=' + encodeURIComponent(skillId);
-}}
+    renderInputGapSettings();
+  }
 
-async function deleteSkill(skillId) {{
-  if (!confirm(`Xóa skill '${{skillId}}' khỏi thư viện cục bộ?`)) return;
-  const d = await apiPost('/api/skills/delete', {{ skillId }});
-  if (d.ok) showToast(`Đã xóa skill '${{skillId}}'`);
-  await fetchSkills();
-}}
+  function verifyBadge(ident) {
+    var id = (ident && typeof ident === 'object') ? ident : {};
+    if (id.signed === true) {
+      var src = String(id.signatureSource || 'embedded').toLowerCase();
+      var lbl = src === 'catalog' ? 'Đã ký · Catalog' : 'Đã ký · Embedded';
+      return '<span class="badge badge-ok">' + lbl + '</span>';
+    }
+    return '<span class="badge badge-neutral">Chưa ký</span>';
+  }
 
-function openImportModal() {{
-  pendingImport = null;
-  document.getElementById('packFileInp').value = '';
-  document.getElementById('packJsonInp').value = '';
-  document.getElementById('importSkillIdInp').value = '';
-  document.getElementById('chkOverwriteSkill').checked = false;
-  document.getElementById('importErrorBox').style.display = 'none';
-  document.getElementById('importPreviewBox').style.display = 'none';
-  document.getElementById('btnConfirmImport').disabled = true;
-  document.getElementById('importModal').classList.add('open');
-}}
+  function applyAppsPolicyLock(systemLocked) {
+    var ids = ['appDefaultAccess', 'chkAllowPersistent', 'chkAllowUnsigned', 'chkRequireInteractive', 'btnSaveAppPolicy'];
+    ids.forEach(function (id) {
+      var el = $(id);
+      if (el) el.disabled = !!systemLocked;
+    });
+    $('appsLockedNotice').style.display = systemLocked ? 'flex' : 'none';
+    var addBtn = $('btnAddRule');
+    if (addBtn) addBtn.disabled = !!systemLocked;
+    var saveRuleBtn = $('btnSaveRule');
+    if (saveRuleBtn) saveRuleBtn.disabled = !!systemLocked;
+  }
 
-function closeImportModal() {{
-  document.getElementById('importModal').classList.remove('open');
-}}
+  function renderApps(st) {
+    lastAppsState = st || {};
+    var rules = (st && st.appRules && typeof st.appRules === 'object') ? st.appRules : {};
+    var allowPersistent = rules.allowPersistentApproval !== false;
+    var allowUnsigned = rules.allowUnsignedPersistent === true;
+    var requireInteractive = rules.requireInteractiveConsent === true;
+    var defAccess = String(rules.defaultAppAccess || 'allow');
+    var systemLocked = !!(st && st.systemLocked);
+    var statusTxt = String((st && st.status) || 'UNKNOWN');
 
-function loadPackFile(inp) {{
-  const f = inp.files && inp.files[0];
-  if (!f) return;
-  const reader = new FileReader();
-  reader.onload = () => {{
-    document.getElementById('packJsonInp').value = String(reader.result || '');
-    previewImportPack();
-  }};
-  reader.readAsText(f, 'utf-8');
-}}
+    var tamper = $('appsTamperBanner');
+    if (st && st.consentTampered === true) {
+      tamper.textContent = 'Dữ liệu quyền ứng dụng không vượt qua kiểm tra toàn vẹn (' + statusTxt + '). Hãy xem lại trước khi tiếp tục.';
+      tamper.style.display = 'flex';
+    } else {
+      tamper.textContent = '';
+      tamper.style.display = 'none';
+    }
 
-async function previewImportPack() {{
-  pendingImport = null;
-  const errBox = document.getElementById('importErrorBox');
-  const prevBox = document.getElementById('importPreviewBox');
-  const btn = document.getElementById('btnConfirmImport');
-  errBox.style.display = 'none';
-  prevBox.style.display = 'none';
-  btn.disabled = true;
+    if (!appPolicyDirty) {
+      $('appDefaultAccess').value = defAccess;
+      $('chkAllowPersistent').checked = allowPersistent;
+      $('chkAllowUnsigned').checked = allowUnsigned;
+      $('chkRequireInteractive').checked = requireInteractive;
+    }
+    applyAppsPolicyLock(systemLocked);
 
-  let packObj = null;
-  try {{
-    packObj = JSON.parse(document.getElementById('packJsonInp').value || '');
-  }} catch (e) {{
-    errBox.textContent = 'JSON không hợp lệ: ' + e.message;
-    errBox.style.display = 'block';
-    return;
-  }}
-  const overrideId = (document.getElementById('importSkillIdInp').value || '').trim() || null;
-  const res = await fetch('/api/skills/import/preview', {{
-    method: 'POST',
-    headers: {{ 'Content-Type': 'application/json', 'X-CU-CSRF': window.__CU_CSRF__ }},
-    body: JSON.stringify({{ pack: packObj, skillId: overrideId }})
-  }});
-  const data = await res.json();
-  if (!res.ok || !data.ok) {{
-    errBox.innerHTML = `<b>Bị từ chối (${{esc(data.status || res.status)}}):</b> ${{esc(data.detail || data.error || 'Pack không an toàn')}}`;
-    errBox.style.display = 'block';
-    return;
-  }}
+    var pending = (st && Array.isArray(st.pending)) ? st.pending : [];
+    $('appsPendingCount').textContent = pending.length + ' yêu cầu';
+    var pendingBox = $('appsPendingBox');
+    if (!pending.length) {
+      pendingBox.innerHTML = '<div class="empty-state">Không có yêu cầu quyền ứng dụng nào đang chờ duyệt.</div>';
+    } else {
+      pendingBox.innerHTML = pending.map(function (p, idx) {
+        var item = (p && typeof p === 'object') ? p : {};
+        var ident = (item.identity && typeof item.identity === 'object') ? item.identity : {};
+        var displayName = String(ident.displayName || ident.processName || 'Ứng dụng');
+        var signed = ident.signed === true;
+        var publisher = String(ident.publisher || 'Chưa ký số');
+        var exePath = String(ident.exePath || ident.normalizedExePath || '-');
+        var aumid = String(ident.aumid || '').trim();
+        var shaShort = String(ident.sha256 || '').slice(0, 16) || '-';
+        var action = String(item.action || '-');
+        var requestedAt = String(item.requestedAtUtc || '-');
+        var persistentDisabled = !allowPersistent || (!signed && !aumid && !allowUnsigned);
+        var persistTip = 'Ghi nhớ quyền cho ứng dụng này.';
+        if (!allowPersistent) {
+          persistTip = 'Không thể ghi nhớ: chính sách allowPersistentApproval đang tắt.';
+        } else if (!signed && !aumid && !allowUnsigned) {
+          persistTip = 'Không thể ghi nhớ: ứng dụng chưa ký và không có AUMID (allowUnsignedPersistent đang tắt).';
+        }
+        return '<div class="cand-card">' +
+          '<div class="cand-row">' +
+            '<div class="cand-info">' +
+              '<div class="cand-title"><strong>' + esc(displayName) + '</strong> ' + verifyBadge(ident) +
+              '<span class="muted-text">' + esc(publisher) + '</span></div>' +
+            '</div>' +
+            '<div class="cand-actions">' +
+              '<button type="button" class="btn btn-sm" data-pending-idx="' + idx + '" data-decision="deny" data-scope="session">Từ chối</button>' +
+              '<button type="button" class="btn btn-sm btn-primary" data-pending-idx="' + idx + '" data-decision="allow" data-scope="session">Cho phép phiên này</button>' +
+              '<button type="button" class="btn btn-sm btn-ok" data-pending-idx="' + idx + '" data-decision="allow" data-scope="persistent" ' + (persistentDisabled ? 'disabled ' : '') + 'title="' + esc(persistTip) + '">Ghi nhớ</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="muted-text mt-12" style="line-height:1.7;">' +
+            '<div>Nhà phát hành: <strong>' + esc(publisher) + '</strong> · SHA-256: <span class="mono">' + esc(shaShort) + '</span></div>' +
+            '<div>Đường dẫn: <span class="mono break">' + esc(exePath) + '</span></div>' +
+            '<div>AUMID: <span class="mono break">' + esc(aumid || '-') + '</span></div>' +
+            '<div>Hành động: ' + esc(action) + ' · Yêu cầu lúc: <span class="mono">' + esc(requestedAt) + '</span></div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+      var pbtns = pendingBox.querySelectorAll('button[data-pending-idx]');
+      for (var i = 0; i < pbtns.length; i++) {
+        (function (btn) {
+          btn.addEventListener('click', function () {
+            submitAppConsent(Number(btn.dataset.pendingIdx), String(btn.dataset.decision || ''), String(btn.dataset.scope || ''));
+          });
+        })(pbtns[i]);
+      }
+    }
 
-  pendingImport = {{ pack: packObj, skillId: overrideId, previewHash: data.previewHash }};
-  const p = data.preview || {{}};
-  const warns = (p.warnings || []).map(w => `<div class="warn-box">⚠️ ${{esc(w)}}</div>`).join('');
-  const conflictWarn = data.overwriteConflict ? '<div class="warn-box">⚠️ Skill ID này đã tồn tại cục bộ — bật "Ghi đè" hoặc đổi Skill ID mới.</div>' : '';
-  const win = p.targetWindow || {{}};
-  const stepRows = (p.steps || []).map(s => {{
-    const cls = s.policyLevel === 'L2' ? 'b-l2' : 'b-l0';
-    return `<tr><td>#${{s.stepIndex}}</td><td><span class="badge ${{cls}}">${{esc(s.policyLevel)}}</span></td><td>${{esc(s.summary)}}</td><td style="color:var(--muted);">${{esc(s.postcondition || '-')}}</td></tr>`;
-  }}).join('');
-  prevBox.innerHTML = `${{warns}}${{conflictWarn}}
-    <div style="font-size:12.5px;margin-bottom:8px;">
-      <b>${{esc(p.skillId)}}</b> • Đích: <code>${{esc(win.processName || win.origin || 'desktop')}}</code> •
-      Tham số: <code>${{esc((p.slots || []).map(x => '$' + x).join(', ') || 'không có')}}</code> •
-      Yêu cầu duyệt L2 khi chạy: <b>${{p.requiresApproval ? 'Có (L2)' : 'Không (L1)'}}</b>
-    </div>
-    <table><thead><tr><th>#</th><th>Cấp</th><th>Hành động</th><th>Postcondition</th></tr></thead><tbody>${{stepRows}}</tbody></table>`;
-  prevBox.style.display = 'block';
-  btn.disabled = false;
-}}
+    var grants = (st && Array.isArray(st.grants)) ? st.grants : [];
+    $('appsGrantCount').textContent = grants.length + ' quyền';
+    var grantsBody = $('appsGrantsBody');
+    if (!grants.length) {
+      grantsBody.innerHTML = '<tr><td colspan="6"><div class="empty-state">Chưa có quyền ứng dụng nào được ghi nhận.</div></td></tr>';
+    } else {
+      grantsBody.innerHTML = grants.map(function (g, idx) {
+        var grant = (g && typeof g === 'object') ? g : {};
+        var ident = (grant.identity && typeof grant.identity === 'object') ? grant.identity : {};
+        var displayName = String(ident.displayName || ident.processName || 'Ứng dụng');
+        var publisher = String(ident.publisher || 'Chưa ký số');
+        var exePath = String(ident.exePath || ident.normalizedExePath || '-');
+        var scope = String(grant.scope || '');
+        var decision = String(grant.decision || '');
+        var grantedBy = String(grant.grantedBy || '-');
+        var createdAt = String(grant.createdAtUtc || '-');
+        var scopeCls = scope === 'persistent' ? 'badge-warn' : 'badge-neutral';
+        var decCls = decision === 'deny' ? 'badge-danger' : 'badge-ok';
+        return '<tr>' +
+          '<td><strong>' + esc(displayName) + '</strong><div class="muted-text">' + esc(publisher) + '</div><div class="muted-text mono break">' + esc(exePath) + '</div></td>' +
+          '<td><span class="badge ' + scopeCls + '">' + esc(scope) + '</span></td>' +
+          '<td><span class="badge ' + decCls + '">' + esc(decision) + '</span></td>' +
+          '<td>' + esc(grantedBy) + '</td>' +
+          '<td class="time-cell mono">' + esc(createdAt) + '</td>' +
+          '<td><button type="button" class="btn btn-sm" data-grant-idx="' + idx + '">Thu hồi</button></td>' +
+        '</tr>';
+      }).join('');
+      var gbtns = grantsBody.querySelectorAll('button[data-grant-idx]');
+      for (var j = 0; j < gbtns.length; j++) {
+        (function (btn) {
+          btn.addEventListener('click', function () { revokeGrant(Number(btn.dataset.grantIdx)); });
+        })(gbtns[j]);
+      }
+    }
 
-async function confirmImportPack() {{
-  if (!pendingImport) return;
-  const overwrite = document.getElementById('chkOverwriteSkill').checked;
-  const d = await apiPost('/api/skills/import/confirm', {{
-    pack: pendingImport.pack,
-    skillId: pendingImport.skillId,
-    previewHash: pendingImport.previewHash,
-    overwrite,
-    confirmed: true
-  }});
-  if (d.ok) {{
-    closeImportModal();
-    showToast(`Đã import & ký cục bộ skill '${{d.skillId}}' 🔐`);
+    var ruleList = (Array.isArray(rules.rules)) ? rules.rules : [];
+    $('appsRulesCount').textContent = ruleList.length + ' quy tắc';
+    var rulesBox = $('appsRulesBox');
+    if (!ruleList.length) {
+      rulesBox.innerHTML = '<div class="empty-state">Chưa có quy tắc ứng dụng nào. Chọn Thêm quy tắc để tạo quy tắc mới.</div>';
+    } else {
+      var rowsHtml = ruleList.map(function (rule, idx) {
+        var r = (rule && typeof rule === 'object') ? rule : {};
+        var match = (r.match && typeof r.match === 'object') ? r.match : {};
+        var parts = [];
+        if (match.exe) parts.push('exe: ' + match.exe);
+        if (match.publisher) parts.push('publisher: ' + match.publisher);
+        if (match.product) parts.push('product: ' + match.product);
+        if (match.aumid) parts.push('aumid: ' + match.aumid);
+        if (match.sha256) parts.push('sha256: ' + String(match.sha256).slice(0, 16));
+        var matchTxt = parts.length ? parts.join(' · ') : '-';
+        var access = String(r.access || 'prompt');
+        var accessCls = access === 'allow' ? 'badge-ok' : (access === 'deny' ? 'badge-danger' : 'badge-warn');
+        var accessLbl = access === 'allow' ? 'Cho phép' : (access === 'deny' ? 'Từ chối' : 'Hỏi trước');
+        var launchCls = 'badge-neutral', launchLbl = 'Mặc định';
+        if (r.launch === true) { launchCls = 'badge-ok'; launchLbl = 'Cho phép'; }
+        else if (r.launch === false) { launchCls = 'badge-danger'; launchLbl = 'Chặn'; }
+        return '<tr>' +
+          '<td class="mono">' + esc(r.id || '-') + '</td>' +
+          '<td class="mono break">' + esc(matchTxt) + '</td>' +
+          '<td><span class="badge ' + accessCls + '">' + esc(accessLbl) + '</span></td>' +
+          '<td><span class="badge ' + launchCls + '">' + esc(launchLbl) + '</span></td>' +
+          '<td><button type="button" class="btn btn-sm btn-danger-ghost" data-rule-idx="' + idx + '" ' + (systemLocked ? 'disabled' : '') + '>Xóa</button></td>' +
+        '</tr>';
+      }).join('');
+      rulesBox.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tiêu chí khớp</th><th>Quyền</th><th>Khởi chạy</th><th>Thao tác</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>';
+      var rbtns = rulesBox.querySelectorAll('button[data-rule-idx]');
+      for (var q = 0; q < rbtns.length; q++) {
+        (function (btn) {
+          btn.addEventListener('click', function () { deleteRule(Number(btn.dataset.ruleIdx)); });
+        })(rbtns[q]);
+      }
+    }
+  }
+
+  async function submitAppConsent(idx, decision, scope) {
+    var st = lastAppsState || {};
+    var pending = (st && Array.isArray(st.pending)) ? st.pending : [];
+    var p = pending[idx];
+    if (!p || typeof p !== 'object') return;
+    var ident = (p.identity && typeof p.identity === 'object') ? p.identity : {};
+    var payload = {
+      requestId: String(p.requestId || ''),
+      hwnd: String(p.hwnd || ''),
+      pid: Number(p.pid || 0),
+      exePath: String(ident.exePath || ident.normalizedExePath || ''),
+      decision: String(decision || ''),
+      scope: String(scope || '')
+    };
+    var d = await apiPost('/api/apps/consent', payload);
+    if (d && d.ok) {
+      var lbl = decision === 'deny' ? 'Đã từ chối yêu cầu.' : (scope === 'persistent' ? 'Đã ghi nhớ quyền cho ứng dụng.' : 'Đã cho phép cho phiên này.');
+      showToast(lbl);
+    }
+    await fetchApps();
+  }
+
+  async function revokeGrant(idx) {
+    var st = lastAppsState || {};
+    var grants = (st && Array.isArray(st.grants)) ? st.grants : [];
+    var g = grants[idx];
+    if (!g || typeof g !== 'object') return;
+    var ident = (g.identity && typeof g.identity === 'object') ? g.identity : {};
+    var payload = {
+      grantId: String(g.grantId || ''),
+      exe: String(ident.exePath || ident.normalizedExePath || ''),
+      aumid: String(ident.aumid || ''),
+      publisher: String(ident.publisher || ''),
+      allSession: false,
+      clearPending: false
+    };
+    var d = await apiPost('/api/apps/revoke', payload);
+    if (d && d.ok) showToast('Đã thu hồi quyền (' + String(Number(d.removedCount || 0)) + ' bản ghi).');
+    await fetchApps();
+  }
+
+  async function revokeAllSession() {
+    if (!window.confirm('Thu hồi toàn bộ quyền tạm thời của phiên hiện tại?')) return;
+    var d = await apiPost('/api/apps/revoke', { allSession: true, clearPending: false });
+    if (d && d.ok) showToast('Đã thu hồi ' + String(Number(d.removedCount || 0)) + ' quyền phiên.');
+    await fetchApps();
+  }
+
+  async function saveAppPolicy() {
+    if (isSystemLocked()) return;
+    var payload = {
+      defaultAppAccess: $('appDefaultAccess').value,
+      allowPersistentApproval: $('chkAllowPersistent').checked,
+      allowUnsignedPersistent: $('chkAllowUnsigned').checked,
+      requireInteractiveConsent: $('chkRequireInteractive').checked
+    };
+    var d = await apiPost('/api/policy/app-rules', payload);
+    if (d && d.ok) {
+      appPolicyDirty = false;
+      showToast('Đã lưu chính sách quyền ứng dụng.');
+    }
+    await fetchApps();
+  }
+
+  function openRuleModal() {
+    if (isSystemLocked()) return;
+    ['ruleId', 'ruleExe', 'rulePublisher', 'ruleProduct', 'ruleAumid', 'ruleSha256'].forEach(function (id) { $(id).value = ''; });
+    $('ruleAccess').value = 'prompt';
+    $('ruleLaunch').value = 'default';
+    var saveBtn = $('btnSaveRule');
+    if (saveBtn) saveBtn.disabled = isSystemLocked();
+    openModal('ruleModal');
+  }
+  async function saveNewRule() {
+    if (isSystemLocked()) return;
+    var exe = $('ruleExe').value.trim();
+    var publisher = $('rulePublisher').value.trim();
+    var product = $('ruleProduct').value.trim();
+    var aumid = $('ruleAumid').value.trim();
+    var sha256 = $('ruleSha256').value.trim().toLowerCase();
+    if (!exe && !publisher && !product && !aumid && !sha256) {
+      showToast('Cần nhập ít nhất một tiêu chí khớp cho quy tắc.', true);
+      return;
+    }
+    var rules = (lastAppsState && lastAppsState.appRules && Array.isArray(lastAppsState.appRules.rules)) ? lastAppsState.appRules.rules : [];
+    var nextRules = rules.map(function (rule) {
+      var r = (rule && typeof rule === 'object') ? rule : {};
+      var mt = (r.match && typeof r.match === 'object') ? r.match : {};
+      return {
+        id: r.id || null,
+        match: {
+          aumid: mt.aumid || null,
+          exe: mt.exe || null,
+          publisher: mt.publisher || null,
+          product: mt.product || null,
+          sha256: mt.sha256 ? String(mt.sha256).toLowerCase() : null
+        },
+        access: String(r.access || 'prompt'),
+        launch: (typeof r.launch === 'boolean') ? r.launch : null
+      };
+    });
+    var launchSel = $('ruleLaunch').value;
+    var launch = launchSel === 'allow' ? true : (launchSel === 'block' ? false : null);
+    nextRules.push({
+      id: $('ruleId').value.trim() || null,
+      match: {
+        aumid: aumid || null,
+        exe: exe || null,
+        publisher: publisher || null,
+        product: product || null,
+        sha256: sha256 || null
+      },
+      access: $('ruleAccess').value,
+      launch: launch
+    });
+    var d = await apiPost('/api/policy/app-rules', { rules: nextRules });
+    if (d && d.ok) {
+      appPolicyDirty = false;
+      closeModal('ruleModal');
+      showToast('Đã thêm quy tắc ứng dụng.');
+    }
+    await fetchApps();
+  }
+  async function deleteRule(idx) {
+    if (isSystemLocked()) return;
+    var rules = (lastAppsState && lastAppsState.appRules && Array.isArray(lastAppsState.appRules.rules)) ? lastAppsState.appRules.rules : [];
+    if (!rules[idx]) return;
+    if (!window.confirm('Xóa quy tắc ứng dụng này?')) return;
+    var nextRules = [];
+    for (var i = 0; i < rules.length; i++) {
+      if (i === idx) continue;
+      var r = rules[i] || {};
+      var mt = (r.match && typeof r.match === 'object') ? r.match : {};
+      nextRules.push({
+        id: r.id || null,
+        match: {
+          aumid: mt.aumid || null,
+          exe: mt.exe || null,
+          publisher: mt.publisher || null,
+          product: mt.product || null,
+          sha256: mt.sha256 ? String(mt.sha256).toLowerCase() : null
+        },
+        access: String(r.access || 'prompt'),
+        launch: (typeof r.launch === 'boolean') ? r.launch : null
+      });
+    }
+    var d = await apiPost('/api/policy/app-rules', { rules: nextRules });
+    if (d && d.ok) {
+      appPolicyDirty = false;
+      showToast('Đã xóa quy tắc ứng dụng.');
+    }
+    await fetchApps();
+  }
+
+  function renderSkillStudio(st) {
+    lastSkillState = st || {};
+    var s = lastSkillState;
+    var recOn = !!s.recordingActive;
+    var act = s.activeTrace;
+    var btn = $('btnRecToggle');
+    var txt = $('recStatusTxt');
+    var actBox = $('activeTraceBox');
+    if (recOn) {
+      btn.className = 'btn btn-danger';
+      btn.textContent = 'Dừng ghi';
+      var actLabel = act ? String(act.label || act.traceId || '') : '';
+      var stepCount = act ? Number(act.stepCount || 0) : 0;
+      txt.textContent = 'Đang ghi: ' + actLabel + ' (' + stepCount + ' bước)';
+      txt.style.color = 'var(--danger-fg)';
+    } else {
+      btn.className = 'btn btn-primary';
+      btn.textContent = 'Bắt đầu ghi';
+      txt.textContent = 'Chưa ghi. Nhập tên tác vụ, bấm Bắt đầu ghi, chạy tác vụ hai lần rồi chọn Biên dịch.';
+      txt.style.color = '';
+    }
+    if (act && Array.isArray(act.stepsPreview) && act.stepsPreview.length) {
+      actBox.innerHTML = '<div class="step-chips">' + act.stepsPreview.map(function (p) { return '<span class="step-chip">' + esc(p) + '</span>'; }).join('') + '</div>';
+    } else {
+      actBox.innerHTML = '';
+    }
+
+    var cands = Array.isArray(s.candidates) ? s.candidates : [];
+    $('candCountLbl').textContent = cands.length + ' ứng viên';
+    var cBox = $('candidatesBox');
+    if (!cands.length) {
+      cBox.innerHTML = '<div class="empty-state">Chưa có nhóm từ hai bản ghi tương thích. Hãy ghi nhận hoặc chạy tác vụ ít nhất hai lần để tự suy luận tham số.</div>';
+    } else {
+      cBox.innerHTML = cands.map(function (c, idx) {
+        var win = c.targetWindow || {};
+        var winLbl = [win.processName, win.title].filter(Boolean).join(' · ') || 'desktop';
+        var chips = (c.stepsPreview || []).map(function (p) { return '<span class="step-chip">' + esc(p) + '</span>'; }).join('');
+        var sig = String(c.signature || '');
+        var val = Object.prototype.hasOwnProperty.call(candInputVals, sig) ? candInputVals[sig] : String(c.suggestedSkillId || '');
+        return '<div class="cand-card">' +
+          '<div class="cand-row">' +
+            '<div class="cand-info">' +
+              '<div class="cand-title"><strong>' + esc(winLbl) + '</strong>' +
+                '<span class="badge badge-ok">' + esc(Number(c.traceCount) || 0) + ' bản ghi · ' + esc(Number(c.stepCount) || 0) + ' bước</span></div>' +
+              '<div class="step-chips">' + chips + '</div>' +
+            '</div>' +
+            '<div class="cand-actions">' +
+              '<input type="text" class="input" data-candidate-sig="' + esc(sig) + '" value="' + esc(val) + '" aria-label="Mã kịch bản" />' +
+              '<button type="button" class="btn btn-sm btn-primary" data-candidate-idx="' + idx + '">Biên dịch</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+      var inputs = cBox.querySelectorAll('input[data-candidate-sig]');
+      for (var i = 0; i < inputs.length; i++) {
+        (function (inp) {
+          inp.addEventListener('input', function () { candInputVals[inp.dataset.candidateSig] = inp.value; });
+        })(inputs[i]);
+      }
+      var cbtns = cBox.querySelectorAll('button[data-candidate-idx]');
+      for (var j = 0; j < cbtns.length; j++) {
+        (function (b) {
+          b.addEventListener('click', function () { compileCandidate(Number(b.dataset.candidateIdx)); });
+        })(cbtns[j]);
+      }
+    }
+
+    var skills = Array.isArray(s.skills) ? s.skills : [];
+    $('skillCountLbl').textContent = skills.length + ' kịch bản';
+    var tbody = $('skillsBody');
+    if (!skills.length) {
+      tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">Chưa có kịch bản nào được biên dịch hoặc nhập.</div></td></tr>';
+    } else {
+      tbody.innerHTML = skills.map(function (sk) {
+        var slots = (sk.slots || []).map(function (x) { return '$' + x; }).join(', ') || '-';
+        var hmacBadge = sk.hmacValid ? '<span class="badge badge-ok">HMAC hợp lệ</span>' : '<span class="badge badge-danger">Sai chữ ký</span>';
+        var lvlBadge = sk.requiresApproval ? ' <span class="badge badge-warn">L2</span>' : ' <span class="badge badge-neutral">L1</span>';
+        var stObj = sk.stats || {};
+        var runs = Number(stObj.runs || 0);
+        var avgTxt = stObj.avgStepMs ? ' · ' + Number(stObj.avgStepMs).toFixed(0) + ' ms' : '';
+        var sid = String(sk.skillId || '');
+        return '<tr>' +
+          '<td class="mono"><strong>' + esc(sid) + '</strong></td>' +
+          '<td class="muted-text">' + esc(sk.description || sk.error || '') + '</td>' +
+          '<td class="mono">' + esc(slots) + '</td>' +
+          '<td class="num mono">' + esc(Number(sk.steps) || 0) + '</td>' +
+          '<td>' + hmacBadge + lvlBadge + '</td>' +
+          '<td class="num mono">' + esc(runs) + esc(avgTxt) + '</td>' +
+          '<td><div class="toolbar">' +
+            '<button type="button" class="btn btn-sm" data-export-skill="' + esc(sid) + '" ' + (sk.hmacValid ? '' : 'disabled') + '>Xuất tệp</button>' +
+            '<button type="button" class="btn btn-sm btn-danger-ghost" data-delete-skill="' + esc(sid) + '">Xóa</button>' +
+          '</div></td>' +
+        '</tr>';
+      }).join('');
+      var ebtns = tbody.querySelectorAll('button[data-export-skill]');
+      for (var k = 0; k < ebtns.length; k++) {
+        (function (b) {
+          b.addEventListener('click', function () { exportSkill(String(b.dataset.exportSkill || '')); });
+        })(ebtns[k]);
+      }
+      var dbtns = tbody.querySelectorAll('button[data-delete-skill]');
+      for (var q = 0; q < dbtns.length; q++) {
+        (function (b) {
+          b.addEventListener('click', function () { deleteSkill(String(b.dataset.deleteSkill || '')); });
+        })(dbtns[q]);
+      }
+    }
+  }
+
+  async function toggleRecording() {
+    var recOn = !!(lastSkillState && lastSkillState.recordingActive);
+    if (recOn) {
+      var d = await apiPost('/api/skills/trace/stop', {});
+      if (d && d.ok) showToast('Đã lưu bản ghi (' + String(Number(d.stepCount || 0)) + ' bước).');
+    } else {
+      var label = ($('recLabelInput').value || '').trim();
+      var d2 = await apiPost('/api/skills/trace/start', { label: label });
+      if (d2 && d2.ok) showToast('Đang ghi nhận thao tác.');
+    }
     await fetchSkills();
-  }} else {{
-    const errBox = document.getElementById('importErrorBox');
-    errBox.textContent = `${{d.status || 'ERROR'}}: ${{d.detail || d.error || 'Import thất bại'}}`;
-    errBox.style.display = 'block';
-  }}
-}}
+  }
+  async function compileCandidate(idx) {
+    var c = (lastSkillState && Array.isArray(lastSkillState.candidates)) ? lastSkillState.candidates[idx] : null;
+    if (!c) return;
+    var sig = String(c.signature || '');
+    var skillId = '';
+    var inputs = document.querySelectorAll('#candidatesBox input[data-candidate-sig]');
+    for (var i = 0; i < inputs.length; i++) {
+      if (inputs[i].dataset.candidateSig === sig) { skillId = inputs[i].value.trim(); break; }
+    }
+    if (!skillId) skillId = String(c.suggestedSkillId || '');
+    var d = await apiPost('/api/skills/compile', { skillId: skillId, traceIds: c.traceIds });
+    if (d && d.ok) {
+      candInputVals = {};
+      showToast('Đã biên dịch kịch bản \'' + String((d.skill && d.skill.skillId) || skillId) + '\'.');
+    }
+    await fetchSkills();
+  }
+  async function mineSkills() {
+    var d = await apiPost('/api/skills/mine', { minRuns: 2 });
+    if (d && d.ok) showToast('Đã tổng hợp: ' + String((d.compiled || []).length) + ' kịch bản mới.');
+    await fetchSkills();
+  }
+  function exportSkill(skillId) {
+    window.location.href = '/api/skills/export?id=' + encodeURIComponent(skillId);
+  }
+  async function deleteSkill(skillId) {
+    if (!window.confirm('Xóa kịch bản \'' + skillId + '\' khỏi thư viện cục bộ?')) return;
+    var d = await apiPost('/api/skills/delete', { skillId: skillId });
+    if (d && d.ok) showToast('Đã xóa kịch bản \'' + skillId + '\'.');
+    await fetchSkills();
+  }
 
-function verifyBadge(ident) {{
-  const id = (ident && typeof ident === 'object') ? ident : {{}};
-  if (id.signed === true) {{
-    const src = String(id.signatureSource || 'embedded').toLowerCase();
-    const lbl = src === 'catalog' ? 'Signed (Catalog)' : 'Signed (Embedded)';
-    return `<span class="badge b-ok">${{esc(lbl)}}</span>`;
-  }}
-  return '<span class="badge b-l0">Unsigned</span>';
-}}
+  function openImportModal() {
+    pendingImport = null;
+    $('packFileInp').value = '';
+    $('packJsonInp').value = '';
+    $('importSkillIdInp').value = '';
+    $('chkOverwriteSkill').checked = false;
+    $('importErrorBox').style.display = 'none';
+    $('importPreviewBox').style.display = 'none';
+    $('btnConfirmImport').disabled = true;
+    openModal('importModal');
+  }
+  function loadPackFile(inp) {
+    var f = inp.files && inp.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      $('packJsonInp').value = String(reader.result || '');
+      previewImportPack();
+    };
+    reader.readAsText(f, 'utf-8');
+  }
+  async function previewImportPack() {
+    pendingImport = null;
+    var errBox = $('importErrorBox');
+    var prevBox = $('importPreviewBox');
+    var confirmBtn = $('btnConfirmImport');
+    errBox.style.display = 'none';
+    prevBox.style.display = 'none';
+    confirmBtn.disabled = true;
+    var packObj = null;
+    try {
+      packObj = JSON.parse($('packJsonInp').value || '');
+    } catch (e) {
+      errBox.textContent = 'JSON không hợp lệ: ' + e.message;
+      errBox.style.display = 'block';
+      return;
+    }
+    var overrideId = ($('importSkillIdInp').value || '').trim() || null;
+    try {
+      var res = await fetch('/api/skills/import/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CU-CSRF': window.__CU_CSRF__ },
+        body: JSON.stringify({ pack: packObj, skillId: overrideId })
+      });
+      var data = await res.json();
+      if (!res.ok || !data.ok) {
+        errBox.textContent = 'Bị từ chối (' + String(data.status || res.status) + '): ' + String(data.detail || data.error || 'Gói không an toàn');
+        errBox.style.display = 'block';
+        return;
+      }
+      pendingImport = { pack: packObj, skillId: overrideId, previewHash: data.previewHash };
+      var p = data.preview || {};
+      var warns = (p.warnings || []).map(function (w) { return '<div class="callout warn">' + esc(w) + '</div>'; }).join('');
+      var conflictWarn = data.overwriteConflict
+        ? '<div class="callout warn">Mã kịch bản này đã tồn tại cục bộ. Bật "Ghi đè" hoặc đổi mã kịch bản mới.</div>'
+        : '';
+      var win = p.targetWindow || {};
+      var stepRows = (p.steps || []).map(function (st) {
+        var cls = st.policyLevel === 'L2' ? 'badge-warn' : (st.policyLevel === 'L3' ? 'badge-danger' : 'badge-neutral');
+        return '<tr><td class="mono">' + esc(st.stepIndex) + '</td><td><span class="badge ' + cls + '">' + esc(st.policyLevel) + '</span></td><td>' + esc(st.summary) + '</td><td class="muted-text">' + esc(st.postcondition || '-') + '</td></tr>';
+      }).join('');
+      var slotsTxt = (p.slots || []).map(function (x) { return '$' + x; }).join(', ') || 'không có';
+      prevBox.innerHTML = warns + conflictWarn +
+        '<div class="muted-text mb-16" style="line-height:1.7;">' +
+          '<strong>' + esc(p.skillId) + '</strong> · Đích: <span class="mono">' + esc(win.processName || win.origin || 'desktop') + '</span> · Tham số: <span class="mono">' + esc(slotsTxt) + '</span> · ' +
+          'Yêu cầu duyệt L2 khi chạy: <strong>' + (p.requiresApproval ? 'Có (L2)' : 'Không (L1)') + '</strong>' +
+        '</div>' +
+        '<div class="table-wrap"><table><thead><tr><th>#</th><th>Cấp</th><th>Hành động</th><th>Điều kiện sau</th></tr></thead><tbody>' + stepRows + '</tbody></table></div>';
+      prevBox.style.display = 'block';
+      confirmBtn.disabled = false;
+    } catch (e) {
+      errBox.textContent = 'Không quét được gói: ' + e.message;
+      errBox.style.display = 'block';
+    }
+  }
+  async function confirmImportPack() {
+    if (!pendingImport) return;
+    var overwrite = $('chkOverwriteSkill').checked;
+    var d = await apiPost('/api/skills/import/confirm', {
+      pack: pendingImport.pack,
+      skillId: pendingImport.skillId,
+      previewHash: pendingImport.previewHash,
+      overwrite: overwrite,
+      confirmed: true
+    });
+    if (d && d.ok) {
+      closeModal('importModal');
+      showToast('Đã nhập và ký cục bộ kịch bản \'' + String(d.skillId || '') + '\'.');
+      await fetchSkills();
+    } else {
+      var errBox = $('importErrorBox');
+      errBox.textContent = String((d && (d.status || d.error)) || 'LỖI') + ': ' + String((d && (d.detail || d.error)) || 'Nhập thất bại');
+      errBox.style.display = 'block';
+    }
+  }
 
-function renderApps(st) {{
-  lastAppsState = st || {{}};
-  const rules = (st && st.appRules && typeof st.appRules === 'object') ? st.appRules : {{}};
-  const allowPersistent = rules.allowPersistentApproval !== false;
-  const allowUnsigned = rules.allowUnsignedPersistent === true;
-  const requireInteractive = rules.requireInteractiveConsent === true;
-  const defAccess = String(rules.defaultAppAccess || 'allow');
-  const systemLocked = !!(st && st.systemLocked);
-  const statusTxt = String((st && st.status) || 'UNKNOWN');
+  function renderInputGapSettings() {
+    var locked = isSystemLocked();
+    var notice = $('inputGapLockedNotice');
+    if (notice) notice.style.display = locked ? 'flex' : 'none';
+    var ids = ['igEnabled', 'igActivateQuietMs', 'igActivateMaxWaitMs', 'igInputQuietMs', 'igInputMaxWaitMs', 'btnSaveInputGap'];
+    ids.forEach(function (id) {
+      var el = $(id);
+      if (el) el.disabled = locked;
+    });
+    if (!inputGapDirty && lastState && lastState.policyProfile) {
+      var ig = lastState.policyProfile.inputGap || {};
+      $('igEnabled').checked = !!ig.enabled;
+      $('igActivateQuietMs').value = ig.activateQuietMs != null ? ig.activateQuietMs : 800;
+      $('igActivateMaxWaitMs').value = ig.activateMaxWaitMs != null ? ig.activateMaxWaitMs : 3000;
+      $('igInputQuietMs').value = ig.inputQuietMs != null ? ig.inputQuietMs : 400;
+      $('igInputMaxWaitMs').value = ig.inputMaxWaitMs != null ? ig.inputMaxWaitMs : 1200;
+    }
+  }
+  async function saveInputGap() {
+    if (isSystemLocked()) return;
+    var payload = {
+      enabled: !!$('igEnabled').checked,
+      activateQuietMs: Number($('igActivateQuietMs').value) || 0,
+      activateMaxWaitMs: Number($('igActivateMaxWaitMs').value) || 0,
+      inputQuietMs: Number($('igInputQuietMs').value) || 0,
+      inputMaxWaitMs: Number($('igInputMaxWaitMs').value) || 0
+    };
+    var d = await apiPost('/api/policy/input-gap', payload);
+    if (d && d.ok) {
+      inputGapDirty = false;
+      showToast('Đã lưu cấu hình tạm nhường thao tác người dùng.');
+    }
+    renderInputGapSettings();
+  }
 
-  const policyBox = document.getElementById('appsPolicyBox');
-  const tamperBanner = (st && st.consentTampered === true)
-    ? `<div class="err-box" style="margin-bottom:10px;"><b>Lỗi toàn vẹn dữ liệu consent:</b> app_consent.json không vượt qua kiểm tra HMAC (${{esc(statusTxt)}}).</div>`
-    : '';
-  policyBox.innerHTML = tamperBanner + `
-    <div class="pills" style="margin-bottom:0;">
-      <span class="pill">Mặc định: <b>${{esc(defAccess)}}</b></span>
-      <span class="pill">Enterprise Lock: <b>${{systemLocked ? 'ProgramData (đang khóa)' : 'Local (không khóa)'}}</b></span>
-      <span class="pill">allowPersistentApproval: <b>${{allowPersistent ? 'Bật' : 'Tắt'}}</b></span>
-      <span class="pill">allowUnsignedPersistent: <b>${{allowUnsigned ? 'Bật' : 'Tắt'}}</b></span>
-      <span class="pill">requireInteractiveConsent: <b>${{requireInteractive ? 'Bật' : 'Tắt'}}</b></span>
-    </div>`;
+  function renderSystem() {
+    var sys = lastSystemState;
+    if (!sys) return;
+    var auto = sys.autostart || {};
+    var supported = auto.supported !== false;
+    var chk = $('chkAutostart');
+    chk.checked = !!auto.enabled && supported;
+    chk.disabled = !supported;
+    $('autostartRegPath').textContent = auto.registryPath || 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+    $('autostartCommand').textContent = auto.command || auto.expectedCommand || '—';
+    var noticeTxt = '';
+    if (!supported) noticeTxt = 'Tự khởi động cùng Windows chỉ hỗ trợ trên Windows.';
+    else if (auto.ok === false) noticeTxt = String(auto.detail || 'Không đọc được cấu hình khởi động cùng Windows.');
+    else if (auto.enabled) noticeTxt = 'Đang bật tự khởi động cùng Windows.';
+    else noticeTxt = 'Đang tắt tự khởi động cùng Windows.';
+    $('autostartNotice').textContent = noticeTxt;
 
-  const pending = (st && Array.isArray(st.pending)) ? st.pending : [];
-  document.getElementById('appsPendingCount').textContent = `${{pending.length}} yêu cầu`;
-  const pendingBox = document.getElementById('appsPendingBox');
-  if (!pending.length) {{
-    pendingBox.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:6px 0;">Không có yêu cầu quyền ứng dụng nào đang chờ duyệt.</div>';
-  }} else {{
-    pendingBox.innerHTML = pending.map((p, idx) => {{
-      const item = (p && typeof p === 'object') ? p : {{}};
-      const ident = (item.identity && typeof item.identity === 'object') ? item.identity : {{}};
-      const displayName = String(ident.displayName || ident.processName || 'Ứng dụng');
-      const signed = ident.signed === true;
-      const publisher = String(ident.publisher || 'Chưa ký số');
-      const exePath = String(ident.exePath || ident.normalizedExePath || '-');
-      const aumid = String(ident.aumid || '').trim();
-      const shaShort = String(ident.sha256 || '').slice(0, 16) || '-';
-      const action = String(item.action || '-');
-      const requestedAt = String(item.requestedAtUtc || '-');
-      const persistentDisabled = !allowPersistent || (!signed && !aumid && !allowUnsigned);
-      let persistTip = 'Ghi nhớ quyền cho ứng dụng này.';
-      if (!allowPersistent) {{
-        persistTip = 'Không thể ghi nhớ: allowPersistentApproval=false.';
-      }} else if (!signed && !aumid && !allowUnsigned) {{
-        persistTip = 'Không thể ghi nhớ: ứng dụng chưa ký số và không có AUMID (allowUnsignedPersistent=false).';
-      }}
-      return `<div class="cand-card">
-        <div class="cand-row">
-          <div>
-            <b>${{esc(displayName)}}</b>
-            ${{verifyBadge(ident)}}
-            <span style="margin-left:6px;font-size:12px;color:var(--muted);">${{esc(publisher)}}</span>
-          </div>
-          <div class="toolbar">
-            <button class="btn-ghost" data-pending-idx="${{idx}}" data-decision="deny" data-scope="session">Từ chối</button>
-            <button class="btn-pri" data-pending-idx="${{idx}}" data-decision="allow" data-scope="session">Cho phép phiên này</button>
-            <button class="btn-pri btn-ok" data-pending-idx="${{idx}}" data-decision="allow" data-scope="persistent" ${{persistentDisabled ? 'disabled' : ''}} title="${{esc(persistTip)}}">Ghi nhớ</button>
-          </div>
-        </div>
-        <div style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.55;">
-          <div>Publisher: <b>${{esc(publisher)}}</b> • SHA-256: <code>${{esc(shaShort)}}</code></div>
-          <div>Path: <code style="word-break:break-all;">${{esc(exePath)}}</code></div>
-          ${{aumid ? `<div>AUMID: <code>${{esc(aumid)}}</code></div>` : ''}}
-          <div>Hành động: ${{esc(action)}} • Yêu cầu lúc: ${{esc(requestedAt)}}</div>
-        </div>
-      </div>`;
-    }}).join('');
-    document.querySelectorAll('#appsPendingBox button[data-pending-idx]').forEach(btn => {{
-      btn.addEventListener('click', () => {{
-        submitAppConsent(Number(btn.dataset.pendingIdx), String(btn.dataset.decision || ''), String(btn.dataset.scope || ''));
-      }});
-    }});
-  }}
+    var doc = sys.doctor || {};
+    var bins = doc.binaries || {};
+    var chrome = doc.chromeNativeHost || {};
+    var vlm = doc.groundingVlm || {};
+    var worm = sys.wormStatus || {};
+    var pip = sys.pip || {};
 
-  const grants = (st && Array.isArray(st.grants)) ? st.grants : [];
-  document.getElementById('appsGrantCount').textContent = `${{grants.length}} quyền`;
-  const grantsBody = document.getElementById('appsGrantsBody');
-  if (!grants.length) {{
-    grantsBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">Chưa có quyền ứng dụng nào được ghi nhận.</td></tr>';
-  }} else {{
-    grantsBody.innerHTML = grants.map((g, idx) => {{
-      const grant = (g && typeof g === 'object') ? g : {{}};
-      const ident = (grant.identity && typeof grant.identity === 'object') ? grant.identity : {{}};
-      const displayName = String(ident.displayName || ident.processName || 'Ứng dụng');
-      const publisher = String(ident.publisher || 'Chưa ký số');
-      const exePath = String(ident.exePath || ident.normalizedExePath || '-');
-      const scope = String(grant.scope || '');
-      const decision = String(grant.decision || '');
-      const grantedBy = String(grant.grantedBy || '-');
-      const createdAt = String(grant.createdAtUtc || '-');
-      const scopeCls = scope === 'persistent' ? 'b-l2' : 'b-l0';
-      const decCls = decision === 'deny' ? 'b-err' : 'b-ok';
-      return `<tr>
-        <td><b>${{esc(displayName)}}</b><div style="color:var(--muted);font-size:12px;">${{esc(publisher)}}</div><div style="color:var(--muted);font-size:11.5px;word-break:break-all;"><code>${{esc(exePath)}}</code></div></td>
-        <td><span class="badge ${{scopeCls}}">${{esc(scope)}}</span></td>
-        <td><span class="badge ${{decCls}}">${{esc(decision)}}</span></td>
-        <td>${{esc(grantedBy)}}</td>
-        <td style="white-space:nowrap;color:var(--muted);">${{esc(createdAt)}}</td>
-        <td><button class="btn-ghost" data-grant-idx="${{idx}}">Thu hồi</button></td>
-      </tr>`;
-    }}).join('');
-    document.querySelectorAll('#appsGrantsBody button[data-grant-idx]').forEach(btn => {{
-      btn.addEventListener('click', () => {{
-        revokeGrant(Number(btn.dataset.grantIdx));
-      }});
-    }});
-  }}
-}}
+    var wormBadge = $('wormBadge');
+    if (worm.ok) {
+      wormBadge.className = 'badge badge-ok';
+      wormBadge.textContent = 'Chuỗi WORM hợp lệ';
+      wormBadge.title = String(Number(worm.count) || 0) + ' bản ghi';
+    } else {
+      wormBadge.className = 'badge badge-danger';
+      wormBadge.textContent = 'Cảnh báo';
+      wormBadge.title = String(worm.error || 'Chuỗi WORM có dấu hiệu bất thường.');
+    }
 
-async function submitAppConsent(idx, decision, scope) {{
-  const st = lastAppsState || {{}};
-  const pending = (st && Array.isArray(st.pending)) ? st.pending : [];
-  const p = pending[idx];
-  if (!p || typeof p !== 'object') return;
-  const ident = (p.identity && typeof p.identity === 'object') ? p.identity : {{}};
-  const payload = {{
-    requestId: String(p.requestId || ''),
-    hwnd: String(p.hwnd || ''),
-    pid: Number(p.pid || 0),
-    exePath: String(ident.exePath || ident.normalizedExePath || ''),
-    decision: String(decision || ''),
-    scope: String(scope || '')
-  }};
-  const d = await apiPost('/api/apps/consent', payload);
-  if (d && d.ok) {{
-    const lbl = decision === 'deny' ? 'Đã từ chối' : (scope === 'persistent' ? 'Đã ghi nhớ quyền' : 'Đã cho phép phiên này');
-    showToast(lbl);
-  }}
-  await fetchApps();
-}}
+    function diagItem(label, valueHtml, subHtml) {
+      return '<div class="diag-item"><div class="diag-label">' + esc(label) + '</div><div class="diag-value">' + valueHtml + '</div><div class="diag-sub">' + (subHtml || '') + '</div></div>';
+    }
+    var items = [];
+    items.push(diagItem('Tệp Engine', bins.cuEngineExists ? '<span class="badge badge-ok">Sẵn sàng</span>' : '<span class="badge badge-danger">Thiếu tệp</span>', 'CuEngine'));
+    items.push(diagItem('Tệp Watchdog', bins.cuWatchdogExists ? '<span class="badge badge-ok">Sẵn sàng</span>' : '<span class="badge badge-danger">Thiếu tệp</span>', 'CuWatchdog'));
+    items.push(diagItem('Engine', doc.daemonRunning ? '<span class="badge badge-ok">Đang chạy</span>' : '<span class="badge badge-neutral">Chờ lệnh</span>', 'Kết nối IPC cục bộ'));
+    items.push(diagItem('Phanh khẩn cấp', doc.killSwitchActive ? '<span class="badge badge-danger">Đang kích hoạt</span>' : '<span class="badge badge-ok">Bình thường</span>', 'Win+Alt+K và khay hệ thống'));
+    items.push(diagItem('Chuỗi WORM', worm.ok ? '<span class="badge badge-ok">Hợp lệ</span>' : '<span class="badge badge-danger">Cảnh báo</span>', esc(String(Number(worm.count) || 0)) + ' bản ghi' + (worm.error ? ' · ' + esc(worm.error) : '')));
+    items.push(diagItem('PiP', pip.active ? '<span class="badge badge-ok">Đang bật</span>' : '<span class="badge badge-neutral">Đang tắt</span>', pip.active ? (esc(pip.mode || '') + ' · ' + esc(String(Number(pip.allowedWindowCount) || 0)) + ' cửa sổ được phép') : 'Không có phiên PiP'));
+    var chromeVal = !chrome.supported ? '<span class="badge badge-neutral">Không hỗ trợ</span>' : (chrome.registered ? '<span class="badge badge-ok">Đã đăng ký</span>' : '<span class="badge badge-neutral">Chưa đăng ký</span>');
+    items.push(diagItem('Chrome MV3 host', chromeVal, chrome.supported ? (chrome.manifestExists ? 'Manifest đã tạo' : 'Chưa có manifest') : 'Chỉ hỗ trợ trên Windows'));
+    var vlmVal = vlm.configured ? '<span class="badge badge-ok">Đã cấu hình</span>' : '<span class="badge badge-neutral">Chưa cấu hình</span>';
+    var vlmSub = '';
+    if (vlm.configured) {
+      var hostTxt = vlm.endpointHost ? String(vlm.endpointHost) : '-';
+      var modelTxt = vlm.model ? String(vlm.model) : '-';
+      var scopeTxt = vlm.loopbackOnly ? 'Chỉ loopback' : (vlm.allowRemote ? 'Cho phép remote' : 'Tắt remote');
+      vlmSub = esc(modelTxt) + ' · ' + esc(hostTxt) + ' · ' + esc(scopeTxt);
+    } else {
+      vlmSub = vlm.loopbackOnly ? 'Mặc định chỉ loopback' : 'Chưa bật';
+    }
+    items.push(diagItem('Local Grounding VLM', vlmVal, vlmSub));
+    items.push(diagItem('Phiên bản', '<span class="mono">v' + esc(sys.version || '') + '</span>', 'CompMaster cục bộ'));
 
-async function revokeGrant(idx) {{
-  const st = lastAppsState || {{}};
-  const grants = (st && Array.isArray(st.grants)) ? st.grants : [];
-  const g = grants[idx];
-  if (!g || typeof g !== 'object') return;
-  const ident = (g.identity && typeof g.identity === 'object') ? g.identity : {{}};
-  const payload = {{
-    grantId: String(g.grantId || ''),
-    exe: String(ident.exePath || ident.normalizedExePath || ''),
-    aumid: String(ident.aumid || ''),
-    publisher: String(ident.publisher || ''),
-    allSession: false,
-    clearPending: false
-  }};
-  const d = await apiPost('/api/apps/revoke', payload);
-  if (d && d.ok) showToast(`Đã thu hồi quyền (${{d.removedCount || 0}} bản ghi)`);
-  await fetchApps();
-}}
+    var clientRows = (Array.isArray(doc.clients) ? doc.clients : []).map(function (c) {
+      var name = String(c.name || '');
+      var ok = !!c.configExists;
+      return '<tr><td>' + esc(name) + '</td><td>' + (ok ? '<span class="badge badge-ok">Đã cấu hình</span>' : '<span class="badge badge-neutral">Chưa cấu hình</span>') + '</td></tr>';
+    }).join('');
+    var clientsHtml = clientRows
+      ? '<div class="table-wrap"><table><thead><tr><th>Ứng dụng MCP</th><th>Trạng thái</th></tr></thead><tbody>' + clientRows + '</tbody></table></div>'
+      : '<div class="empty-state">Chưa có thông tin ứng dụng MCP.</div>';
 
-async function revokeAllSession() {{
-  if (!confirm('Thu hồi toàn bộ quyền tạm thời (session)?')) return;
-  const d = await apiPost('/api/apps/revoke', {{ allSession: true, clearPending: false }});
-  if (d && d.ok) showToast(`Đã thu hồi ${{d.removedCount || 0}} quyền phiên`);
-  await fetchApps();
-}}
+    $('diagBox').innerHTML =
+      '<div class="diag-grid">' + items.join('') + '</div>' +
+      '<div class="card-head mt-12" style="margin-bottom:8px;"><h3 class="card-title">Ứng dụng MCP</h3></div>' +
+      clientsHtml +
+      '<div class="kv mt-12"><span class="kv-label">Thư mục trạng thái</span><span class="kv-val mono break">' + esc(sys.stateDir || '-') + '</span></div>';
+  }
 
-async function fetchApps() {{
-  try {{
-    const res = await fetch('/api/apps', {{ cache: 'no-store' }});
-    if (res.ok) renderApps(await res.json());
-  }} catch (e) {{}}
-}}
+  async function onAutostartToggle() {
+    var chk = $('chkAutostart');
+    if (!chk || chk.disabled) return;
+    var desired = !!chk.checked;
+    chk.disabled = true;
+    var d = await apiPost('/api/settings/autostart', { enabled: desired });
+    if (d && d.ok) showToast(desired ? 'Đã bật khởi động cùng Windows.' : 'Đã tắt khởi động cùng Windows.');
+    await fetchSystem();
+  }
 
-async function fetchState() {{
-  try {{
-    const res = await fetch('/api/state', {{ cache: 'no-store' }});
-    if (res.ok) renderState(await res.json());
-  }} catch (e) {{}}
-}}
+  async function setMode(mode) {
+    var d = await apiPost('/api/mode', { mode: mode });
+    if (d && d.ok) {
+      if (mode === 'turbo') showToast('Đã bật chế độ Nhanh.');
+      else showToast('Đã chuyển về chế độ Tiêu chuẩn.');
+    }
+  }
+  function openUnrestrictedModal() {
+    openModal('unresModal');
+  }
+  async function confirmUnrestricted() {
+    var minutes = Number($('unresDuration').value) || 0;
+    var revReboot = !!$('chkRevertReboot').checked;
+    closeModal('unresModal');
+    var d = await apiPost('/api/mode', { mode: 'unrestricted', autoRevertMinutes: minutes, revertOnReboot: revReboot });
+    if (d && d.ok) {
+      if (minutes > 0) showToast('Đã bật chế độ Mở rộng, tự trở về sau ' + minutes + ' phút.');
+      else showToast('Đã bật chế độ Mở rộng.');
+    }
+  }
+  async function toggleKill() {
+    if (!lastState) return;
+    if (lastState.killSwitchActive || lastState.pausedForHuman) {
+      var isWatchdog = lastState.killSwitch && String(lastState.killSwitch.source || '').toLowerCase() === 'watchdog';
+      if (isWatchdog) {
+        openModal('watchdogModal');
+        return;
+      }
+      var d = await apiPost('/api/resume', {});
+      if (d && d.ok) showToast('Đã tiếp tục hoạt động.');
+    } else {
+      var d2 = await apiPost('/api/kill', {});
+      if (d2 && d2.ok) showToast('Đã kích hoạt tạm dừng khẩn cấp.');
+    }
+  }
+  async function confirmWatchdogResume() {
+    closeModal('watchdogModal');
+    var d = await apiPost('/api/resume', { confirmWatchdogReset: true });
+    if (d && d.ok) showToast('Đã tiếp tục hoạt động.');
+  }
+  async function resetTelemetry() {
+    if (!window.confirm('Xóa toàn bộ bộ đếm token đã ghi nhận?')) return;
+    var d = await apiPost('/api/metrics/reset', {});
+    if (d && d.ok) showToast('Đã xóa bộ đếm token.');
+    await fetchSystem();
+  }
+  function exportAudit() {
+    var a = document.createElement('a');
+    a.href = '/api/audit/export';
+    a.download = 'compmaster-audit.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('Đang xuất tệp JSON kiểm toán.');
+  }
+  function setActiveFilter(f) {
+    activeFilter = f;
+    var chips = document.querySelectorAll('.chip[data-filter]');
+    for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('active', chips[i].dataset.filter === f);
+    renderActivityTable();
+  }
 
-switchTab(activeTab);
-fetchState();
-setInterval(() => {{
-  fetchState();
-  if (activeTab === 'skills') fetchSkills();
-  if (activeTab === 'apps') fetchApps();
-}}, 2000);
+  async function refreshAll() {
+    await fetchState();
+    if (activeView === 'apps') await fetchApps();
+    if (activeView === 'skills') await fetchSkills();
+    await fetchSystem();
+    showToast('Đã làm mới dữ liệu.');
+  }
+
+  function getPaletteCommands() {
+    return [
+      { label: 'Đi đến Tổng quan', hint: 'Điều hướng', icon: ICONS.overview, run: function () { setView('overview'); } },
+      { label: 'Đi đến Nhật ký & Kiểm toán', hint: 'Điều hướng', icon: ICONS.activity, run: function () { setView('activity'); } },
+      { label: 'Đi đến Quyền ứng dụng', hint: 'Điều hướng', icon: ICONS.apps, run: function () { setView('apps'); } },
+      { label: 'Đi đến Kịch bản tự động', hint: 'Điều hướng', icon: ICONS.skills, run: function () { setView('skills'); } },
+      { label: 'Đi đến Cài đặt hệ thống', hint: 'Điều hướng', icon: ICONS.settings, run: function () { setView('settings'); } },
+      { label: 'Chuyển giao diện Tối / Sáng', hint: 'Hiển thị', icon: ICONS.sun, run: function () { toggleTheme(); } },
+      { label: 'Đặt chế độ Tiêu chuẩn', hint: 'Chế độ', icon: ICONS.overview, run: function () { setMode('strict'); } },
+      { label: 'Đặt chế độ Nhanh', hint: 'Chế độ', icon: ICONS.overview, run: function () { setMode('turbo'); } },
+      { label: 'Đặt chế độ Mở rộng', hint: 'Chế độ', icon: ICONS.overview, run: function () { openUnrestrictedModal(); } },
+      { label: 'Tạm dừng khẩn cấp / Tiếp tục hoạt động', hint: 'Hệ thống', icon: ICONS.power, run: function () { toggleKill(); } },
+      { label: 'Xuất JSON kiểm toán', hint: 'Dữ liệu', icon: ICONS.download, run: function () { exportAudit(); } },
+      { label: 'Làm mới dữ liệu', hint: 'Dữ liệu', icon: ICONS.refresh, run: function () { refreshAll(); } }
+    ];
+  }
+  function renderPalette() {
+    var inp = $('paletteInput');
+    var q = (inp ? inp.value : '').trim().toLowerCase();
+    var all = getPaletteCommands();
+    paletteItems = all.filter(function (c) { return !q || c.label.toLowerCase().indexOf(q) !== -1; });
+    if (paletteIndex >= paletteItems.length) paletteIndex = 0;
+    var list = $('paletteList');
+    if (!paletteItems.length) {
+      list.innerHTML = '<div class="palette-empty">Không có lệnh phù hợp.</div>';
+      return;
+    }
+    list.innerHTML = paletteItems.map(function (c, idx) {
+      return '<button type="button" class="palette-item' + (idx === paletteIndex ? ' active' : '') + '" data-palette-idx="' + idx + '">' +
+        '<span class="palette-item-left">' + c.icon + '<span class="palette-item-label">' + esc(c.label) + '</span></span>' +
+        '<span class="palette-item-hint">' + esc(c.hint) + '</span>' +
+      '</button>';
+    }).join('');
+    var btns = list.querySelectorAll('button[data-palette-idx]');
+    for (var i = 0; i < btns.length; i++) {
+      (function (b) {
+        b.addEventListener('click', function () {
+          var idx = Number(b.dataset.paletteIdx);
+          runPaletteItem(idx);
+        });
+      })(btns[i]);
+    }
+  }
+  function runPaletteItem(idx) {
+    var cmd = paletteItems[idx];
+    if (!cmd) return;
+    closeModal('paletteModal');
+    try { cmd.run(); } catch (e) {}
+  }
+  function openPalette() {
+    $('paletteInput').value = '';
+    paletteIndex = 0;
+    renderPalette();
+    openModal('paletteModal');
+    setTimeout(function () { $('paletteInput').focus(); }, 0);
+  }
+  function togglePalette() {
+    var m = $('paletteModal');
+    if (m && m.classList.contains('open')) closeModal('paletteModal');
+    else openPalette();
+  }
+
+  function bindEvents() {
+    var navs = document.querySelectorAll('.nav-item[data-view]');
+    for (var i = 0; i < navs.length; i++) {
+      (function (b) { b.addEventListener('click', function () { setView(b.dataset.view); }); })(navs[i]);
+    }
+    $('btnMenu').addEventListener('click', openSidebar);
+    $('scrim').addEventListener('click', closeSidebar);
+    $('btnKill').addEventListener('click', toggleKill);
+    $('btnPalette').addEventListener('click', openPalette);
+    $('btnTheme').addEventListener('click', toggleTheme);
+    $('btnViewAllLog').addEventListener('click', function () { setView('activity'); });
+    $('btnConfirmUnres').addEventListener('click', confirmUnrestricted);
+    $('btnConfirmWatchdog').addEventListener('click', confirmWatchdogResume);
+
+    var modeBtns = document.querySelectorAll('.seg-mode button[data-mode]');
+    for (var j = 0; j < modeBtns.length; j++) {
+      (function (b) {
+        b.addEventListener('click', function () {
+          var mode = String(b.dataset.mode || 'strict');
+          if (mode === 'unrestricted') openUnrestrictedModal();
+          else setMode(mode);
+        });
+      })(modeBtns[j]);
+    }
+    var themeBtns = document.querySelectorAll('[data-theme-choice]');
+    for (var t = 0; t < themeBtns.length; t++) {
+      (function (b) { b.addEventListener('click', function () { applyTheme(String(b.dataset.themeChoice || 'dark')); }); })(themeBtns[t]);
+    }
+
+    var chips = document.querySelectorAll('.chip[data-filter]');
+    for (var c = 0; c < chips.length; c++) {
+      (function (b) { b.addEventListener('click', function () { setActiveFilter(String(b.dataset.filter || 'all')); }); })(chips[c]);
+    }
+    $('logSearch').addEventListener('input', renderActivityTable);
+    $('btnExportAudit').addEventListener('click', exportAudit);
+    $('btnResetMetrics').addEventListener('click', resetTelemetry);
+
+    ['appDefaultAccess', 'chkAllowPersistent', 'chkAllowUnsigned', 'chkRequireInteractive'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener('change', function () { appPolicyDirty = true; });
+    });
+    $('btnSaveAppPolicy').addEventListener('click', saveAppPolicy);
+    $('btnRevokeAll').addEventListener('click', revokeAllSession);
+    $('btnRefreshApps').addEventListener('click', function () { fetchApps(); });
+    $('btnAddRule').addEventListener('click', openRuleModal);
+    $('btnSaveRule').addEventListener('click', saveNewRule);
+
+    $('btnRecToggle').addEventListener('click', toggleRecording);
+    $('btnMineSkills').addEventListener('click', mineSkills);
+    $('btnOpenImport').addEventListener('click', openImportModal);
+    $('btnPreviewImport').addEventListener('click', previewImportPack);
+    $('btnConfirmImport').addEventListener('click', confirmImportPack);
+    $('packFileInp').addEventListener('change', function () { loadPackFile(this); });
+    $('recLabelInput').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') toggleRecording(); });
+
+    ['igEnabled', 'igActivateQuietMs', 'igActivateMaxWaitMs', 'igInputQuietMs', 'igInputMaxWaitMs'].forEach(function (id) {
+      var el = $(id);
+      if (el) {
+        el.addEventListener('input', function () { inputGapDirty = true; });
+        el.addEventListener('change', function () { inputGapDirty = true; });
+      }
+    });
+    $('btnSaveInputGap').addEventListener('click', saveInputGap);
+    $('chkAutostart').addEventListener('change', onAutostartToggle);
+    $('btnRefreshSystem').addEventListener('click', async function () {
+      await fetchSystem();
+      showToast('Đã làm mới chẩn đoán.');
+    });
+
+    var closes = document.querySelectorAll('[data-close]');
+    for (var q = 0; q < closes.length; q++) {
+      (function (b) { b.addEventListener('click', function () { closeModal(String(b.dataset.close || '')); }); })(closes[q]);
+    }
+    var modals = document.querySelectorAll('.modal-backdrop');
+    for (var k = 0; k < modals.length; k++) {
+      (function (m) {
+        m.addEventListener('mousedown', function (ev) { if (ev.target === m) closeModal(m.id); });
+      })(modals[k]);
+    }
+
+    $('paletteInput').addEventListener('input', function () { paletteIndex = 0; renderPalette(); });
+    $('paletteInput').addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        if (paletteItems.length) { paletteIndex = (paletteIndex + 1) % paletteItems.length; renderPalette(); }
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        if (paletteItems.length) { paletteIndex = (paletteIndex - 1 + paletteItems.length) % paletteItems.length; renderPalette(); }
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        runPaletteItem(paletteIndex);
+      }
+    });
+
+    document.addEventListener('keydown', function (ev) {
+      if ((ev.ctrlKey || ev.metaKey) && String(ev.key || '').toLowerCase() === 'k') {
+        ev.preventDefault();
+        togglePalette();
+        return;
+      }
+      if (ev.key === 'Escape') {
+        var pal = $('paletteModal');
+        if (pal && pal.classList.contains('open')) { closeModal('paletteModal'); return; }
+        if (document.querySelector('.modal-backdrop.open')) { closeAllModals(); return; }
+        closeSidebar();
+      }
+    });
+    window.addEventListener('hashchange', function () {
+      setView(normalizeView(window.location.hash), { skipHash: true });
+    });
+  }
+
+  function init() {
+    applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
+    bindEvents();
+    setView(normalizeView(window.location.hash), { skipHash: true });
+    fetchState();
+    fetchSystem();
+    if (normalizeView(window.location.hash) === 'apps') fetchApps();
+    if (normalizeView(window.location.hash) === 'skills') fetchSkills();
+    setInterval(function () {
+      fetchState();
+      if (activeView === 'skills') fetchSkills();
+      if (activeView === 'apps') fetchApps();
+    }, 2000);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
 </script>
 </body>
 </html>
-"""
+""".replace("__CSRF_JSON__", json.dumps(csrf_token))
 
 
 def _render_locked_control_center_html() -> str:
-    return """<!DOCTYPE html>
-<html lang="vi">
+    return r"""<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Local-First Computer Use — Locked</title>
+<title>CompMaster — Bảng điều khiển cục bộ</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('cu_cc_theme');
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+})();
+</script>
 <style>
-  body { background:#0b1020; color:#e5e7eb; font-family:system-ui,-apple-system,Segoe UI,sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }
-  .card { max-width:520px; background:#111827; border:1px solid #334155; border-radius:14px; padding:28px; box-shadow:0 20px 50px rgba(0,0,0,.45); }
-  h1 { margin:0 0 12px; font-size:20px; color:#f8fafc; }
-  p { margin:0 0 12px; color:#94a3b8; line-height:1.5; font-size:14px; }
-  code { background:#1e293b; color:#38bdf8; padding:2px 6px; border-radius:6px; }
+  :root, [data-theme="dark"] {
+    --bg:#09090b; --surface:#111113; --elevated:#18181b; --border:#27272a; --border-subtle:#1f1f23;
+    --text:#fafafa; --text-secondary:#a1a1aa; --muted:#71717a; --accent:#fafafa; --accent-fg:#09090b;
+    --font:"Inter", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
+    --mono:"JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  [data-theme="light"] {
+    --bg:#fafafa; --surface:#ffffff; --elevated:#f4f4f5; --border:#e4e4e7; --border-subtle:#f1f1f4;
+    --text:#09090b; --text-secondary:#52525b; --muted:#71717a; --accent:#18181b; --accent-fg:#fafafa;
+    --font:"Inter", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
+    --mono:"JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; background:var(--bg); color:var(--text); font-family:var(--font);
+    font-size:13px; line-height:1.6; display:flex; align-items:center; justify-content:center; padding:24px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap { width:100%; max-width:440px; }
+  .card {
+    background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:24px;
+    box-shadow:0 12px 32px rgba(0,0,0,0.18);
+  }
+  .brand { display:flex; align-items:center; gap:12px; margin-bottom:24px; }
+  .brand-mark { display:flex; align-items:center; justify-content:center; color:var(--text); }
+  .brand-name { font-size:14px; font-weight:600; letter-spacing:-0.02em; line-height:1.2; }
+  .brand-sub { font-size:11px; color:var(--muted); margin-top:4px; }
+  .lock-row { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+  .lock-ico {
+    width:32px; height:32px; border-radius:8px; border:1px solid var(--border); background:var(--elevated);
+    display:flex; align-items:center; justify-content:center; color:var(--text-secondary); flex:none;
+  }
+  h1 { margin:0; font-size:16px; font-weight:600; letter-spacing:-0.02em; }
+  p { margin:0 0 12px; color:var(--text-secondary); font-size:12px; }
+  ol { margin:0 0 16px; padding-left:20px; color:var(--text-secondary); font-size:12px; }
+  li { margin-bottom:8px; }
+  strong { color:var(--text); font-weight:600; }
+  code {
+    font-family:var(--mono); font-size:12px; background:var(--elevated); border:1px solid var(--border-subtle);
+    color:var(--text); padding:2px 8px; border-radius:6px;
+  }
+  .hint { margin:0; padding-top:12px; border-top:1px solid var(--border-subtle); color:var(--muted); font-size:11px; }
+  .card-foot { display:flex; justify-content:flex-end; margin-top:16px; }
+  .theme-btn {
+    height:28px; padding:0 12px; border-radius:8px; border:1px solid var(--border); background:transparent;
+    color:var(--text-secondary); font:inherit; font-size:11px; cursor:pointer;
+    transition:all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .theme-btn:hover { background:var(--elevated); color:var(--text); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 </style>
 </head>
 <body>
-  <div class="card">
-    <h1>🔒 Control Center yêu cầu xác thực phiên</h1>
-    <p>Để ngăn chặn truy cập trái phép từ tác tử cục bộ, giao diện điều khiển chỉ mở phiên xác thực thông qua:</p>
-    <p>1. Click biểu tượng <strong>CuTray</strong> trên thanh System Tray Windows, hoặc</p>
-    <p>2. Chạy lệnh <code>python -m cu_mcp dashboard</code>.</p>
-  </div>
+  <main class="wrap">
+    <div class="card">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="1.5" y="1.5" width="17" height="17" rx="4" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M12.5 7A4 4 0 1 0 12.5 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div>
+          <div class="brand-name">CompMaster</div>
+          <div class="brand-sub">Bảng điều khiển cục bộ</div>
+        </div>
+      </div>
+      <div class="lock-row">
+        <span class="lock-ico" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+        </span>
+        <h1>Cần mở phiên qua khay hệ thống</h1>
+      </div>
+      <p>Để bảo vệ bảng điều khiển khỏi truy cập trái phép từ tiến trình cục bộ, phiên làm việc chỉ được mở qua một trong hai cách:</p>
+      <ol>
+        <li>Mở biểu tượng <strong>CuTray</strong> trên khay hệ thống Windows và chọn <strong>Mở bảng điều khiển</strong>.</li>
+        <li>Chạy lệnh <code>python -m cu_mcp dashboard</code> trong cửa sổ dòng lệnh.</li>
+      </ol>
+      <p class="hint">Trang này không chứa mã xác thực phiên và không yêu cầu nhập mật khẩu tại đây.</p>
+      <div class="card-foot">
+        <button type="button" id="themeToggle" class="theme-btn">Chuyển Tối / Sáng</button>
+      </div>
+    </div>
+  </main>
+  <script>
+  (function () {
+    var btn = document.getElementById('themeToggle');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      var next = cur === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('cu_cc_theme', next); } catch (e) {}
+    });
+  })();
+  </script>
 </body>
 </html>
 """
@@ -1528,12 +3111,14 @@ def create_control_center_server(
                         except OSError:
                             pass
                 next_tab = (qs.get("next") or [""])[0].strip().lower()
-                if next_tab == "skills":
-                    redirect_loc = "/#skills"
-                elif next_tab == "apps":
-                    redirect_loc = "/#apps"
-                else:
-                    redirect_loc = "/"
+                tab_targets = {
+                    "overview": "/#overview",
+                    "activity": "/#activity",
+                    "apps": "/#apps",
+                    "skills": "/#skills",
+                    "settings": "/#settings",
+                }
+                redirect_loc = tab_targets.get(next_tab, "/")
                 self.send_response(302)
                 self.send_header("Set-Cookie", f"cu_cc_session={session_token}; HttpOnly; SameSite=Strict; Path=/")
                 self.send_header("Location", redirect_loc)
@@ -1570,6 +3155,57 @@ def create_control_center_server(
                     self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
                     return
                 self._send_json(200, collect_app_consent_state(sd))
+                return
+            if path == "/api/system":
+                if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
+                    self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
+                    return
+                self._send_json(200, collect_system_diagnostics(sd))
+                return
+            if path == "/api/settings/autostart":
+                if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
+                    self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
+                    return
+                self._send_json(200, get_autostart_status(ROOT_DIR))
+                return
+            if path == "/api/audit/export":
+                if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
+                    self._send_json(401, {"ok": False, "error": "UNAUTHORIZED"})
+                    return
+                try:
+                    audit_rows = WormAuditLog(sd).list_recent(limit=500)
+                except Exception:
+                    audit_rows = []
+                try:
+                    metrics_summary = summarize_metrics(sd, limit=80)
+                    telemetry = {
+                        "totalCalls": int(metrics_summary.get("totalCalls") or 0),
+                        "totalInputTokens": int(metrics_summary.get("totalInputTokens") or 0),
+                        "totalOutputTokens": int(metrics_summary.get("totalOutputTokens") or 0),
+                        "totalImageTokens": int(metrics_summary.get("totalImageTokens") or 0),
+                        "totalTokens": int(metrics_summary.get("totalTokens") or 0),
+                        "totalSavedTokensEst": int(metrics_summary.get("totalSavedTokensEst") or 0),
+                        "savingsPct": float(metrics_summary.get("savingsPct") or 0.0),
+                        "byTool": metrics_summary.get("byTool") or {},
+                    }
+                except Exception:
+                    telemetry = {}
+                export_payload = {
+                    "ok": True,
+                    "version": __version__,
+                    "exportedAt": time.time(),
+                    "stateDir": str(sd),
+                    "audit": audit_rows,
+                    "telemetry": telemetry,
+                }
+                raw = (json.dumps(export_payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="compmaster-audit.json"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
                 return
             if path == "/api/skills/export":
                 if not (self._has_valid_session_cookie() or self._has_valid_tray_auth()):
@@ -1670,6 +3306,112 @@ def create_control_center_server(
                 res = reset_metrics(sd)
                 audit.append("L1", "control_center_ui", "metrics", "reset", "METRICS_RESET", {})
                 self._send_json(200, res)
+                return
+
+            if path == "/api/settings/autostart":
+                raw_enabled = body.get("enabled")
+                if not isinstance(raw_enabled, bool):
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "status": "INVALID_AUTOSTART_REQUEST",
+                            "error": "enabled must be a boolean.",
+                        },
+                    )
+                    return
+                enabled = bool(raw_enabled)
+                port_val = DEFAULT_CONTROL_CENTER_PORT
+                if body.get("port") is not None:
+                    try:
+                        port_val = int(body.get("port"))
+                    except (TypeError, ValueError):
+                        self._send_json(
+                            400,
+                            {
+                                "ok": False,
+                                "status": "INVALID_AUTOSTART_PORT",
+                                "error": "port must be an integer.",
+                            },
+                        )
+                        return
+                    if port_val < 1 or port_val > 65535:
+                        self._send_json(
+                            400,
+                            {
+                                "ok": False,
+                                "status": "INVALID_AUTOSTART_PORT",
+                                "error": "port must be between 1 and 65535.",
+                            },
+                        )
+                        return
+                is_tray = self._has_valid_tray_auth()
+                actor = "tray_ui" if is_tray else "control_center_ui"
+                res = set_autostart(enabled, ROOT_DIR, port=port_val)
+                audit.append(
+                    "L2",
+                    actor,
+                    "system",
+                    "set_autostart",
+                    str(res.get("status") or "UNKNOWN"),
+                    {"enabled": enabled, "port": port_val, "ok": bool(res.get("ok"))},
+                )
+                self._send_json(200 if res.get("ok") else 409, res)
+                return
+
+            if path == "/api/policy/input-gap":
+                is_tray = self._has_valid_tray_auth()
+                actor = "tray_ui" if is_tray else "control_center_ui"
+                try:
+                    res = update_local_input_gap(sd, body)
+                except Exception as exc:
+                    res = {
+                        "ok": False,
+                        "status": "INPUT_GAP_UPDATE_FAILED",
+                        "detail": str(exc),
+                    }
+                audit.append(
+                    "L1",
+                    actor,
+                    "policy_profile",
+                    "update_input_gap",
+                    str(res.get("status") or "UNKNOWN"),
+                    {
+                        "ok": bool(res.get("ok")),
+                        "status": str(res.get("status") or "UNKNOWN"),
+                        "requestedFields": sorted(body.keys()),
+                    },
+                )
+                self._send_json(200 if res.get("ok") else 409, res)
+                return
+
+            if path == "/api/policy/app-rules":
+                is_tray = self._has_valid_tray_auth()
+                actor = "tray_ui" if is_tray else "control_center_ui"
+                try:
+                    res = update_local_app_rules(sd, body)
+                except Exception as exc:
+                    res = {
+                        "ok": False,
+                        "status": "APP_RULES_UPDATE_FAILED",
+                        "detail": str(exc),
+                    }
+                profile_res = res.get("policyProfile") if isinstance(res.get("policyProfile"), dict) else {}
+                ar_res = profile_res.get("appRules") if isinstance(profile_res.get("appRules"), dict) else {}
+                audit.append(
+                    "L2",
+                    actor,
+                    "policy_profile",
+                    "update_app_rules",
+                    str(res.get("status") or "UNKNOWN"),
+                    {
+                        "ok": bool(res.get("ok")),
+                        "status": str(res.get("status") or "UNKNOWN"),
+                        "defaultAppAccess": str(ar_res.get("defaultAppAccess") or ""),
+                        "ruleCount": len(ar_res.get("rules") or []) if isinstance(ar_res.get("rules"), list) else 0,
+                    },
+                )
+                self._send_json(200 if res.get("ok") else 409, res)
                 return
 
             if path == "/api/apps/consent":
@@ -1959,11 +3701,37 @@ def ensure_control_center_process(
     return None
 
 
-def serve_control_center(state_dir: Path, port: int = DEFAULT_CONTROL_CENTER_PORT) -> int:
+def serve_control_center(
+    state_dir: Path,
+    port: int = DEFAULT_CONTROL_CENTER_PORT,
+    start_tray: bool = False,
+) -> int:
     sd = Path(state_dir)
     httpd, meta = create_control_center_server(sd, port=port)
     sys.stderr.write(f"[cu_mcp] Control Center listening on {meta['url']}\n")
     sys.stderr.flush()
+    if start_tray and not lifecycle.is_tray_disabled():
+        tray_exe = lifecycle.get_tray_path(ROOT_DIR)
+        if tray_exe.exists():
+            cmd = [
+                str(tray_exe),
+                "--state-dir",
+                str(sd),
+                "--url",
+                str(meta.get("url") or ""),
+                "--stay-open",
+            ]
+            try:
+                subprocess.Popen(
+                    cmd,
+                    cwd=str(ROOT_DIR),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=0x08000000 if os.name == "nt" else 0,  # CREATE_NO_WINDOW
+                )
+            except Exception:
+                pass
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

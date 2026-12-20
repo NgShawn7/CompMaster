@@ -236,8 +236,8 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code, body = _http_request(self.meta["authUrl"], opener=opener)
         self.assertEqual(code, 200)
         html = body.decode("utf-8")
-        self.assertIn("Local-First Computer Use", html)
-        self.assertIn("CHẾ ĐỘ TURBO ĐANG BẬT", html)
+        self.assertIn("CompMaster", html)
+        self.assertIn("Chế độ Nhanh đang bật", html)
         self.assertIn(self.csrf, html)
         self.assertTrue(any(c.name == "cu_cc_session" for c in cj))
 

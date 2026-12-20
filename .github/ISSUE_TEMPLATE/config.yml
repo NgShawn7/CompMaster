@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a Security Vulnerability (Private)
-    url: https://github.com/unhuconlon-afk/CompMaster/security/advisories/new
+    url: https://github.com/NgShawn7/CompMaster/security/advisories/new
     about: Please report security issues privately via GitHub Security Advisories instead of opening a public issue.
   - name: Documentation & Troubleshooting
-    url: https://github.com/unhuconlon-afk/CompMaster#notes--troubleshooting
+    url: https://github.com/NgShawn7/CompMaster#notes--troubleshooting
     about: Check the README quickstart, safety modes, and troubleshooting notes first.

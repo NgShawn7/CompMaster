@@ -45,10 +45,11 @@ jobs:
           .\engine\CuEngine\bin\Release\net9.0-windows\CuEngine.exe selftest-policy
           .\engine\CuTray\bin\Release\net9.0-windows\CuTray.exe --self-check
 
-      - name: Run full test suite (18 suites)
+      - name: Run full test suite (19 suites)
         shell: pwsh
         run: |
           python -m unittest `
+            tests.test_v2_8_1_control_center_ui_and_autostart `
             tests.test_v2_8_app_consent_and_identity `
             tests.test_v2_7_effects_and_input_gap `
             tests.test_v2_6_background_privacy `
