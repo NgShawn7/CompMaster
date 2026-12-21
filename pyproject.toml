@@ -9,7 +9,7 @@ description = "Zero-setup Local-First Universal MCP Server for Windows UI Automa
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
-license = {text = "MIT"}
+license = {file = "LICENSE"}
 
 [project.urls]
 Homepage = "https://github.com/NgShawn7/CompMaster"

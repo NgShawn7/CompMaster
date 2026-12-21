@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/badge/release-v3.0.1-0284c7.svg)](https://github.com/NgShawn7/CompMaster/releases/latest)
 [![Python 3.10+ Zero Deps](https://img.shields.io/badge/python-3.10%2B%20(zero%20pip%20deps)-22c55e.svg)](#installation)
 [![.NET 9 Native](https://img.shields.io/badge/.NET%209-Windows%20Native-512bd4.svg)](#installation)
-[![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-slate.svg)](LICENSE)
 
 CompMaster (`compmaster`) is a local-first Windows desktop & browser automation engine exposed as a Universal MCP Server (stdio & Streamable HTTP `2025-03-26`) and Antigravity Plugin. The `cm-mcp` / `cm` CLI entrypoints and `.cm_state/` runtime state directory are the v3.0.0 canonical names.
 
@@ -299,4 +299,6 @@ Automated builds, full 20-suite Windows tests, native selftests, and release zip
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (`LicenseRef-MITNC-1.0`).
+
+> Under Section 2(c), independent third-party users remain free to use CompMaster with any MCP client or tool of their choice for their own non-Anthropic purposes; the Section 2 exclusion applies strictly to Anthropic, PBC and its affiliates.
