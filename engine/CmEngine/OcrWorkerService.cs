@@ -16,6 +16,8 @@ public static class OcrWorkerService
 {
     private static readonly object s_lock = new();
     private static Process? s_proc;
+    private static volatile Process? s_startingProc;
+    private static volatile bool s_shuttingDown = false;
     private static bool s_exitHooked = false;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -105,6 +107,8 @@ while ($true) {
 
     private static bool EnsureWorkerLocked()
     {
+        if (s_shuttingDown)
+            return false;
         if (s_proc != null && !s_proc.HasExited)
             return true;
 
@@ -134,8 +138,17 @@ while ($true) {
 
             var p = Process.Start(psi);
             if (p == null) return false;
-            string? readyLine = p.StandardOutput.ReadLine();
-            if (readyLine == null || !readyLine.Contains("READY", StringComparison.Ordinal))
+            s_startingProc = p;
+            string? readyLine;
+            try
+            {
+                readyLine = p.StandardOutput.ReadLine();
+            }
+            finally
+            {
+                s_startingProc = null;
+            }
+            if (s_shuttingDown || readyLine == null || !readyLine.Contains("READY", StringComparison.Ordinal))
             {
                 try { p.Kill(); } catch { }
                 p.Dispose();
@@ -184,6 +197,12 @@ while ($true) {
 
     public static void Shutdown()
     {
+        s_shuttingDown = true;
+        var starting = s_startingProc;
+        if (starting != null)
+        {
+            try { if (!starting.HasExited) starting.Kill(); } catch { }
+        }
         lock (s_lock)
         {
             ShutdownLocked();

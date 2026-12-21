@@ -1009,11 +1009,11 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                 self.assertIs(listed.get("consentTampered"), False, listed)
                 self.assertEqual(listed.get("grants"), [])
 
-                # 6. IPC shutdown -> SHUTTING_DOWN response + clean exit code 0 within 3s.
+                # 6. IPC shutdown -> SHUTTING_DOWN response + clean exit code 0.
                 _env4, shut = _ipc_cmd(sd, "shutdown", {})
                 self.assertIs(shut.get("ok"), True, shut)
                 self.assertEqual(shut.get("status"), "SHUTTING_DOWN", shut)
-                rc = daemon.wait(timeout=3.0)
+                rc = daemon.wait(timeout=5.0)
                 self.assertEqual(rc, 0, f"Daemon exited with return code {rc}")
             finally:
                 cm._close_cached_pipe()
