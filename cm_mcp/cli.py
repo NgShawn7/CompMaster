@@ -20,7 +20,13 @@ from cm_mcp.control_center import (
 )
 from cm_mcp.paths import ROOT_DIR, get_state_dir
 from cm_mcp.protocol import McpServer
-from cm_mcp.setup_clients import ALL_CLIENT_NAMES, install_clients, run_doctor, uninstall_clients
+from cm_mcp.setup_clients import (
+    ALL_CLIENT_NAMES,
+    install_clients,
+    run_doctor,
+    sync_skills,
+    uninstall_clients,
+)
 from cm_mcp.transports import serve_http, serve_stdio
 from cm_mcp.updater import (
     apply_staged_update,
@@ -37,6 +43,7 @@ _SUBCOMMANDS = {
     "install",
     "uninstall",
     "doctor",
+    "sync-skills",
     "register-chrome",
     "control-center",
     "dashboard",
@@ -70,6 +77,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_inst.add_argument("--dry-run", action="store_true")
     p_inst.add_argument("--unified-state", action="store_true", help="Pin CM_STATE_DIR to shared AppData path across all clients")
+    p_inst.add_argument("--no-sync-skill", action="store_true", help="Skip syncing the computer-use skill bundle")
 
     p_uninst = sub.add_parser("uninstall", help="Remove compmaster from MCP harness configs (16 supported)")
     p_uninst.add_argument(
@@ -78,6 +86,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"auto | all | comma-separated list ({_CLIENT_LIST_HELP})",
     )
     p_uninst.add_argument("--dry-run", action="store_true")
+    p_uninst.add_argument("--keep-skill", action="store_true", help="Keep managed computer-use skill files")
+
+    p_sync_skills = sub.add_parser("sync-skills", help="Sync the computer-use skill bundle into harness skill directories")
+    p_sync_skills.add_argument(
+        "--clients",
+        default="configured",
+        help=f"configured | auto | all | comma-separated list ({_CLIENT_LIST_HELP})",
+    )
+    p_sync_skills.add_argument("--dry-run", action="store_true")
 
     sub.add_parser("doctor", help="Inspect runtime binaries, state dir, Chrome bridge & MCP clients")
 
@@ -318,14 +335,24 @@ def main(argv: Optional[List[str]] = None) -> int:
             clients=args.clients,
             dry_run=bool(args.dry_run),
             unified_state=bool(args.unified_state),
+            sync_skill=not bool(args.no_sync_skill),
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "uninstall":
-        res = uninstall_clients(clients=args.clients, dry_run=bool(args.dry_run))
+        res = uninstall_clients(
+            clients=args.clients,
+            dry_run=bool(args.dry_run),
+            remove_skill=not bool(args.keep_skill),
+        )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
+
+    if args.command == "sync-skills":
+        res = sync_skills(clients=args.clients, dry_run=bool(args.dry_run))
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
 
     if args.command == "doctor":
         rep = run_doctor()

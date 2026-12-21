@@ -1,7 +1,7 @@
 # CompMaster
 
 [![Windows CI & Release](https://github.com/NgShawn7/CompMaster/actions/workflows/windows-ci-release.yml/badge.svg)](https://github.com/NgShawn7/CompMaster/actions/workflows/windows-ci-release.yml)
-[![Release](https://img.shields.io/badge/release-v3.0.0-0284c7.svg)](https://github.com/NgShawn7/CompMaster/releases/latest)
+[![Release](https://img.shields.io/badge/release-v3.0.1-0284c7.svg)](https://github.com/NgShawn7/CompMaster/releases/latest)
 [![Python 3.10+ Zero Deps](https://img.shields.io/badge/python-3.10%2B%20(zero%20pip%20deps)-22c55e.svg)](#installation)
 [![.NET 9 Native](https://img.shields.io/badge/.NET%209-Windows%20Native-512bd4.svg)](#installation)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
@@ -58,10 +58,10 @@ python -m cm_mcp install --clients auto
    * **.NET 9 SDK** (only needed when building from source; release zips bundle prebuilt `CmEngine.exe`, `CmGuard.exe`, and `CmTray.exe`)
 
 2. **Option A — Prebuilt Windows Release Zip (Recommended — No `.NET` SDK required):**
-   * Download `compmaster-v3.0.0.zip` (Antigravity Plugin) or `compmaster-mcp-v3.0.0.zip` (Universal MCP for the 16 supported harnesses) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/NgShawn7/CompMaster/releases/latest).
+   * Download `compmaster-v3.0.1.zip` (Antigravity Plugin) or `compmaster-mcp-v3.0.1.zip` (Universal MCP for the 16 supported harnesses) plus `SHA256SUMS.txt` from [GitHub Releases](https://github.com/NgShawn7/CompMaster/releases/latest).
    * Verify the archive hash in PowerShell before extracting:
      ```powershell
-     Get-FileHash .\compmaster-mcp-v3.0.0.zip -Algorithm SHA256
+     Get-FileHash .\compmaster-mcp-v3.0.1.zip -Algorithm SHA256
      Select-String -Path .\SHA256SUMS.txt -Pattern 'compmaster.*\.zip$'
      ```
    * Run `python -m cm_mcp install --clients auto` from the extracted folder.
@@ -95,6 +95,7 @@ python -m cm_mcp install --clients auto
 * **Truthful 3-state detection:** `Configured` (the `compmaster` server entry actually exists in the harness config), `Detected` (config file/parent exists), or `Not Found` — never inferred from install attempts.
 * **Safe editors with backups:** Each installer creates a `.bak.<timestamp>` backup of an existing config, preserves pre-existing servers/extensions, handles JSONC comments + trailing commas for `opencode`/`zed`/`kiro`, and preserves YAML comments and `!!js/function` entries for `dsh`/`hermes`/`goose`.
 * **One-click UX + CLI parity:** Control Center endpoints `POST /api/clients/install` and `POST /api/clients/uninstall` validate clients (`400 INVALID_CLIENT` for unknown names), write WORM audit rows, and refresh doctor state; CLI equivalents are `cm-mcp install --clients auto` / `cm-mcp uninstall --clients auto` (with `--dry-run`).
+* **Automatic `SKILL.md` sync & binary integrity (`v3.0.1`):** `cm-mcp sync-skills` (plus automatic `SKILL.md` sync on Install/Uninstall and `POST /api/clients/sync-skills`) writes harness-tailored computer-use bundles tracked by `.compmaster-managed.json`, backs up user-modified files with `.bak.<timestamp>`, and reference-counts shared `~/.agents/skills/`. `cm-mcp doctor` and daemon bootstrap detect NTFS `Low Mandatory Level` labels on engine binaries and print `icacls ... /setintegritylevel Medium` remediation.
 
 ### Opt-in GitHub Release Update Checker & SHA-256 Verified Safe Self-Updater
 
@@ -268,20 +269,20 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 20 unit, integration, packaging & red-team test suites (149 tests)
+└── tests/                   # 20 unit, integration, packaging & red-team test suites (155 tests)
 ```
 
 ## Testing & Packaging
 
 ```powershell
-# Run all 20 test suites (149 tests; Ran 149 tests ... OK (skipped=10) in headless CI)
+# Run all 20 test suites (155 tests; Ran 155 tests ... OK (skipped=10) in headless CI)
 python -m unittest tests.test_v3_0_i18n_harnesses_updater tests.test_v2_8_1_control_center_ui_and_autostart tests.test_v2_8_app_consent_and_identity tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all --out-dir dist
 
 # Verify downloaded release archive integrity on Windows
-Get-FileHash .\compmaster-v3.0.0.zip -Algorithm SHA256
+Get-FileHash .\compmaster-v3.0.1.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'compmaster.*\.zip$'
 ```
 

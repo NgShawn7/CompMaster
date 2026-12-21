@@ -7,11 +7,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from cm_mcp import __version__, lifecycle
+from cm_mcp import __version__, lifecycle, skill_sync
 from cm_mcp.paths import ROOT_DIR, ensure_sys_paths, get_default_standalone_state_dir, get_state_dir
 
 ensure_sys_paths()
@@ -81,6 +82,11 @@ def _dsh_home(home: Path) -> Path:
     return home / ".dsh"
 
 
+def _dsh_path(home: Path) -> Path:
+    # DSH composes $DSH_HOME/cordis.patch.yml across every profile (desktop, web, cli).
+    return _dsh_home(home) / "cordis.patch.yml"
+
+
 def _hermes_path(home: Path, local_app: Path) -> Path:
     fallback = home / ".hermes" / "config.yaml"
     if fallback.exists():
@@ -109,7 +115,7 @@ def default_client_paths(home: Optional[Path] = None) -> Dict[str, Path]:
             "codex": h / ".codex" / "config.toml",
             "antigravity": h / ".gemini" / "config" / "plugins" / "compmaster" / "mcp_config.json",
             "opencode": _opencode_path(h),
-            "dsh": _dsh_home(h) / "profiles" / "web" / "cordis.patch.yml",
+            "dsh": _dsh_path(h),
             "hermes": _hermes_path(h, local_app),
             "gemini-cli": h / ".gemini" / "settings.json",
             "cline": _cline_path(h, appdata),
@@ -133,9 +139,8 @@ def default_client_paths(home: Optional[Path] = None) -> Dict[str, Path]:
         "codex": h / ".codex" / "config.toml",
         "antigravity": h / ".gemini" / "config" / "plugins" / "compmaster" / "mcp_config.json",
         "opencode": _opencode_path(h),
-        "dsh": _dsh_home(h) / "profiles" / "web" / "cordis.patch.yml",
+        "dsh": _dsh_path(h),
         "hermes": _hermes_path(h, h / ".local" / "share"),
-        "gemini-cli": h / ".gemini" / "settings.json",
         "cline": _cline_path(h, h / ".config"),
         "roo-code": h
         / ".config"
@@ -200,13 +205,26 @@ def detect_installed_clients(paths: Optional[Dict[str, Path]] = None) -> List[st
     return found
 
 
+def _resolve_stdio_python(python_exe: Optional[str]) -> str:
+    raw = python_exe or sys.executable or "python"
+    try:
+        p = Path(raw)
+        if p.name.lower() == "pythonw.exe":
+            sibling = p.with_name("python.exe")
+            if sibling.exists():
+                return str(sibling)
+    except OSError:
+        pass
+    return raw
+
+
 def build_mcp_entry(
     client_name: str,
     python_exe: Optional[str] = None,
     root_dir: Path = ROOT_DIR,
     unified_state: bool = False,
 ) -> Dict[str, Any]:
-    py = python_exe or sys.executable or "python"
+    py = _resolve_stdio_python(python_exe)
     env: Dict[str, str] = {
         "PYTHONPATH": str(root_dir),
         "PYTHONUNBUFFERED": "1",
@@ -476,6 +494,8 @@ def _yaml_quote(value: Any) -> str:
 
 
 def _build_dsh_block(entry: Dict[str, Any]) -> str:
+    env = entry.get("env") or {}
+    cwd = env.get("PYTHONPATH") or str(ROOT_DIR)
     lines = [
         _DSH_BEGIN,
         "- insert:",
@@ -489,8 +509,9 @@ def _build_dsh_block(entry: Dict[str, Any]) -> str:
     ]
     for arg in entry.get("args") or []:
         lines.append(f"          - {_yaml_quote(arg)}")
+    lines.append(f"        cwd: {_yaml_quote(cwd)}")
     lines.append("        env:")
-    for k, v in (entry.get("env") or {}).items():
+    for k, v in env.items():
         lines.append(f"          {k}: {_yaml_quote(v)}")
     lines.append(_DSH_END)
     return "\n".join(lines) + "\n"
@@ -734,6 +755,12 @@ def is_client_configured(name: str, path: Path) -> bool:
 def _resolve_client_list(clients: Optional[str | List[str]], cfg_map: Dict[str, Path]) -> List[str]:
     if clients is None or clients == "auto":
         return detect_installed_clients(cfg_map)
+    if clients == "configured":
+        return [
+            name
+            for name in ALL_CLIENT_NAMES
+            if cfg_map.get(name) is not None and is_client_configured(name, cfg_map[name])
+        ]
     if clients == "all":
         return list(ALL_CLIENT_NAMES)
     raw = clients.split(",") if isinstance(clients, str) else list(clients)
@@ -744,6 +771,12 @@ def _resolve_client_list(clients: Optional[str | List[str]], cfg_map: Dict[str, 
             continue
         if name == "all":
             return list(ALL_CLIENT_NAMES)
+        if name == "configured":
+            for configured in ALL_CLIENT_NAMES:
+                cfg_path = cfg_map.get(configured)
+                if cfg_path is not None and is_client_configured(configured, cfg_path) and configured not in out:
+                    out.append(configured)
+            continue
         if name == "auto":
             for detected in detect_installed_clients(cfg_map):
                 if detected not in out:
@@ -814,6 +847,18 @@ def _uninstall_one(name: str, path: Path, dry_run: bool) -> Dict[str, Any]:
     )
 
 
+def _resolve_skill_map(
+    config_overrides: Optional[Dict[str, Path]],
+    skill_overrides: Optional[Dict[str, Optional[Path]]],
+) -> Optional[Dict[str, Optional[Path]]]:
+    """Resolve skill destinations while preventing isolated tests from touching real user dirs."""
+    if skill_overrides is not None:
+        return skill_overrides
+    if config_overrides is not None:
+        return None
+    return skill_sync.default_skill_dirs()
+
+
 def install_clients(
     clients: Optional[str | List[str]] = "auto",
     dry_run: bool = False,
@@ -821,10 +866,13 @@ def install_clients(
     python_exe: Optional[str] = None,
     root_dir: Path = ROOT_DIR,
     config_overrides: Optional[Dict[str, Path]] = None,
+    sync_skill: bool = True,
+    skill_overrides: Optional[Dict[str, Optional[Path]]] = None,
 ) -> Dict[str, Any]:
     cfg_map = default_client_paths()
     if config_overrides:
         cfg_map.update(config_overrides)
+    skill_map = _resolve_skill_map(config_overrides, skill_overrides)
 
     targets = _resolve_client_list(clients, cfg_map)
     results: Dict[str, Any] = {}
@@ -832,6 +880,16 @@ def install_clients(
         path = cfg_map[name]
         base_entry = build_mcp_entry(name, python_exe=python_exe, root_dir=root_dir, unified_state=unified_state)
         info = _install_one(name, path, base_entry, dry_run=dry_run)
+        if sync_skill:
+            if skill_map is None or (skill_overrides is not None and name not in skill_overrides):
+                info["skillSync"] = {"status": "SKIPPED_ISOLATED", "supported": False}
+            else:
+                info["skillSync"] = skill_sync.sync_client_skill(
+                    name,
+                    skill_map.get(name),
+                    root_dir,
+                    dry_run=dry_run,
+                )
         results[name] = {"status": "WOULD_INSTALL" if dry_run else "INSTALLED", **info}
 
     return {
@@ -846,16 +904,111 @@ def uninstall_clients(
     clients: Optional[str | List[str]] = "auto",
     dry_run: bool = False,
     config_overrides: Optional[Dict[str, Path]] = None,
+    remove_skill: bool = True,
+    skill_overrides: Optional[Dict[str, Optional[Path]]] = None,
 ) -> Dict[str, Any]:
     cfg_map = default_client_paths()
     if config_overrides:
         cfg_map.update(config_overrides)
+    skill_map = _resolve_skill_map(config_overrides, skill_overrides)
     targets = _resolve_client_list(clients, cfg_map)
     results: Dict[str, Any] = {}
     for name in targets:
         path = cfg_map[name]
-        results[name] = _uninstall_one(name, path, dry_run=dry_run)
+        info = _uninstall_one(name, path, dry_run=dry_run)
+        if remove_skill:
+            if skill_map is None or (skill_overrides is not None and name not in skill_overrides):
+                info["skillSync"] = {"status": "SKIPPED_ISOLATED", "supported": False}
+            else:
+                info["skillSync"] = skill_sync.remove_client_skill(
+                    name,
+                    skill_map.get(name),
+                    dry_run=dry_run,
+                )
+        results[name] = info
     return {"ok": True, "dryRun": dry_run, "clients": results}
+
+
+def sync_skills(
+    clients: Optional[str | List[str]] = "configured",
+    dry_run: bool = False,
+    root_dir: Path = ROOT_DIR,
+    config_overrides: Optional[Dict[str, Path]] = None,
+    skill_overrides: Optional[Dict[str, Optional[Path]]] = None,
+) -> Dict[str, Any]:
+    """Synchronize the computer-use skill bundle into selected harness directories."""
+    cfg_map = default_client_paths()
+    if config_overrides:
+        cfg_map.update(config_overrides)
+    if clients is None:
+        clients = "configured"
+    targets = _resolve_client_list(clients, cfg_map)
+    skill_map = _resolve_skill_map(config_overrides, skill_overrides)
+    results: Dict[str, Any] = {}
+    for name in targets:
+        if skill_map is None or (skill_overrides is not None and name not in skill_overrides):
+            results[name] = {"status": "SKIPPED_ISOLATED", "supported": False}
+        else:
+            results[name] = skill_sync.sync_client_skill(
+                name,
+                skill_map.get(name),
+                root_dir,
+                dry_run=dry_run,
+            )
+    return {
+        "ok": True,
+        "dryRun": bool(dry_run),
+        "clients": results,
+    }
+
+
+def _binary_low_integrity(exe_path: Path) -> bool:
+    try:
+        if not exe_path.exists():
+            return False
+        creationflags = 0x08000000 if os.name == "nt" else 0
+        proc = subprocess.run(
+            ["icacls", str(exe_path)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=2,
+            creationflags=creationflags if os.name == "nt" else 0,
+        )
+        out = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+        return "low mandatory level" in out.lower()
+    except Exception:
+        return False
+
+
+def check_binary_integrity_labels(root_dir: Path = ROOT_DIR) -> Dict[str, Any]:
+    """Detect Windows NTFS Low Mandatory Level labels on compiled engine binaries."""
+    if os.name != "nt":
+        return {
+            "supported": False,
+            "ok": True,
+            "lowIntegrityBinaries": [],
+            "remediation": "",
+        }
+    root = Path(root_dir)
+    candidates = [
+        root / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe",
+        lifecycle.get_guard_path(root),
+        lifecycle.get_tray_path(root),
+    ]
+    low: List[str] = []
+    for exe in candidates:
+        if exe.exists() and _binary_low_integrity(exe):
+            low.append(str(exe))
+    remediation = "\n".join(
+        f'icacls "{path}" /setintegritylevel Medium' for path in low
+    )
+    return {
+        "supported": True,
+        "ok": len(low) == 0,
+        "lowIntegrityBinaries": low,
+        "remediation": remediation,
+    }
 
 
 def _check_chrome_native_host() -> Dict[str, Any]:
@@ -888,6 +1041,7 @@ def run_doctor(root_dir: Path = ROOT_DIR, config_overrides: Optional[Dict[str, P
     if config_overrides:
         cfg_map.update(config_overrides)
 
+    skill_map = skill_sync.default_skill_dirs()
     client_status: Dict[str, Any] = {}
     for name, path in cfg_map.items():
         meta = CLIENT_DISPLAY_META.get(name, {})
@@ -900,6 +1054,7 @@ def run_doctor(root_dir: Path = ROOT_DIR, config_overrides: Optional[Dict[str, P
             "parentExists": path.parent.exists(),
             "detected": bool(is_client_detected(name, path)),
             "configured": bool(is_client_configured(name, path)),
+            "skillSync": skill_sync.inspect_client_skill(name, skill_map.get(name), root_dir),
         }
 
     return {
@@ -923,5 +1078,6 @@ def run_doctor(root_dir: Path = ROOT_DIR, config_overrides: Optional[Dict[str, P
         "groundingVlm": get_grounding_status_public(),
         "liveClientLeases": lifecycle.list_live_client_leases(eff_state),
         "chromeNativeHost": _check_chrome_native_host(),
+        "binaryIntegrity": check_binary_integrity_labels(root_dir),
         "clients": client_status,
     }

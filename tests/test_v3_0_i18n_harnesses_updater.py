@@ -31,7 +31,7 @@ for _p in (str(ROOT), str(CLI_DIR)):
 
 from audit_worm import WormAuditLog  # noqa: E402
 from cm_mcp import __version__ as CM_VERSION  # noqa: E402
-from cm_mcp import control_center, lifecycle, paths, setup_clients, updater  # noqa: E402
+from cm_mcp import control_center, lifecycle, paths, setup_clients, skill_sync, updater  # noqa: E402
 from cm_mcp.protocol import McpServer, build_default_registry  # noqa: E402
 import policy_profile as pp  # noqa: E402
 
@@ -318,8 +318,8 @@ class TestV300McpHarnesses(unittest.TestCase):
                 os.environ, {"CM_STATE_DIR": str(state_dir)}, clear=False
             ):
                 doc = setup_clients.run_doctor(root_dir=ROOT, config_overrides=overrides)
-            self.assertEqual(CM_VERSION, "3.0.0")
-            self.assertEqual(doc["version"], "3.0.0")
+            self.assertEqual(CM_VERSION, "3.0.1")
+            self.assertEqual(doc["version"], "3.0.1")
             clients = doc["clients"]
             self.assertEqual(len(clients), 16)
             self.assertEqual(set(clients.keys()), set(setup_clients.ALL_CLIENT_NAMES))
@@ -585,6 +585,371 @@ class TestV300McpHarnesses(unittest.TestCase):
             self.assertEqual(uninst_rows[0].get("actor"), "control_center_ui")
 
 
+class TestV301SkillAutoSyncAndIntegrity(unittest.TestCase):
+    """v3.0.1: hash-verified skill auto-sync, shared ref-counting & NTFS integrity."""
+
+    def test_install_sync_inspect_uninstall_lifecycle_and_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+
+            # config_overrides without skill_overrides must stay isolated (never touch %USERPROFILE%).
+            isolated = setup_clients.install_clients(
+                ["dsh"],
+                config_overrides={"dsh": tmp / "iso" / "cordis.patch.yml"},
+                skill_overrides=None,
+            )
+            self.assertIs(isolated.get("ok"), True, isolated)
+            iso_sync = isolated["clients"]["dsh"]["skillSync"]
+            self.assertEqual(iso_sync["status"], "SKIPPED_ISOLATED")
+            self.assertIs(iso_sync["supported"], False)
+
+            cfg_overrides = {
+                "dsh": tmp / "dsh" / "cordis.patch.yml",
+                "claude-code": tmp / "claude" / ".claude.json",
+            }
+            skill_overrides = {
+                "dsh": tmp / "skills" / "dsh",
+                "claude-code": tmp / "skills" / "claude-code",
+            }
+            inst = setup_clients.install_clients(
+                ["dsh", "claude-code"],
+                config_overrides=cfg_overrides,
+                skill_overrides=skill_overrides,
+            )
+            self.assertIs(inst.get("ok"), True, inst)
+            for name in ("dsh", "claude-code"):
+                with self.subTest(client=name):
+                    info = inst["clients"][name]
+                    self.assertEqual(info["status"], "INSTALLED")
+                    self.assertEqual(info["skillSync"]["status"], "SYNCED")
+                    sdir = skill_overrides[name]
+                    skill_md = sdir / "SKILL.md"
+                    self.assertTrue(skill_md.is_file())
+                    text = skill_md.read_text(encoding="utf-8")
+                    self.assertIn("mcp__compmaster__cm_*", text)
+                    self.assertIn(str(ROOT / "cm.cmd"), text)
+                    self.assertTrue((sdir / "references" / "cli-and-guardrails.md").is_file())
+                    manifest = json.loads(
+                        (sdir / ".compmaster-managed.json").read_text(encoding="utf-8")
+                    )
+                    self.assertEqual(manifest["managedBy"], "compmaster")
+                    self.assertEqual(manifest["clients"], [name])
+                    self.assertEqual(
+                        skill_sync.inspect_client_skill(name, sdir, ROOT)["status"], "synced"
+                    )
+
+            uninst = setup_clients.uninstall_clients(
+                ["dsh", "claude-code"],
+                config_overrides=cfg_overrides,
+                remove_skill=True,
+                skill_overrides=skill_overrides,
+            )
+            self.assertIs(uninst.get("ok"), True, uninst)
+            for name in ("dsh", "claude-code"):
+                with self.subTest(uninstall=name):
+                    self.assertEqual(
+                        uninst["clients"][name]["skillSync"]["status"], "REMOVED"
+                    )
+                    sdir = skill_overrides[name]
+                    self.assertFalse((sdir / "SKILL.md").exists())
+                    self.assertFalse((sdir / "references" / "cli-and-guardrails.md").exists())
+                    self.assertFalse((sdir / ".compmaster-managed.json").exists())
+
+            # Unsupported harness has no native skill directory convention.
+            unsupported = setup_clients.sync_skills(
+                clients=["vscode"],
+                config_overrides={"vscode": tmp / "vscode" / "mcp.json"},
+                skill_overrides={"vscode": None},
+            )
+            vs = unsupported["clients"]["vscode"]
+            self.assertEqual(vs["status"], "UNSUPPORTED")
+            self.assertIs(vs["supported"], False)
+
+    def test_user_modified_protection_backup_and_outdated_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            sdir = Path(td) / "skill"
+            first = skill_sync.sync_client_skill("claude-code", sdir, ROOT)
+            self.assertEqual(first["status"], "SYNCED")
+            skill_md = sdir / "SKILL.md"
+            original = skill_md.read_text(encoding="utf-8")
+
+            tampered = original + "\n<!-- user edit -->\n"
+            skill_md.write_text(tampered, encoding="utf-8")
+            self.assertEqual(
+                skill_sync.inspect_client_skill("claude-code", sdir, ROOT)["status"],
+                "custom_modified",
+            )
+            removal = skill_sync.remove_client_skill("claude-code", sdir)
+            self.assertEqual(removal["status"], "SKIPPED_USER_MODIFIED")
+            self.assertEqual(skill_md.read_text(encoding="utf-8"), tampered)
+            self.assertTrue((sdir / ".compmaster-managed.json").is_file())
+
+            resync = skill_sync.sync_client_skill("claude-code", sdir, ROOT)
+            self.assertEqual(resync["status"], "SYNCED")
+            backup_path = resync.get("backupPath")
+            self.assertTrue(backup_path, resync)
+            bak = Path(backup_path)
+            self.assertTrue(bak.is_file())
+            self.assertRegex(bak.name, r"^SKILL\.md\.bak\.\d{8}_\d{6}$")
+            self.assertEqual(bak.read_text(encoding="utf-8"), tampered)
+            self.assertEqual(skill_md.read_text(encoding="utf-8"), original)
+
+            # Old managed version with matching content hash classifies as outdated.
+            manifest_path = sdir / ".compmaster-managed.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["version"] = "3.0.0"
+            manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            status = skill_sync.inspect_client_skill("claude-code", sdir, ROOT)
+            self.assertEqual(status["status"], "outdated")
+            self.assertEqual(status["installedVersion"], "3.0.0")
+
+    def test_shared_agents_skill_reference_counting(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            shared = tmp / ".agents" / "skills" / "computer-use"
+            cfg_overrides = {
+                "goose": tmp / "goose" / "config.yaml",
+                "hermes": tmp / "hermes" / "config.yaml",
+            }
+            skill_overrides = {"goose": shared, "hermes": shared}
+
+            inst = setup_clients.install_clients(
+                ["goose", "hermes"],
+                config_overrides=cfg_overrides,
+                skill_overrides=skill_overrides,
+            )
+            self.assertIs(inst.get("ok"), True, inst)
+            manifest = json.loads(
+                (shared / ".compmaster-managed.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["clients"], ["goose", "hermes"])
+
+            un_goose = setup_clients.uninstall_clients(
+                ["goose"],
+                config_overrides=cfg_overrides,
+                remove_skill=True,
+                skill_overrides=skill_overrides,
+            )
+            ss = un_goose["clients"]["goose"]["skillSync"]
+            self.assertEqual(ss["status"], "KEPT_SHARED")
+            self.assertEqual(ss["remainingClients"], ["hermes"])
+            self.assertTrue((shared / "SKILL.md").is_file())
+            manifest2 = json.loads(
+                (shared / ".compmaster-managed.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest2["clients"], ["hermes"])
+
+            un_hermes = setup_clients.uninstall_clients(
+                ["hermes"],
+                config_overrides=cfg_overrides,
+                remove_skill=True,
+                skill_overrides=skill_overrides,
+            )
+            self.assertEqual(
+                un_hermes["clients"]["hermes"]["skillSync"]["status"], "REMOVED"
+            )
+            self.assertFalse((shared / "SKILL.md").exists())
+            self.assertFalse((shared / ".compmaster-managed.json").exists())
+
+    def test_harness_and_ntfs_integrity_regressions(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+
+            (tmp / "pythonw.exe").write_bytes(b"")
+            (tmp / "python.exe").write_bytes(b"")
+            self.assertEqual(
+                setup_clients._resolve_stdio_python(str(tmp / "pythonw.exe")),
+                str(tmp / "python.exe"),
+            )
+
+            with mock.patch.dict(os.environ, {"DSH_HOME": ""}, clear=False):
+                self.assertEqual(
+                    setup_clients.default_client_paths(home=tmp)["dsh"],
+                    tmp / ".dsh" / "cordis.patch.yml",
+                )
+            custom_dsh = tmp / "custom-dsh"
+            with mock.patch.dict(os.environ, {"DSH_HOME": str(custom_dsh)}, clear=False):
+                self.assertEqual(
+                    setup_clients.default_client_paths(home=tmp)["dsh"],
+                    custom_dsh / "cordis.patch.yml",
+                )
+
+            block = setup_clients._build_dsh_block(
+                {
+                    "command": "python.exe",
+                    "args": ["-m", "cm_mcp", "serve"],
+                    "env": {"PYTHONPATH": str(ROOT)},
+                }
+            )
+            for marker in ("- insert:", "id: mcp-compmaster", "cwd:"):
+                self.assertIn(marker, block)
+
+            bin_root = tmp / "repo"
+            engine = (
+                bin_root
+                / "engine"
+                / "CmEngine"
+                / "bin"
+                / "Release"
+                / "net9.0-windows"
+                / "CmEngine.exe"
+            )
+            guard = (
+                bin_root
+                / "engine"
+                / "CmGuard"
+                / "bin"
+                / "Release"
+                / "net9.0-windows"
+                / "CmGuard.exe"
+            )
+            tray = (
+                bin_root
+                / "engine"
+                / "CmTray"
+                / "bin"
+                / "Release"
+                / "net9.0-windows"
+                / "CmTray.exe"
+            )
+            for exe in (engine, guard, tray):
+                exe.parent.mkdir(parents=True, exist_ok=True)
+                exe.write_bytes(b"")
+
+            low_proc = mock.Mock(
+                stdout="Mandatory Label\\Low Mandatory Level:(I)(NW)",
+                stderr="",
+                returncode=0,
+            )
+            with (
+                mock.patch.object(lifecycle, "get_guard_path", return_value=guard),
+                mock.patch.object(lifecycle, "get_tray_path", return_value=tray),
+                mock.patch.object(setup_clients.subprocess, "run", return_value=low_proc),
+            ):
+                low = setup_clients.check_binary_integrity_labels(bin_root)
+            self.assertIs(low["ok"], False)
+            self.assertTrue(low["lowIntegrityBinaries"])
+            self.assertIn(str(engine), low["lowIntegrityBinaries"])
+            self.assertIn("/setintegritylevel Medium", low["remediation"])
+
+            med_proc = mock.Mock(
+                stdout="Mandatory Label\\Medium Mandatory Level:(I)(NW)",
+                stderr="",
+                returncode=0,
+            )
+            with (
+                mock.patch.object(lifecycle, "get_guard_path", return_value=guard),
+                mock.patch.object(lifecycle, "get_tray_path", return_value=tray),
+                mock.patch.object(setup_clients.subprocess, "run", return_value=med_proc),
+            ):
+                med = setup_clients.check_binary_integrity_labels(bin_root)
+            self.assertIs(med["ok"], True)
+            self.assertEqual(med["lowIntegrityBinaries"], [])
+
+            class _FakeProc:
+                pid = 424242
+                returncode = 3762504530
+                stdout = None
+
+                def poll(self) -> int:
+                    return 3762504530
+
+            state = tmp / "state"
+            state.mkdir()
+            low_report = {
+                "supported": True,
+                "ok": False,
+                "lowIntegrityBinaries": [str(guard), str(engine)],
+                "remediation": "icacls ... /setintegritylevel Medium",
+            }
+            with (
+                mock.patch.object(lifecycle, "resolve_active_state_dir", return_value=state),
+                mock.patch.object(lifecycle, "_ping_daemon", return_value=None),
+                mock.patch.object(lifecycle.cm, "get_engine_path", return_value=engine),
+                mock.patch.object(lifecycle, "get_guard_path", return_value=guard),
+                mock.patch.object(lifecycle, "get_tray_path", return_value=tray),
+                mock.patch.object(
+                    lifecycle.subprocess, "Popen", return_value=_FakeProc()
+                ),
+                mock.patch.object(lifecycle, "_binary_has_low_integrity_label", return_value=True),
+                mock.patch.object(
+                    setup_clients, "check_binary_integrity_labels", return_value=low_report
+                ),
+                mock.patch.object(lifecycle, "_OWNED_GUARD_PROC", None),
+                mock.patch.object(lifecycle, "_OWNED_STATE_DIR", None),
+            ):
+                res = lifecycle.ensure_desktop_daemon(
+                    state, root_dir=bin_root, startup_timeout_s=0.5
+                )
+            self.assertIs(res.get("ok"), False)
+            self.assertEqual(res.get("status"), "BOOTSTRAP_EXITED")
+            self.assertEqual(res.get("returncode"), 3762504530)
+            self.assertIs(res.get("lowIntegrityDetected"), True)
+            self.assertIn("icacls", res.get("detail", ""))
+            self.assertIn("/setintegritylevel Medium", res.get("detail", ""))
+
+    def test_http_sync_skills_auth_validation_and_worm_audit(self) -> None:
+        with _ControlCenterHarness() as h:
+            code, _hdrs, _raw = h.request("POST", "/api/clients/sync-skills", payload={})
+            self.assertEqual(code, 401)
+            code, _hdrs, _raw = h.request(
+                "POST",
+                "/api/clients/sync-skills",
+                headers=h.session_headers(csrf=False),
+                payload={},
+            )
+            self.assertEqual(code, 403)
+
+            with (
+                mock.patch.object(
+                    control_center,
+                    "sync_skills",
+                    return_value={
+                        "ok": True,
+                        "clients": {"opencode": {"status": "SYNCED"}},
+                    },
+                ) as sync_mock,
+                mock.patch.object(
+                    control_center,
+                    "run_doctor",
+                    return_value={"ok": True, "binaries": {}, "clients": {}},
+                ),
+            ):
+                code, _hdrs, raw = h.request(
+                    "POST",
+                    "/api/clients/sync-skills",
+                    headers=h.session_headers(),
+                    payload={"client": "not-a-real-client"},
+                )
+                self.assertEqual(code, 400, raw)
+                err = _json(raw)
+                self.assertEqual(err.get("error"), "INVALID_CLIENT")
+                self.assertEqual(err.get("status"), "INVALID_CLIENT")
+                self.assertEqual(len(err.get("supportedClients") or []), 16)
+                sync_mock.assert_not_called()
+
+                code, _hdrs, raw = h.request(
+                    "POST",
+                    "/api/clients/sync-skills",
+                    headers=h.session_headers(),
+                    payload={"client": "opencode"},
+                )
+                self.assertEqual(code, 200, raw)
+                body = _json(raw)
+                self.assertIs(body.get("ok"), True)
+                self.assertEqual(body.get("sync", {}).get("ok"), True)
+                sync_mock.assert_called_once_with(["opencode"])
+
+            rows = WormAuditLog(h.sd).list_recent(limit=100)
+            sync_rows = [r for r in rows if r.get("action") == "sync_mcp_skills"]
+            self.assertEqual(len(sync_rows), 1, rows)
+            row = sync_rows[0]
+            self.assertEqual(row.get("level"), "L1")
+            self.assertEqual(row.get("actor"), "control_center_ui")
+            self.assertEqual(row.get("target"), "opencode")
+            self.assertEqual(row.get("status"), "SYNCED")
+
+
 def _zip_bytes(members: dict[str, bytes | str]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -792,7 +1157,7 @@ class TestV300Updater(unittest.TestCase):
             )
             self.assertEqual(code, 200)
             status = _json(raw)
-            self.assertEqual(status.get("currentVersion"), "3.0.0")
+            self.assertEqual(status.get("currentVersion"), "3.0.1")
             self.assertIn(status.get("status"), {"NEVER_CHECKED", "UP_TO_DATE", "UPDATE_AVAILABLE"})
 
             # POST check requires auth + CSRF and uses the mocked fetcher result (no network).
@@ -808,9 +1173,9 @@ class TestV300Updater(unittest.TestCase):
             fake_check = {
                 "ok": True,
                 "status": "UP_TO_DATE",
-                "currentVersion": "3.0.0",
-                "latestVersion": "3.0.0",
-                "latestTag": "v3.0.0",
+                "currentVersion": "3.0.1",
+                "latestVersion": "3.0.1",
+                "latestTag": "v3.0.1",
                 "updateAvailable": False,
                 "releaseUrl": updater.GITHUB_RELEASES_URL,
                 "publishedAt": "",

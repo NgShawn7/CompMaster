@@ -1055,6 +1055,26 @@ def _rollback(root_dir: Path, backup_dir: Path) -> None:
         pass
 
 
+def sync_skills_after_update(state_dir: Path, root_dir: Path) -> None:
+    try:
+        python_exe = sys.executable
+        env = dict(os.environ)
+        env["CM_STATE_DIR"] = str(state_dir)
+        env["PYTHONPATH"] = f"{root_dir}{os.pathsep}{env.get('PYTHONPATH', '')}".rstrip(os.pathsep)
+        subprocess.run(
+            [python_exe, "-m", "cm_mcp", "sync-skills", "--clients", "configured"],
+            cwd=str(root_dir),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+            creationflags=(CREATE_NO_WINDOW if os.name == "nt" else 0),
+        )
+    except Exception:
+        pass
+
+
 def restart_services(state_dir: Path, root_dir: Path, port: int) -> None:
     env = dict(os.environ)
     env["CM_STATE_DIR"] = str(state_dir)
@@ -1180,6 +1200,7 @@ def main() -> int:
         except Exception as exc:
             _rollback(root_dir, backup_dir)
             return _finish(False, "APPLY_FAILED_ROLLED_BACK", str(exc), rolled_back=True)
+        sync_skills_after_update(state_dir, root_dir)
         restart_services(state_dir, root_dir, int(args.port))
         return _finish(True, "UPDATED")
     except Exception as exc:

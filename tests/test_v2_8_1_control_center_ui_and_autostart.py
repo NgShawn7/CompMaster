@@ -200,7 +200,7 @@ class TestV281Autostart(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}")
-        self.assertIn("3.0.0", proc.stdout or "")
+        self.assertIn("3.0.1", proc.stdout or "")
 
 
 class TestV281ControlCenterAPIs(unittest.TestCase):

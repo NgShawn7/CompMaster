@@ -27,6 +27,7 @@ from cm_mcp.setup_clients import (
     CLIENT_DISPLAY_META,
     install_clients,
     run_doctor,
+    sync_skills,
     uninstall_clients,
 )
 from cm_mcp.transports.http_local import is_allowed_origin
@@ -577,6 +578,12 @@ _CC_I18N: Dict[str, Dict[str, str]] = {
         "mcpCategoryIde": "IDE",
         "mcpCategoryAgent": "Agent",
         "mcpCategoryDesktop": "Desktop",
+        "btnSyncSkills": "Sync Skills",
+        "toastSkillsSynced": "Skills synced.",
+        "skillStatusSynced": "Skill synced",
+        "skillStatusOutdated": "Skill outdated",
+        "skillStatusMissing": "Skill missing",
+        "skillStatusModified": "Skill modified",
         "softwareUpdatesTitle": "Software Updates",
         "softwareUpdatesDesc": "Check GitHub Releases for a signed, SHA-256 verified update. Git checkouts stay read-only.",
         "updCurrentVersion": "Current version",
@@ -983,6 +990,12 @@ _CC_I18N: Dict[str, Dict[str, str]] = {
         "mcpCategoryIde": "IDE",
         "mcpCategoryAgent": "Agent",
         "mcpCategoryDesktop": "Desktop",
+        "btnSyncSkills": "Đồng bộ kỹ năng",
+        "toastSkillsSynced": "Đã đồng bộ kỹ năng.",
+        "skillStatusSynced": "Kỹ năng đã đồng bộ",
+        "skillStatusOutdated": "Kỹ năng đã cũ",
+        "skillStatusMissing": "Thiếu kỹ năng",
+        "skillStatusModified": "Kỹ năng đã chỉnh sửa",
         "softwareUpdatesTitle": "Cập nhật phần mềm",
         "softwareUpdatesDesc": "Kiểm tra GitHub Releases cho bản cập nhật đã ký và xác minh SHA-256. Bản kéo từ Git luôn được bảo vệ chỉ đọc.",
         "updCurrentVersion": "Phiên bản hiện tại",
@@ -1389,6 +1402,12 @@ _CC_I18N: Dict[str, Dict[str, str]] = {
         "mcpCategoryIde": "IDE",
         "mcpCategoryAgent": "Agent",
         "mcpCategoryDesktop": "Desktop",
+        "btnSyncSkills": "同步技能",
+        "toastSkillsSynced": "技能已同步。",
+        "skillStatusSynced": "技能已同步",
+        "skillStatusOutdated": "技能已过期",
+        "skillStatusMissing": "技能缺失",
+        "skillStatusModified": "技能已修改",
         "softwareUpdatesTitle": "软件更新",
         "softwareUpdatesDesc": "在 GitHub Releases 检查经过签名和 SHA-256 验证的更新。Git 检出始终保持只读。",
         "updCurrentVersion": "当前版本",
@@ -1673,7 +1692,17 @@ def _sanitize_doctor_summary(raw: Any) -> Dict[str, Any]:
     bins = data.get("binaries") if isinstance(data.get("binaries"), dict) else {}
     chrome = data.get("chromeNativeHost") if isinstance(data.get("chromeNativeHost"), dict) else {}
     grounding = data.get("groundingVlm") if isinstance(data.get("groundingVlm"), dict) else {}
-    clients_raw = data.get("clients") if isinstance(data.get("clients"), dict) else {}
+    raw_clients = data.get("clients")
+    if isinstance(raw_clients, dict):
+        clients_raw = raw_clients
+    elif isinstance(raw_clients, list):
+        clients_raw = {
+            str(item.get("name")): item
+            for item in raw_clients
+            if isinstance(item, dict) and item.get("name")
+        }
+    else:
+        clients_raw = {}
     merged_names = sorted({*clients_raw.keys(), *ALL_CLIENT_NAMES})
     clients: List[Dict[str, Any]] = []
     for name in merged_names:
@@ -1683,6 +1712,16 @@ def _sanitize_doctor_summary(raw: Any) -> Dict[str, Any]:
         detected = detected_raw if isinstance(detected_raw, bool) else bool(info.get("configExists"))
         configured_raw = info.get("configured")
         configured = configured_raw if isinstance(configured_raw, bool) else False
+        skill_sync_info = info.get("skillSync") if isinstance(info.get("skillSync"), dict) else {}
+        if skill_sync_info:
+            skill_supported = bool(skill_sync_info.get("supported", False))
+            skill_status = str(skill_sync_info.get("status") or "unsupported")
+        elif "skillSupported" in info or "skillStatus" in info:
+            skill_supported = bool(info.get("skillSupported", False))
+            skill_status = str(info.get("skillStatus") or "unsupported")
+        else:
+            skill_supported = False
+            skill_status = "unsupported"
         clients.append(
             {
                 "name": str(name),
@@ -1692,6 +1731,8 @@ def _sanitize_doctor_summary(raw: Any) -> Dict[str, Any]:
                 "detected": detected,
                 "configured": configured,
                 "configExists": bool(info.get("configExists")),
+                "skillSupported": skill_supported,
+                "skillStatus": skill_status,
             }
         )
     return {
@@ -1719,6 +1760,32 @@ def _sanitize_doctor_summary(raw: Any) -> Dict[str, Any]:
     }
 
 
+def _summarize_skill_status(doctor_summary: Dict[str, Any]) -> Tuple[bool, str]:
+    clients = doctor_summary.get("clients")
+    if not isinstance(clients, list):
+        return False, "unsupported"
+    supported = [
+        c for c in clients
+        if isinstance(c, dict) and bool(c.get("skillSupported"))
+    ]
+    if not supported:
+        return False, "unsupported"
+    preferred = next((c for c in supported if c.get("configured")), None) or supported[0]
+    return True, str(preferred.get("skillStatus") or "unsupported")
+
+
+def _summarize_binary_integrity(raw: Any) -> Dict[str, Any]:
+    data = raw if isinstance(raw, dict) else {}
+    low = data.get("lowIntegrityBinaries")
+    low_list = [str(p) for p in low] if isinstance(low, list) else []
+    return {
+        "supported": bool(data.get("supported", False)),
+        "ok": bool(data.get("ok", True)),
+        "lowIntegrityBinaries": low_list,
+        "remediation": str(data.get("remediation") or ""),
+    }
+
+
 def collect_system_diagnostics(state_dir: Path) -> Dict[str, Any]:
     """Read-only system diagnostics with no secrets, tokens or private keys exposed."""
     sd = Path(state_dir)
@@ -1736,6 +1803,8 @@ def collect_system_diagnostics(state_dir: Path) -> Dict[str, Any]:
         doctor_raw = run_doctor()
     except Exception:
         doctor_raw = {}
+    doctor_summary = _sanitize_doctor_summary(doctor_raw)
+    skill_supported, skill_status = _summarize_skill_status(doctor_summary)
     return {
         "ok": True,
         "version": __version__,
@@ -1743,7 +1812,12 @@ def collect_system_diagnostics(state_dir: Path) -> Dict[str, Any]:
         "stateDir": str(sd),
         "systemLocked": bool(get_system_profile_path().exists()),
         "autostart": autostart_info,
-        "doctor": _sanitize_doctor_summary(doctor_raw),
+        "doctor": doctor_summary,
+        "skillSupported": skill_supported,
+        "skillStatus": skill_status,
+        "binaryIntegrity": _summarize_binary_integrity(
+            doctor_raw.get("binaryIntegrity") if isinstance(doctor_raw, dict) else None
+        ),
         "pip": _collect_pip_diagnostics(sd),
         "wormStatus": _collect_worm_status(sd),
         "uiSettings": _ui_settings_payload(sd),
@@ -2714,9 +2788,12 @@ def _render_control_center_html(csrf_token: str) -> str:
       <div class="card mb-16">
         <div class="card-head">
           <h2 class="card-title" data-i18n="mcpAppsTitle">MCP Applications</h2>
-          <div class="seg" id="mcpFilterSeg" role="group" aria-label="Filter MCP applications" data-i18n-aria-label="mcpFilterAria">
-            <button type="button" id="btnMcpFilterDetected" data-mcp-filter="detected" aria-pressed="true">Detected on device</button>
-            <button type="button" id="btnMcpFilterAll" data-mcp-filter="all" aria-pressed="false">All (16)</button>
+          <div class="toolbar">
+            <div class="seg" id="mcpFilterSeg" role="group" aria-label="Filter MCP applications" data-i18n-aria-label="mcpFilterAria">
+              <button type="button" id="btnMcpFilterDetected" data-mcp-filter="detected" aria-pressed="true">Detected on device</button>
+              <button type="button" id="btnMcpFilterAll" data-mcp-filter="all" aria-pressed="false">All (16)</button>
+            </div>
+            <button type="button" id="btnSyncSkills" class="btn btn-sm" data-i18n="btnSyncSkills" title="Sync Skills">Sync Skills</button>
           </div>
         </div>
         <p class="card-desc" data-i18n="mcpAppsDesc">Install or remove CompMaster with one click for each local MCP harness.</p>
@@ -4292,10 +4369,23 @@ var I18N = __I18N_JSON__;
       var actionBtn = c.configured
         ? '<button type="button" class="btn btn-sm" data-client-remove="' + esc(name) + '">' + esc(t('btnRemove')) + '</button>'
         : '<button type="button" class="btn btn-sm btn-primary" data-client-install="' + esc(name) + '">' + esc(t('btnInstall')) + '</button>';
+      var skillSub = '';
+      if (c.skillSupported && c.configured) {
+        var skillKeyMap = {
+          synced: 'skillStatusSynced',
+          outdated: 'skillStatusOutdated',
+          missing: 'skillStatusMissing',
+          custom_modified: 'skillStatusModified'
+        };
+        var skillKey = skillKeyMap[String(c.skillStatus || '')];
+        if (skillKey) {
+          skillSub = '<div class="muted-text" data-skill-status="' + esc(String(c.skillStatus || '')) + '">' + esc(t(skillKey)) + '</div>';
+        }
+      }
       return '<tr>' +
         '<td><strong>' + esc(disp) + '</strong><div class="muted-text">' + esc(categoryLabel(cat)) + ' · ' + esc(name) + '</div></td>' +
         '<td class="mono">' + esc(fmt) + '</td>' +
-        '<td><span class="badge ' + stCls + '">' + esc(t(stKey)) + '</span></td>' +
+        '<td><span class="badge ' + stCls + '">' + esc(t(stKey)) + '</span>' + skillSub + '</td>' +
         '<td>' + actionBtn + '</td>' +
       '</tr>';
     }).join('');
@@ -4327,6 +4417,15 @@ var I18N = __I18N_JSON__;
       showToast(t(isInstall ? 'toastClientInstalled' : 'toastClientRemoved', { client: disp }));
     }
     await fetchSystem();
+  }
+
+  async function syncMcpSkills() {
+    var btn = $('btnSyncSkills');
+    if (btn) btn.disabled = true;
+    var d = await apiPost('/api/clients/sync-skills', {}, { refreshState: false });
+    if (d && d.ok) showToast(t('toastSkillsSynced'));
+    await fetchSystem();
+    if (btn) btn.disabled = false;
   }
 
   function normalizeCheckedMs(checkedAt) {
@@ -4621,6 +4720,7 @@ var I18N = __I18N_JSON__;
       mcpClientFilter = 'all';
       renderMcpClients();
     });
+    $('btnSyncSkills').addEventListener('click', syncMcpSkills);
     $('chkAutoCheck').addEventListener('change', function () {
       updateUpdateConfig({ autoCheckUpdates: !!$('chkAutoCheck').checked });
     });
@@ -5631,6 +5731,56 @@ def create_control_center_server(
                 )
                 return
 
+            if path == "/api/clients/sync-skills":
+                raw_client = body.get("client")
+                client_arg: Any = "configured"
+                if raw_client is not None and str(raw_client).strip() != "":
+                    client = str(raw_client).strip().lower()
+                    if client not in ALL_CLIENT_NAMES:
+                        self._send_json(
+                            400,
+                            {
+                                "ok": False,
+                                "error": "INVALID_CLIENT",
+                                "status": "INVALID_CLIENT",
+                                "detail": f"Unknown client '{client}'.",
+                                "supportedClients": list(ALL_CLIENT_NAMES),
+                            },
+                        )
+                        return
+                    client_arg = [client]
+                is_tray = self._has_valid_tray_auth()
+                actor = "tray_ui" if is_tray else "control_center_ui"
+                try:
+                    sync_res = sync_skills(client_arg)
+                    if not isinstance(sync_res, dict):
+                        sync_res = {"ok": False, "status": "INVALID_RESULT"}
+                except Exception as exc:
+                    sync_res = {
+                        "ok": False,
+                        "status": "SKILL_SYNC_FAILED",
+                        "detail": str(exc)[:240],
+                    }
+                ok = bool(sync_res.get("ok", False))
+                target = "configured" if client_arg == "configured" else ",".join(client_arg)
+                audit.append(
+                    "L1",
+                    actor,
+                    target,
+                    "sync_mcp_skills",
+                    "SYNCED" if ok else str(sync_res.get("status") or "FAILED"),
+                    {"ok": ok},
+                )
+                try:
+                    refreshed = _sanitize_doctor_summary(run_doctor()).get("clients", [])
+                except Exception:
+                    refreshed = []
+                self._send_json(
+                    200 if ok else 500,
+                    {"ok": ok, "sync": sync_res, "clients": refreshed},
+                )
+                return
+
             if path in {"/api/clients/install", "/api/clients/uninstall"}:
                 client = str(body.get("client") or "").strip().lower()
                 if client not in ALL_CLIENT_NAMES:
@@ -5651,9 +5801,19 @@ def create_control_center_server(
                 action = "install_mcp_client" if is_install else "uninstall_mcp_client"
                 try:
                     if is_install:
-                        res = install_clients([client])
+                        if "syncSkill" in body:
+                            res = install_clients(
+                                [client], sync_skill=bool(body.get("syncSkill", True))
+                            )
+                        else:
+                            res = install_clients([client])
                     else:
-                        res = uninstall_clients([client])
+                        if "removeSkill" in body:
+                            res = uninstall_clients(
+                                [client], remove_skill=bool(body.get("removeSkill", True))
+                            )
+                        else:
+                            res = uninstall_clients([client])
                     if not isinstance(res, dict):
                         res = {"ok": False, "status": "INVALID_RESULT"}
                 except Exception as exc:

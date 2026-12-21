@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CompMaster Bridge",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "CompMaster Bridge for Chrome Extension automation",
   "permissions": [
     "debugger",

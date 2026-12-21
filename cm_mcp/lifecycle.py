@@ -267,9 +267,31 @@ def _read_guard_ready(proc: subprocess.Popen[Any], ready_queue: "queue.Queue[str
         info = json.loads(line)
         if isinstance(info, dict) and str(info.get("status") or "") == "GUARD_READY":
             guard_ready = info
-    except (json.JSONDecodeError, ValueError):
+    except Exception:
         pass
     return guard_ready
+
+
+def _binary_has_low_integrity_label(exe_path: Path) -> bool:
+    """Fast check whether a Windows binary carries an NTFS Low Mandatory Level label."""
+    if os.name != "nt":
+        return False
+    try:
+        p = Path(exe_path)
+        if not p.exists():
+            return False
+        proc = subprocess.run(
+            ["icacls", str(p)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=2,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        out = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+        return "low mandatory level" in out.lower()
+    except Exception:
+        return False
 
 
 def ensure_desktop_daemon(
@@ -365,13 +387,32 @@ def ensure_desktop_daemon(
         if not guard_ready:
             guard_ready = _read_guard_ready(proc, ready_queue)
         if proc.poll() is not None:
-            return {
+            rc = proc.returncode if proc.returncode is not None else -1
+            low_bins = [
+                str(exe)
+                for exe in (guard_exe, engine_exe)
+                if _binary_has_low_integrity_label(exe)
+            ]
+            result: Dict[str, Any] = {
                 "ok": False,
                 "status": "BOOTSTRAP_EXITED",
                 "stateDir": str(eff_state_dir),
                 "returncode": proc.returncode,
                 "detail": f"CmGuard exited early with code {proc.returncode}.",
             }
+            if low_bins:
+                fix = " ; ".join(
+                    f'icacls "{path}" /setintegritylevel Medium' for path in low_bins
+                )
+                result["lowIntegrityDetected"] = True
+                result["lowIntegrityBinaries"] = low_bins
+                result["detail"] = (
+                    f"CmGuard exited early with code {rc} (0x{rc & 0xFFFFFFFF:08X}). "
+                    "Windows blocked execution because the binary has an NTFS Low Mandatory Level "
+                    "integrity label (common after extracting from an untrusted archive or sandbox). "
+                    f"Run {fix} to restore Medium integrity, then retry."
+                )
+            return result
         ping_res = _ping_daemon(eff_state_dir, timeout_s=0.35)
         if ping_res is not None:
             if not is_tray_disabled():
