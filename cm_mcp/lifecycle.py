@@ -185,6 +185,130 @@ def unregister_client_lease(state_dir: Path, pid: Optional[int] = None) -> None:
         pass
 
 
+_GENERIC_CLIENT_LABELS = frozenset({"", "stdio", "http", "unknown", "mcp"})
+_GENERIC_WRAPPER_EXES = frozenset(
+    {
+        "python.exe",
+        "pythonw.exe",
+        "cmd.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "conhost.exe",
+        "node.exe",
+        "bun.exe",
+        "uv.exe",
+        "uvx.exe",
+    }
+)
+_FRIENDLY_CLIENT_MAP = {
+    "dsh": "DeepSeek Harness",
+    "deepseek-harness": "DeepSeek Harness",
+    "deepseek harness": "DeepSeek Harness",
+    "dsh-mcp-client": "DeepSeek Harness",
+    "antigravity": "Antigravity",
+    "language_server": "Antigravity",
+    "opencode": "OpenCode",
+    "cursor": "Cursor",
+    "vscode": "VS Code",
+    "visual studio code": "VS Code",
+    "code": "VS Code",
+    "windsurf": "Windsurf",
+    "claude-desktop": "Claude Desktop",
+    "claude-ai": "Claude Desktop",
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "codex-mcp-client": "Codex",
+    "gemini-cli": "Gemini CLI",
+    "gemini": "Gemini CLI",
+    "cline": "Cline",
+    "roo-code": "Roo Code",
+    "goose": "Goose",
+    "hermes": "Hermes Agent",
+    "zed": "Zed",
+    "kiro": "Kiro",
+}
+
+
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * 260),
+    ]
+
+
+def _win32_process_table() -> Dict[int, tuple[int, str]]:
+    """Return {pid: (ppid, exe_name)} via Win32 Toolhelp32 snapshot (stdlib ctypes)."""
+    if os.name != "nt":
+        return {}
+    table: Dict[int, tuple[int, str]] = {}
+    kernel32 = ctypes.windll.kernel32
+    snap = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return {}
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            table[int(entry.th32ProcessID)] = (int(entry.th32ParentProcessID), str(entry.szExeFile or ""))
+            ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
+    except Exception:
+        pass
+    finally:
+        try:
+            kernel32.CloseHandle(snap)
+        except Exception:
+            pass
+    return table
+
+
+def _friendly_client_name(raw_name: str) -> Optional[str]:
+    low = str(raw_name or "").strip().lower()
+    if not low or low in _GENERIC_CLIENT_LABELS:
+        return None
+    stem = low[:-4] if low.endswith(".exe") else low
+    if stem in _FRIENDLY_CLIENT_MAP:
+        return _FRIENDLY_CLIENT_MAP[stem]
+    for key, label in _FRIENDLY_CLIENT_MAP.items():
+        if key in stem:
+            return label
+    return str(raw_name).strip()
+
+
+def _resolve_ancestor_host(pid: int, proc_table: Dict[int, tuple[int, str]]) -> tuple[Optional[str], Optional[str]]:
+    """Walk up up to 5 ancestor processes to identify the host app (e.g. DeepSeek Harness.exe)."""
+    seen = {pid}
+    cur = pid
+    first_parent: Optional[str] = None
+    for _ in range(5):
+        info = proc_table.get(cur)
+        if not info:
+            break
+        ppid, _exe = info
+        if not ppid or ppid in seen:
+            break
+        seen.add(ppid)
+        pinfo = proc_table.get(ppid)
+        if not pinfo:
+            break
+        _, pexe = pinfo
+        if first_parent is None and pexe:
+            first_parent = pexe
+        if pexe and pexe.lower() not in _GENERIC_WRAPPER_EXES:
+            friendly = _friendly_client_name(pexe)
+            return friendly or pexe, pexe
+        cur = ppid
+    return None, first_parent
+
+
 def list_live_client_leases(
     state_dir: Path,
     exclude_pid: Optional[int] = None,
@@ -222,6 +346,23 @@ def list_live_client_leases(
                 live.append({"pid": pid})
         except Exception:
             live.append({"pid": pid})
+
+    if live:
+        proc_table: Optional[Dict[int, tuple[int, str]]] = None
+        for item in live:
+            raw_client = str(item.get("clientInfoName") or item.get("client") or "").strip()
+            display = _friendly_client_name(raw_client)
+            parent_exe = item.get("parentProcess")
+            if display is None or not parent_exe:
+                if proc_table is None:
+                    proc_table = _win32_process_table()
+                host_display, detected_parent = _resolve_ancestor_host(int(item.get("pid") or 0), proc_table)
+                if detected_parent and not parent_exe:
+                    item["parentProcess"] = detected_parent
+                if display is None and host_display:
+                    display = host_display
+            item["displayName"] = display or (raw_client or f"PID {item.get('pid')}")
+            item.setdefault("transport", "stdio" if str(item.get("client") or "").lower() != "http" else "http")
     return live
 
 

@@ -74,6 +74,24 @@ def serve_stdio(
             if not isinstance(msg, dict):
                 send_json_rpc(make_error(None, -32600, "Invalid Request"), stdout_bin)
                 continue
+            if msg.get("method") == "initialize":
+                params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                cinfo = params.get("clientInfo") if isinstance(params.get("clientInfo"), dict) else {}
+                info_name = str(cinfo.get("name") or "").strip()
+                info_ver = str(cinfo.get("version") or "").strip()
+                if info_name:
+                    try:
+                        lifecycle.register_client_lease(
+                            Path(state_dir),
+                            client_name=info_name,
+                            extra={
+                                "transport": "stdio",
+                                "clientInfoName": info_name,
+                                **({"clientInfoVersion": info_ver} if info_ver else {}),
+                            },
+                        )
+                    except Exception:
+                        pass
             resp = server.handle_request(msg)
             if resp is not None:
                 send_json_rpc(resp, stdout_bin)

@@ -500,6 +500,13 @@ _CC_I18N: Dict[str, Dict[str, str]] = {
         "statusEngine": "Engine",
         "statusGuard": "CmGuard",
         "statusClients": "Connected clients",
+        "statusClientsNone": "No active MCP clients",
+        "statusAppPolicy": "App policy",
+        "statusPolicyAllow": "Allow",
+        "statusPolicyAsk": "Ask",
+        "statusPolicyDeny": "Deny",
+        "statusPolicyGrants": "{n} active grant(s)",
+        "statusPolicyPending": "{n} pending",
         "statusAutostart": "Auto-start",
         "statusPip": "PiP",
         "statusEngineRunning": "Running",
@@ -912,6 +919,13 @@ _CC_I18N: Dict[str, Dict[str, str]] = {
         "statusEngine": "Engine",
         "statusGuard": "CmGuard",
         "statusClients": "Client kết nối",
+        "statusClientsNone": "Chưa có client MCP nào kết nối",
+        "statusAppPolicy": "Quyền ứng dụng",
+        "statusPolicyAllow": "Cho phép",
+        "statusPolicyAsk": "Hỏi trước",
+        "statusPolicyDeny": "Chặn mặc định",
+        "statusPolicyGrants": "{n} quyền đang hiệu lực",
+        "statusPolicyPending": "{n} chờ duyệt",
         "statusAutostart": "Tự khởi động",
         "statusPip": "PiP",
         "statusEngineRunning": "Đang chạy",
@@ -1324,6 +1338,13 @@ _CC_I18N: Dict[str, Dict[str, str]] = {
         "statusEngine": "引擎",
         "statusGuard": "CmGuard",
         "statusClients": "已连接客户端",
+        "statusClientsNone": "当前无已连接的 MCP 客户端",
+        "statusAppPolicy": "应用策略",
+        "statusPolicyAllow": "允许",
+        "statusPolicyAsk": "询问",
+        "statusPolicyDeny": "拒绝",
+        "statusPolicyGrants": "{n} 项有效授权",
+        "statusPolicyPending": "{n} 项待处理",
         "statusAutostart": "自动启动",
         "statusPip": "PiP",
         "statusEngineRunning": "运行中",
@@ -1629,9 +1650,16 @@ def collect_skill_studio_state(state_dir: Path) -> Dict[str, Any]:
     }
 
 
-def collect_app_consent_state(state_dir: Path) -> Dict[str, Any]:
+def collect_app_consent_state(state_dir: Path, *, use_ipc: Optional[bool] = None) -> Dict[str, Any]:
     sd = Path(state_dir)
-    raw = app_consent.list_apps_state(sd, ipc_caller=cm._try_ipc)
+    if use_ipc is None:
+        use_ipc = lifecycle._ping_daemon(sd, timeout_s=0.25) is not None
+    ipc_fn = (
+        (lambda s, cmd, payload: cm._try_ipc(s, cmd, payload, timeout_s=0.6))
+        if use_ipc
+        else None
+    )
+    raw = app_consent.list_apps_state(sd, ipc_caller=ipc_fn)
     if not isinstance(raw, dict):
         raw = {}
     app_rules = raw.get("appRules")
@@ -1887,7 +1915,7 @@ def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
         }
 
     try:
-        apps_state = collect_app_consent_state(sd)
+        apps_state = collect_app_consent_state(sd, use_ipc=ping_res is not None)
         app_rules = apps_state.get("appRules") if isinstance(apps_state.get("appRules"), dict) else {}
         grants_list = apps_state.get("grants") if isinstance(apps_state.get("grants"), list) else []
         pending_list = apps_state.get("pending") if isinstance(apps_state.get("pending"), list) else []
@@ -2131,9 +2159,27 @@ def _render_control_center_html(csrf_token: str) -> str:
 
   .status-strip { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:12px; margin-bottom:24px; }
   .status-tile {
-    display:flex; align-items:center; gap:12px; padding:12px; border:1px solid var(--border);
-    border-radius:8px; background:var(--surface); min-width:0;
+    position:relative; display:flex; align-items:center; gap:12px; padding:12px; border:1px solid var(--border);
+    border-radius:8px; background:var(--surface); min-width:0; transition:border-color 0.14s ease;
   }
+  .status-tile.has-popover { cursor:default; }
+  .status-tile.has-popover:hover, .status-tile.has-popover:focus-within { border-color:var(--muted); }
+  .status-popover {
+    position:absolute; left:0; top:calc(100% + 6px); min-width:240px; max-width:320px; z-index:40;
+    padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--elevated);
+    box-shadow:var(--shadow); opacity:0; visibility:hidden; transform:translateY(-4px); pointer-events:none;
+    transition:opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+  }
+  .status-tile.has-popover:hover .status-popover,
+  .status-tile.has-popover:focus-within .status-popover {
+    opacity:1; visibility:visible; transform:translateY(0); pointer-events:auto;
+  }
+  .status-pop-title { font-size:11px; font-weight:600; color:var(--muted); margin-bottom:6px; letter-spacing:0.02em; }
+  .status-pop-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:4px 0; font-size:12px; }
+  .status-pop-row + .status-pop-row { border-top:1px solid var(--border-subtle); }
+  .status-pop-name { display:flex; align-items:center; gap:7px; min-width:0; color:var(--text); font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .status-pop-meta { color:var(--muted); font-size:11px; font-family:var(--mono); flex:none; }
+  .status-pop-empty { font-size:12px; color:var(--muted); padding:2px 0; }
   .status-dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none; }
   .status-dot.ok { background:var(--ok); }
   .status-dot.warn { background:var(--warn); }
@@ -3470,6 +3516,36 @@ var I18N = __I18N_JSON__;
     return false;
   }
 
+  function buildClientsPopoverHtml(clients) {
+    var list = Array.isArray(clients) ? clients : [];
+    var rows = list.length
+      ? list.map(function (item) {
+          var c = item || {};
+          var label = String(c.displayName || c.clientInfoName || c.client || '').trim() || ('PID ' + String(c.pid || '?'));
+          var metaParts = [];
+          if (c.pid) metaParts.push('PID ' + c.pid);
+          if (c.transport) metaParts.push(String(c.transport));
+          return '<div class="status-pop-row"><span class="status-pop-name"><span class="status-dot ok"></span>' + esc(label) + '</span><span class="status-pop-meta">' + esc(metaParts.join(' · ')) + '</span></div>';
+        }).join('')
+      : '<div class="status-pop-empty">' + esc(t('statusClientsNone')) + '</div>';
+    return '<div class="status-popover" role="tooltip"><div class="status-pop-title">' + esc(t('statusClients')) + '</div>' + rows + '</div>';
+  }
+
+  function buildAppPolicyTile(s) {
+    var summary = (s && s.appConsentSummary) ? s.appConsentSummary : {};
+    var defAccess = String(summary.defaultAppAccess || 'allow').toLowerCase();
+    var policyLabel = defAccess === 'deny' ? t('statusPolicyDeny') : (defAccess === 'prompt' ? t('statusPolicyAsk') : t('statusPolicyAllow'));
+    var pending = Number(summary.pendingCount || 0);
+    var grants = Number(summary.activeGrantsCount || 0);
+    var dot = summary.consentTampered ? 'danger' : (pending > 0 ? 'warn' : (defAccess === 'allow' ? 'ok' : 'warn'));
+    var val = pending > 0 ? (policyLabel + ' · ' + t('statusPolicyPending', { n: pending })) : policyLabel;
+    var pop = '<div class="status-popover" role="tooltip"><div class="status-pop-title">' + esc(t('statusAppPolicy')) + '</div>'
+      + '<div class="status-pop-row"><span class="status-pop-name">' + esc(policyLabel) + '</span><span class="status-pop-meta">' + esc(t('statusPolicyGrants', { n: grants })) + '</span></div>'
+      + '<div class="status-pop-row"><span class="status-pop-empty">' + esc(t('statusPolicyPending', { n: pending })) + '</span></div>'
+      + '</div>';
+    return { label: t('statusAppPolicy'), value: val, dot: dot, popover: pop };
+  }
+
   function renderStatusStrip() {
     var box = $('statusStrip');
     if (!box) return;
@@ -3482,15 +3558,18 @@ var I18N = __I18N_JSON__;
     var pipTxt = pip ? (pip.active ? (t('statusOn') + (pip.mode ? ' · ' + pip.mode : '')) : t('statusOff')) : t('statusChecking');
     var pipDot = pip ? (pip.active ? 'ok' : 'off') : 'off';
     var engineVal = s.daemonRunning ? (t('statusEngineRunning') + (s.daemonPid ? ' · PID ' + s.daemonPid : '')) : t('statusWaiting');
+    var activeCount = Number(s.activeClients || (Array.isArray(s.clients) ? s.clients.length : 0));
     var tiles = [
       { label: t('statusEngine'), value: engineVal, dot: s.daemonRunning ? 'ok' : 'off' },
       { label: t('statusGuard'), value: s.guardPid ? ('PID ' + s.guardPid) : t('statusReady'), dot: s.guardPid ? 'ok' : 'off' },
-      { label: t('statusClients'), value: String(Number(s.activeClients || 0)), dot: Number(s.activeClients || 0) > 0 ? 'ok' : 'off' },
-      { label: t('statusAutostart'), value: s.autostartEnabled ? t('statusOn') : t('statusOff'), dot: s.autostartEnabled ? 'ok' : 'off' },
+      { label: t('statusClients'), value: String(activeCount), dot: activeCount > 0 ? 'ok' : 'off', popover: buildClientsPopoverHtml(s.clients) },
+      buildAppPolicyTile(s),
       { label: t('statusPip'), value: pipTxt, dot: pipDot }
     ];
     box.innerHTML = tiles.map(function (tile) {
-      return '<div class="status-tile"><span class="status-dot ' + tile.dot + '"></span><div class="status-body"><div class="status-label">' + esc(tile.label) + '</div><div class="status-value">' + esc(tile.value) + '</div></div></div>';
+      var cls = tile.popover ? 'status-tile has-popover' : 'status-tile';
+      var tab = tile.popover ? ' tabindex="0"' : '';
+      return '<div class="' + cls + '"' + tab + '><span class="status-dot ' + tile.dot + '"></span><div class="status-body"><div class="status-label">' + esc(tile.label) + '</div><div class="status-value">' + esc(tile.value) + '</div></div>' + (tile.popover || '') + '</div>';
     }).join('');
   }
 
