@@ -21,13 +21,13 @@ for _p in (str(ROOT_DIR), str(CLI_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 import policy_profile as pp  # noqa: E402
 from audit_worm import WormAuditLog  # noqa: E402
-from cu_mcp.backends import windows as win_backend  # noqa: E402
+from cm_mcp.backends import windows as win_backend  # noqa: E402
 
 ENGINE_EXE = (
-    ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+    ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 )
 GITHUB_ACTIONS = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
 SECRET_OLD = "SuperSecret#2027!"
@@ -41,10 +41,10 @@ def _clean_env(extra: dict | None = None) -> dict:
         for k, v in os.environ.items()
         if k
         not in {
-            "CU_INPUT_GAP_ENABLED",
-            "CU_INPUT_GAP_QUIET_MS",
-            "CU_INPUT_GAP_MAX_WAIT_MS",
-            "CU_POLICY_PROFILE",
+            "CM_INPUT_GAP_ENABLED",
+            "CM_INPUT_GAP_QUIET_MS",
+            "CM_INPUT_GAP_MAX_WAIT_MS",
+            "CM_POLICY_PROFILE",
         }
     }
     if extra:
@@ -129,7 +129,7 @@ def _parse_payload(payload):
 # Live-test helpers (v2.7 WPF bench + isolated daemon)
 # ---------------------------------------------------------------------------
 def _stop_bench_v27_and_daemon(bench, daemon) -> None:
-    cu._close_cached_pipe()
+    cm._close_cached_pipe()
     if bench is not None:
         try:
             if bench.stdin:
@@ -199,16 +199,16 @@ def _start_bench_v27_and_daemon(state_dir: Path, daemon_env: dict | None = None)
         daemon.kill()
         daemon.wait(timeout=5)
         _stop_bench_v27_and_daemon(bench, None)
-        raise RuntimeError(f"CuEngine daemon failed to start: {daemon_line}")
+        raise RuntimeError(f"CmEngine daemon failed to start: {daemon_line}")
     return bench, ready, daemon
 
 
 def _refresh_snapshot(state_dir: Path, hwnd: str) -> dict:
-    env = cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
+    env = cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
     if not env or not env.get("ok"):
         raise AssertionError(f"snapshot failed: {env}")
     snap = json.loads(env["resultJson"])
-    cu.save_snapshot_and_render(state_dir, snap)
+    cm.save_snapshot_and_render(state_dir, snap)
     return snap
 
 
@@ -261,7 +261,7 @@ def _engine_act(
         "backgroundOnly": bool(background_only),
         "profile": bool(profile),
     }
-    env = cu._try_ipc(state_dir, "act", req)
+    env = cm._try_ipc(state_dir, "act", req)
     if env is None:
         raise AssertionError("engine act returned no IPC response")
     raw = env.get("resultJson") or "{}"
@@ -294,7 +294,7 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
         self.assertTrue(str(esc.get("reason") or "").strip(), res)
 
     def test_selftest_input_gap_passes(self) -> None:
-        self.assertTrue(ENGINE_EXE.exists(), "CuEngine.exe must be built before running tests.")
+        self.assertTrue(ENGINE_EXE.exists(), "CmEngine.exe must be built before running tests.")
         proc = subprocess.run(
             [str(ENGINE_EXE), "selftest-input-gap"],
             capture_output=True,
@@ -362,9 +362,9 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
                 env_sd.mkdir()
                 env_on = _clean_env(
                     {
-                        "CU_INPUT_GAP_ENABLED": "1",
-                        "CU_INPUT_GAP_QUIET_MS": "123",
-                        "CU_INPUT_GAP_MAX_WAIT_MS": "456",
+                        "CM_INPUT_GAP_ENABLED": "1",
+                        "CM_INPUT_GAP_QUIET_MS": "123",
+                        "CM_INPUT_GAP_MAX_WAIT_MS": "456",
                     }
                 )
                 with mock.patch.dict(os.environ, env_on, clear=True):
@@ -382,9 +382,9 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
 
                 env_clamped = _clean_env(
                     {
-                        "CU_INPUT_GAP_ENABLED": "yes",
-                        "CU_INPUT_GAP_QUIET_MS": "99999",
-                        "CU_INPUT_GAP_MAX_WAIT_MS": "1",
+                        "CM_INPUT_GAP_ENABLED": "yes",
+                        "CM_INPUT_GAP_QUIET_MS": "99999",
+                        "CM_INPUT_GAP_MAX_WAIT_MS": "1",
                     }
                 )
                 with mock.patch.dict(os.environ, env_clamped, clear=True):
@@ -400,7 +400,7 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
                         },
                     )
 
-                env_off = _clean_env({"CU_INPUT_GAP_ENABLED": "no"})
+                env_off = _clean_env({"CM_INPUT_GAP_ENABLED": "no"})
                 with mock.patch.dict(os.environ, env_off, clear=True):
                     prof = pp.load_policy_profile(env_sd)
                     self.assertFalse(prof["inputGap"]["enabled"])
@@ -426,9 +426,9 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
             with mock.patch.object(pp, "get_system_profile_path", return_value=sys_prof):
                 env_locked = _clean_env(
                     {
-                        "CU_INPUT_GAP_ENABLED": "0",
-                        "CU_INPUT_GAP_QUIET_MS": "111",
-                        "CU_INPUT_GAP_MAX_WAIT_MS": "222",
+                        "CM_INPUT_GAP_ENABLED": "0",
+                        "CM_INPUT_GAP_QUIET_MS": "111",
+                        "CM_INPUT_GAP_MAX_WAIT_MS": "222",
                     }
                 )
                 with mock.patch.dict(os.environ, env_locked, clear=True):
@@ -483,7 +483,7 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
             sd = Path(td)
             backend = _backend(sd)
             ipc_guard = mock.patch.object(
-                cu, "_try_ipc", side_effect=AssertionError("early return must not send IPC")
+                cm, "_try_ipc", side_effect=AssertionError("early return must not send IPC")
             )
             with ipc_guard:
                 # NO_SNAPSHOT
@@ -547,7 +547,7 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
 
                 # PAUSED_FOR_HUMAN preserves reason_code
                 with mock.patch.object(
-                    cu,
+                    cm,
                     "get_paused_for_human",
                     return_value={"reason_code": "LOGIN", "detail": "Human step required."},
                 ):
@@ -568,7 +568,7 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
 
             # windows.py atomic reject background_only + submit must not execute the action
             with mock.patch.object(
-                cu, "_execute_single_action", side_effect=AssertionError("must reject atomically")
+                cm, "_execute_single_action", side_effect=AssertionError("must reject atomically")
             ):
                 out, err = backend.act(
                     {"ref": "e1", "action": "set_value", "val": "Hello", "submit": True, "background_only": True}
@@ -582,12 +582,12 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
             sd_kill = Path(td) / "kill_state"
             sd_kill.mkdir()
             (sd_kill / "KILL_SWITCH").write_text("{}", encoding="utf-8")
-            kill_res = cu._execute_key_action(
+            kill_res = cm._execute_key_action(
                 sd_kill, WormAuditLog(sd_kill), "Ctrl+S", mode="hotkey", hwnd="0x1"
             )
             self._assert_refused(kill_res, "KILLED_BY_USER")
 
-    def test_cu_status_exposes_input_gap_config(self) -> None:
+    def test_cm_status_exposes_input_gap_config(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             missing_sys = sd / "missing_sys_profile.json"
@@ -627,11 +627,11 @@ class TestV27EffectsAndInputGapUnits(unittest.TestCase):
 @unittest.skipIf(GITHUB_ACTIONS, "live GUI tests are skipped on GitHub Actions")
 @unittest.skipUnless(
     os.name == "nt" and ENGINE_EXE.exists(),
-    "requires Windows desktop session and CuEngine build",
+    "requires Windows desktop session and CmEngine build",
 )
 class TestV27EffectsAndInputGapLive(unittest.TestCase):
     def test_live_verified_effects_across_uia_patterns(self) -> None:
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             bench = daemon = None
@@ -842,7 +842,7 @@ class TestV27EffectsAndInputGapLive(unittest.TestCase):
     def test_live_input_gap_blocks_foreground_but_allows_background_uia(self) -> None:
         if pp.get_system_profile_path().exists():
             self.skipTest("ProgramData policy_profile.json lock present; env InputGap override disabled by design")
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         max_wait_ms = 200
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
@@ -851,9 +851,9 @@ class TestV27EffectsAndInputGapLive(unittest.TestCase):
                 bench, ready, daemon = _start_bench_v27_and_daemon(
                     sd,
                     daemon_env={
-                        "CU_INPUT_GAP_ENABLED": "1",
-                        "CU_INPUT_GAP_QUIET_MS": "1500",
-                        "CU_INPUT_GAP_MAX_WAIT_MS": str(max_wait_ms),
+                        "CM_INPUT_GAP_ENABLED": "1",
+                        "CM_INPUT_GAP_QUIET_MS": "1500",
+                        "CM_INPUT_GAP_MAX_WAIT_MS": str(max_wait_ms),
                     },
                 )
                 hwnd = ready["hwnd"]
@@ -930,7 +930,7 @@ class TestV27EffectsAndInputGapLive(unittest.TestCase):
                         "settleTimeoutMs": 0,
                         "approved": False,
                     }
-                    k_env = cu._try_ipc(sd, "key_act", key_req)
+                    k_env = cm._try_ipc(sd, "key_act", key_req)
                 finally:
                     timer.cancel()
                 self.assertIsNotNone(k_env)

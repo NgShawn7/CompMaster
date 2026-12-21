@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Local-First Computer Use Bridge",
-  "version": "2.8.1",
-  "description": "Local-First Computer Use Bridge for Chrome Extension automation",
+  "name": "CompMaster Bridge",
+  "version": "3.0.0",
+  "description": "CompMaster Bridge for Chrome Extension automation",
   "permissions": [
     "debugger",
     "tabGroups",

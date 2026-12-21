@@ -56,9 +56,9 @@ class TestTokenTelemetry(unittest.TestCase):
     def test_record_summarize_dashboard_and_reset(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
-            ev1 = record_token_event(sd, "mcp", "cu_state", {"include_shell": True}, "<untrusted_ui>Taskbar</untrusted_ui>", True, "OK", 15.2)
-            ev2 = record_token_event(sd, "mcp", "cu_mouse", {"action": "right_click", "x": 1500, "y": 1056}, '{"ok":true}', True, "OK", 11.8)
-            ev3 = record_token_event(sd, "mcp", "cu_skill", {"action": "run", "skill_id": "demo"}, '{"ok":true}', True, "OK", 42.0, result_obj={"ok": True, "stepCount": 3})
+            ev1 = record_token_event(sd, "mcp", "cm_state", {"include_shell": True}, "<untrusted_ui>Taskbar</untrusted_ui>", True, "OK", 15.2)
+            ev2 = record_token_event(sd, "mcp", "cm_mouse", {"action": "right_click", "x": 1500, "y": 1056}, '{"ok":true}', True, "OK", 11.8)
+            ev3 = record_token_event(sd, "mcp", "cm_skill", {"action": "run", "skill_id": "demo"}, '{"ok":true}', True, "OK", 42.0, result_obj={"ok": True, "stepCount": 3})
             self.assertIsNotNone(ev1)
             self.assertIsNotNone(ev2)
             self.assertIsNotNone(ev3)
@@ -71,9 +71,9 @@ class TestTokenTelemetry(unittest.TestCase):
             self.assertGreater(summary["totalTokens"], 0)
             self.assertGreater(summary["totalSavedTokensEst"], 4500)
             self.assertGreater(summary["savingsPct"], 80.0)
-            self.assertIn("cu_state", summary["byTool"])
-            self.assertIn("cu_mouse", summary["byTool"])
-            self.assertIn("cu_skill", summary["byTool"])
+            self.assertIn("cm_state", summary["byTool"])
+            self.assertIn("cm_mouse", summary["byTool"])
+            self.assertIn("cm_skill", summary["byTool"])
 
             dash = render_dashboard_html(sd)
             self.assertTrue(dash["ok"])
@@ -81,7 +81,7 @@ class TestTokenTelemetry(unittest.TestCase):
             self.assertTrue(dash_path.exists())
             html_txt = dash_path.read_text(encoding="utf-8")
             self.assertIn("<svg", html_txt)
-            self.assertIn("cu_state", html_txt)
+            self.assertIn("cm_state", html_txt)
             self.assertNotIn("https://", html_txt)
             self.assertNotIn("http://", html_txt)
 
@@ -89,11 +89,11 @@ class TestTokenTelemetry(unittest.TestCase):
             self.assertTrue(reset_res["ok"])
             self.assertEqual(summarize_metrics(sd)["totalCalls"], 0)
 
-    def test_mcp_cu_metrics_auto_recording_dashboard_and_l2_reset(self) -> None:
+    def test_mcp_cm_metrics_auto_recording_dashboard_and_l2_reset(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             env = dict(os.environ)
-            env["CU_STATE_DIR"] = str(sd)
+            env["CM_STATE_DIR"] = str(sd)
             env["PYTHONUNBUFFERED"] = "1"
             proc = subprocess.Popen(
                 [sys.executable, str(ROOT_DIR / "mcp" / "server.py")],
@@ -106,35 +106,35 @@ class TestTokenTelemetry(unittest.TestCase):
                 _rpc_send(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})
                 _rpc_recv(proc)
 
-                # Calling cu_status records 1 token telemetry event automatically
-                _rpc_send(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cu_status", "arguments": {"auto_start": False}}})
+                # Calling cm_status records 1 token telemetry event automatically
+                _rpc_send(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cm_status", "arguments": {"auto_start": False}}})
                 r2 = _rpc_recv(proc)
                 st = json.loads(r2["result"]["content"][0]["text"])
                 self.assertIn("tokenSummary", st)
 
-                # cu_metrics summary reflects the recorded call
-                _rpc_send(proc, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "cu_metrics", "arguments": {"action": "summary"}}})
+                # cm_metrics summary reflects the recorded call
+                _rpc_send(proc, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "cm_metrics", "arguments": {"action": "summary"}}})
                 r3 = _rpc_recv(proc)
                 m = json.loads(r3["result"]["content"][0]["text"])
                 self.assertTrue(m["ok"])
                 self.assertEqual(m["totalCalls"], 1)
-                self.assertIn("cu_status", m["byTool"])
+                self.assertIn("cm_status", m["byTool"])
 
-                # cu_metrics dashboard generates offline HTML
-                _rpc_send(proc, {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "cu_metrics", "arguments": {"action": "dashboard"}}})
+                # cm_metrics dashboard generates offline HTML
+                _rpc_send(proc, {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "cm_metrics", "arguments": {"action": "dashboard"}}})
                 r4 = _rpc_recv(proc)
                 d = json.loads(r4["result"]["content"][0]["text"])
                 self.assertTrue(d["ok"])
                 self.assertTrue(Path(d["dashboardPath"]).exists())
 
                 # Unapproved reset is gated at L2
-                _rpc_send(proc, {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "cu_metrics", "arguments": {"action": "reset", "approved": False}}})
+                _rpc_send(proc, {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "cm_metrics", "arguments": {"action": "reset", "approved": False}}})
                 r5 = _rpc_recv(proc)
                 self.assertTrue(r5["result"]["isError"])
                 self.assertEqual(json.loads(r5["result"]["content"][0]["text"])["status"], "HALTED_L2_CONFIRM_REQUIRED")
 
                 # Approved reset clears telemetry
-                _rpc_send(proc, {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "cu_metrics", "arguments": {"action": "reset", "approved": True}}})
+                _rpc_send(proc, {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "cm_metrics", "arguments": {"action": "reset", "approved": True}}})
                 r6 = _rpc_recv(proc)
                 self.assertFalse(r6["result"]["isError"])
                 self.assertEqual(json.loads(r6["result"]["content"][0]["text"])["status"], "METRICS_RESET")
@@ -153,11 +153,11 @@ class TestTokenTelemetry(unittest.TestCase):
         self.assertIn("token_dashboard.html", FORBIDDEN_FILENAMES)
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
-            record_token_event(sd, "cli", "cu_state", {}, "hello", True, "OK", 10.0)
+            record_token_event(sd, "cli", "cm_state", {}, "hello", True, "OK", 10.0)
             env = dict(os.environ)
-            env["CU_STATE_DIR"] = str(sd)
+            env["CM_STATE_DIR"] = str(sd)
             proc = subprocess.run(
-                [sys.executable, str(CLI_DIR / "cu.py"), "metrics", "--dashboard"],
+                [sys.executable, str(CLI_DIR / "cm.py"), "metrics", "--dashboard"],
                 capture_output=True,
                 text=True,
                 env=env,

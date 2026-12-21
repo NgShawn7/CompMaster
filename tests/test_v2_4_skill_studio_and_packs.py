@@ -22,8 +22,8 @@ for p in (str(ROOT), str(CLI_DIR)):
         sys.path.insert(0, p)
 
 from audit_worm import WormAuditLog  # noqa: E402
-from cu_mcp.backends.windows import WindowsDesktopBackend  # noqa: E402
-from cu_mcp.control_center import create_control_center_server  # noqa: E402
+from cm_mcp.backends.windows import WindowsDesktopBackend  # noqa: E402
+from cm_mcp.control_center import create_control_center_server  # noqa: E402
 from daemon.skill_compiler import (  # noqa: E402
     SKILL_PACK_SCHEMA_VERSION,
     SkillStore,
@@ -308,8 +308,8 @@ class TestControlCenterSkillStudioHttp(unittest.TestCase):
     def test_end_to_end_record_compile_export_import_and_delete_via_http(self) -> None:
         op1 = self._bootstrap_opener(self.meta1)
         op2 = self._bootstrap_opener(self.meta2)
-        h1 = {"X-CU-CSRF": self.meta1["csrfToken"], "Origin": self.meta1["url"]}
-        h2 = {"X-CU-CSRF": self.meta2["csrfToken"], "Origin": self.meta2["url"]}
+        h1 = {"X-CM-CSRF": self.meta1["csrfToken"], "Origin": self.meta1["url"]}
+        h2 = {"X-CM-CSRF": self.meta2["csrfToken"], "Origin": self.meta2["url"]}
 
         # 1. Start recording via HTTP API
         c_st, _, b_st = _http_req(
@@ -439,12 +439,12 @@ class TestMcpBackendCliAndGuardParity(unittest.TestCase):
             self.assertEqual(res_d["status"], "DELETED")
 
     def test_cli_export_import_and_pre_tool_guard_force_ask(self) -> None:
-        # pre_tool_guard MUST return force_ask for cu skill import
+        # pre_tool_guard MUST return force_ask for cm skill import
         dec = evaluate_pre_tool_use(
             {
                 "toolCall": {
                     "name": "run_command",
-                    "args": {"CommandLine": "cu skill import demo.cuskill.json --approved"},
+                    "args": {"CommandLine": "cm skill import demo.cuskill.json --approved"},
                 },
                 "cwd": str(ROOT),
             }
@@ -458,9 +458,9 @@ class TestMcpBackendCliAndGuardParity(unittest.TestCase):
             sk = compile_skill_from_traces("cli_demo", rec.get_traces_by_ids(tids, include_active=True))
             SkillStore(sd1).save(sk)
 
-            env1 = {**os.environ, "CU_STATE_DIR": str(sd1)}
+            env1 = {**os.environ, "CM_STATE_DIR": str(sd1)}
             p_exp = subprocess.run(
-                [sys.executable, str(CLI_DIR / "cu.py"), "skill", "export", "cli_demo"],
+                [sys.executable, str(CLI_DIR / "cm.py"), "skill", "export", "cli_demo"],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -471,10 +471,10 @@ class TestMcpBackendCliAndGuardParity(unittest.TestCase):
             pack_file = sd2 / "cli_demo.cuskill.json"
             pack_file.write_text(p_exp.stdout, encoding="utf-8")
 
-            env2 = {**os.environ, "CU_STATE_DIR": str(sd2)}
+            env2 = {**os.environ, "CM_STATE_DIR": str(sd2)}
             # Without --approved -> exit 2 IMPORT_CONFIRM_REQUIRED
             p_no = subprocess.run(
-                [sys.executable, str(CLI_DIR / "cu.py"), "skill", "import", str(pack_file)],
+                [sys.executable, str(CLI_DIR / "cm.py"), "skill", "import", str(pack_file)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -486,7 +486,7 @@ class TestMcpBackendCliAndGuardParity(unittest.TestCase):
 
             # With --approved -> exit 0 IMPORTED_SIGNED
             p_ok = subprocess.run(
-                [sys.executable, str(CLI_DIR / "cu.py"), "skill", "import", str(pack_file), "--approved"],
+                [sys.executable, str(CLI_DIR / "cm.py"), "skill", "import", str(pack_file), "--approved"],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

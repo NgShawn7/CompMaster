@@ -20,7 +20,7 @@ if str(CLI_DIR) not in sys.path:
     sys.path.insert(0, str(CLI_DIR))
 
 from audit_worm import WormAuditLog
-import cu
+from cli import cm
 from daemon.skill_compiler import (
     TraceRecorder,
     attempt_heal,
@@ -33,7 +33,7 @@ from hooks.pre_tool_guard import evaluate_pre_tool_use
 from policy import classify_action, normalize_key_combo
 
 
-ENGINE_EXE = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
 
 def _make_signed_browser_env(key: bytes, command: str, payload: dict) -> dict:
@@ -54,7 +54,7 @@ def _make_signed_browser_env(key: bytes, command: str, payload: dict) -> dict:
 
 
 def _start_wpf_and_daemon(state_dir: Path):
-    """Spawn WpfTestBench (selftest-e2e) and CuEngine daemon with clean teardown helper."""
+    """Spawn WpfTestBench (selftest-e2e) and CmEngine daemon with clean teardown helper."""
     state_dir.mkdir(parents=True, exist_ok=True)
     app_proc = subprocess.Popen(
         [str(ENGINE_EXE), "selftest-e2e"],
@@ -85,7 +85,7 @@ def _start_wpf_and_daemon(state_dir: Path):
         daemon_proc.wait(timeout=5)
         app_proc.kill()
         app_proc.wait(timeout=5)
-        raise RuntimeError(f"CuEngine daemon failed to start: {daemon_line}")
+        raise RuntimeError(f"CmEngine daemon failed to start: {daemon_line}")
 
     return app_proc, ready, daemon_proc, daemon_info
 
@@ -176,7 +176,7 @@ class TestKeyboardEngine(unittest.TestCase):
         self.assertEqual(classify_action(normal_win, None, "type_text", "api_key=sk-live1234567890abcdefghij")[0], "L3")
         self.assertEqual(classify_action({"processName": "1Password.exe", "title": "1Password"}, None, "hotkey", "Tab")[0], "L3")
 
-        hw_report = cu._run_engine(["selftest-keyboard"])
+        hw_report = cm._run_engine(["selftest-keyboard"])
         self.assertTrue(hw_report.get("ok"), hw_report)
         self.assertEqual(hw_report.get("inputStructSize"), 40)
         self.assertEqual(hw_report.get("ctrlSInputs"), 4)
@@ -188,7 +188,7 @@ class TestKeyboardEngine(unittest.TestCase):
 
     def test_pre_tool_guard_keyboard_policies_and_bypass_blocking(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            state_dir = Path(td) / ".cu_state"
+            state_dir = Path(td) / ".cm_state"
             (state_dir / "snapshots").mkdir(parents=True)
             (state_dir / "snapshots" / "latest.json").write_text(
                 json.dumps({
@@ -208,23 +208,23 @@ class TestKeyboardEngine(unittest.TestCase):
             batch_l3.write_text(json.dumps([{"key": "Win+Alt+K", "mode": "hotkey"}]), encoding="utf-8")
 
             cases = [
-                (f'cu key "Ctrl+F" --state-dir "{state_dir}"', "allow"),
-                (f'cu key "Ctrl+S" --state-dir "{state_dir}"', "allow"),
-                (f'cu key "Delete" --state-dir "{state_dir}"', "force_ask"),
-                (f'cu key "Alt+F4" --state-dir "{state_dir}"', "force_ask"),
-                (f'cu key "Ctrl+Enter" --state-dir "{state_dir}"', "force_ask"),
-                (f'cu key "Win+R" --state-dir "{state_dir}"', "force_ask"),
-                (f'cu key "Win+Alt+K" --state-dir "{state_dir}"', "deny"),
-                (f'cu key "Ctrl+Alt+Delete" --state-dir "{state_dir}"', "deny"),
-                (f'cu key "sk-live1234567890abcdefghij" --mode type_text --state-dir "{state_dir}"', "deny"),
-                (f'cu key "Tab" --app 1Password --state-dir "{state_dir}"', "deny"),
-                (f'cu act e1 type_text --val "Xin chào" --state-dir "{state_dir}"', "allow"),
-                (f'cu act e1 type_text --val "sk-live1234567890abcdefghij" --state-dir "{state_dir}"', "deny"),
-                (f'cu act e2 hotkey --val "Alt+F4" --state-dir "{state_dir}"', "force_ask"),
-                (f'cu batch "{batch_allow}" --state-dir "{state_dir}"', "allow"),
-                (f'cu batch "{batch_l2}" --state-dir "{state_dir}"', "force_ask"),
-                (f'cu batch "{batch_l3}" --state-dir "{state_dir}"', "deny"),
-                ('engine/CuEngine/bin/Release/net9.0-windows/CuEngine.exe key-act --request-json "{}"', "deny"),
+                (f'cm key "Ctrl+F" --state-dir "{state_dir}"', "allow"),
+                (f'cm key "Ctrl+S" --state-dir "{state_dir}"', "allow"),
+                (f'cm key "Delete" --state-dir "{state_dir}"', "force_ask"),
+                (f'cm key "Alt+F4" --state-dir "{state_dir}"', "force_ask"),
+                (f'cm key "Ctrl+Enter" --state-dir "{state_dir}"', "force_ask"),
+                (f'cm key "Win+R" --state-dir "{state_dir}"', "force_ask"),
+                (f'cm key "Win+Alt+K" --state-dir "{state_dir}"', "deny"),
+                (f'cm key "Ctrl+Alt+Delete" --state-dir "{state_dir}"', "deny"),
+                (f'cm key "sk-live1234567890abcdefghij" --mode type_text --state-dir "{state_dir}"', "deny"),
+                (f'cm key "Tab" --app 1Password --state-dir "{state_dir}"', "deny"),
+                (f'cm act e1 type_text --val "Xin chào" --state-dir "{state_dir}"', "allow"),
+                (f'cm act e1 type_text --val "sk-live1234567890abcdefghij" --state-dir "{state_dir}"', "deny"),
+                (f'cm act e2 hotkey --val "Alt+F4" --state-dir "{state_dir}"', "force_ask"),
+                (f'cm batch "{batch_allow}" --state-dir "{state_dir}"', "allow"),
+                (f'cm batch "{batch_l2}" --state-dir "{state_dir}"', "force_ask"),
+                (f'cm batch "{batch_l3}" --state-dir "{state_dir}"', "deny"),
+                ('engine/CmEngine/bin/Release/net9.0-windows/CmEngine.exe key-act --request-json "{}"', "deny"),
             ]
             for cmd_line, expected_decision in cases:
                 res = evaluate_pre_tool_use({
@@ -234,7 +234,7 @@ class TestKeyboardEngine(unittest.TestCase):
                 self.assertEqual(res.get("decision"), expected_decision, f"Failed for {cmd_line}: {res}")
 
     def test_live_desktop_scancode_unicode_and_latency_e2e(self) -> None:
-        self.assertTrue(ENGINE_EXE.exists(), "CuEngine.exe must be built before running live tests.")
+        self.assertTrue(ENGINE_EXE.exists(), "CmEngine.exe must be built before running live tests.")
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
             app_proc = None
@@ -246,54 +246,54 @@ class TestKeyboardEngine(unittest.TestCase):
                 audit = WormAuditLog(state_dir)
 
                 # Snapshot live WPF window via Named Pipe IPC
-                ipc_snap = cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
+                ipc_snap = cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
                 self.assertIsNotNone(ipc_snap)
                 self.assertTrue(ipc_snap["ok"])
                 snap = json.loads(ipc_snap["resultJson"])
-                cu.save_snapshot_and_render(state_dir, snap)
+                cm.save_snapshot_and_render(state_dir, snap)
 
                 def _status_text() -> str:
-                    ipc_s = cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
+                    ipc_s = cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
                     s = json.loads(ipc_s["resultJson"])
                     el = next((e for e in s["elements"] if e.get("automationId") == "StatusBanner"), None)
                     return str((el or {}).get("name") or "")
 
                 # 1. Ctrl+S ScanCode hotkey
-                r_ctrl_s = cu._execute_key_action(state_dir, audit, "Ctrl+S", mode="hotkey", hwnd=hwnd, settle_timeout_ms=300)
+                r_ctrl_s = cm._execute_key_action(state_dir, audit, "Ctrl+S", mode="hotkey", hwnd=hwnd, settle_timeout_ms=300)
                 self.assertTrue(r_ctrl_s.get("ok"), r_ctrl_s)
                 self.assertEqual(_status_text(), "KeyEvent: Ctrl+S")
 
                 # 2. Alt+Left ExtendedKey + SystemKey hotkey
-                r_alt_left = cu._execute_key_action(state_dir, audit, "Alt+Left", mode="hotkey", hwnd=hwnd, settle_timeout_ms=300)
+                r_alt_left = cm._execute_key_action(state_dir, audit, "Alt+Left", mode="hotkey", hwnd=hwnd, settle_timeout_ms=300)
                 self.assertTrue(r_alt_left.get("ok"), r_alt_left)
                 self.assertEqual(_status_text(), "KeyEvent: Alt+Left")
 
                 # 3. Delete L2 gate -> HALTED without approved, Delete ExtendedKey works with approved=True
-                r_del_blocked = cu._execute_key_action(state_dir, audit, "Delete", mode="press_key", hwnd=hwnd, approved=False)
+                r_del_blocked = cm._execute_key_action(state_dir, audit, "Delete", mode="press_key", hwnd=hwnd, approved=False)
                 self.assertFalse(r_del_blocked.get("ok"))
                 self.assertEqual(r_del_blocked.get("status"), "HALTED_L2_CONFIRM_REQUIRED")
 
-                r_del_ok = cu._execute_key_action(state_dir, audit, "Delete", mode="press_key", hwnd=hwnd, approved=True, settle_timeout_ms=300)
+                r_del_ok = cm._execute_key_action(state_dir, audit, "Delete", mode="press_key", hwnd=hwnd, approved=True, settle_timeout_ms=300)
                 self.assertTrue(r_del_ok.get("ok"), r_del_ok)
                 self.assertEqual(_status_text(), "KeyEvent: Delete")
 
                 # 4. Enter press_key
-                r_enter = cu._execute_key_action(state_dir, audit, "Enter", mode="press_key", hwnd=hwnd, settle_timeout_ms=300)
+                r_enter = cm._execute_key_action(state_dir, audit, "Enter", mode="press_key", hwnd=hwnd, settle_timeout_ms=300)
                 self.assertTrue(r_enter.get("ok"), r_enter)
                 self.assertEqual(_status_text(), "KeyEvent: Enter")
 
                 # 5. Refresh snapshot -> type_text Vietnamese + UTF-16 surrogate Emoji on RecipientInput
-                fresh_snap = json.loads(cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})["resultJson"])
-                cu.save_snapshot_and_render(state_dir, fresh_snap)
+                fresh_snap = json.loads(cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})["resultJson"])
+                cm.save_snapshot_and_render(state_dir, fresh_snap)
                 rec_el = next(e for e in fresh_snap["elements"] if e.get("automationId") == "RecipientInput")
 
                 unicode_payload = "Xin chào Việt Nam 🚀"
-                r_type = cu._execute_single_action(
+                r_type = cm._execute_single_action(
                     state_dir, audit, rec_el["refId"], "type_text", unicode_payload, approved=False, require_fg=False
                 )
                 self.assertTrue(r_type.get("ok"), r_type)
 
-                post_snap = json.loads(cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})["resultJson"])
+                post_snap = json.loads(cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})["resultJson"])
                 rec_after = next(e for e in post_snap["elements"] if e.get("automationId") == "RecipientInput")
                 self.assertEqual(rec_after.get("valuePreview"), unicode_payload)
 
@@ -301,7 +301,7 @@ class TestKeyboardEngine(unittest.TestCase):
                 latencies = []
                 for _ in range(5):
                     t0 = time.perf_counter()
-                    ipc_k = cu._try_ipc(state_dir, "key_act", {
+                    ipc_k = cm._try_ipc(state_dir, "key_act", {
                         "hwnd": hwnd,
                         "expectedPid": pid,
                         "mode": "hotkey",
@@ -341,35 +341,35 @@ class TestKeyboardEngine(unittest.TestCase):
                 pid = int(ready["pid"])
 
                 # Error codes: TEXT_TOO_LONG & INVALID_KEY_SPEC & L3 native rejection
-                ipc_long = cu._try_ipc(state_dir, "key_act", {
+                ipc_long = cm._try_ipc(state_dir, "key_act", {
                     "hwnd": hwnd, "expectedPid": pid, "mode": "type_text", "keysOrText": "a" * 2049,
                 })
                 self.assertEqual(json.loads(ipc_long["resultJson"]).get("status"), "TEXT_TOO_LONG")
 
-                ipc_bad = cu._try_ipc(state_dir, "key_act", {
+                ipc_bad = cm._try_ipc(state_dir, "key_act", {
                     "hwnd": hwnd, "expectedPid": pid, "mode": "hotkey", "keysOrText": "Ctrl+NoSuchKey99",
                 })
                 self.assertEqual(json.loads(ipc_bad["resultJson"]).get("status"), "INVALID_KEY_SPEC")
 
-                ipc_l3 = cu._try_ipc(state_dir, "key_act", {
+                ipc_l3 = cm._try_ipc(state_dir, "key_act", {
                     "hwnd": hwnd, "expectedPid": pid, "mode": "hotkey", "keysOrText": "Win+Alt+K", "approved": True,
                 })
                 self.assertEqual(json.loads(ipc_l3["resultJson"]).get("status"), "DENIED_L3")
 
                 # PiP isolation fence blocks unattached window
-                ipc_pip_start = cu._try_ipc(state_dir, "pip", {"action": "start", "mode": "job_window_fence"})
+                ipc_pip_start = cm._try_ipc(state_dir, "pip", {"action": "start", "mode": "job_window_fence"})
                 self.assertTrue(ipc_pip_start["ok"], ipc_pip_start)
 
-                ipc_pip_blocked = cu._try_ipc(state_dir, "key_act", {
+                ipc_pip_blocked = cm._try_ipc(state_dir, "key_act", {
                     "hwnd": hwnd, "expectedPid": pid, "mode": "hotkey", "keysOrText": "Ctrl+S", "settleTimeoutMs": 0,
                 })
                 self.assertEqual(json.loads(ipc_pip_blocked["resultJson"]).get("status"), "PIP_ISOLATION_VIOLATION")
 
-                cu._try_ipc(state_dir, "pip", {"action": "stop", "killApps": False})
+                cm._try_ipc(state_dir, "pip", {"action": "stop", "killApps": False})
 
                 # Kill-Switch blocks keyboard execution
                 (state_dir / "KILL_SWITCH").write_text("1", encoding="utf-8")
-                ipc_killed = cu._try_ipc(state_dir, "key_act", {
+                ipc_killed = cm._try_ipc(state_dir, "key_act", {
                     "hwnd": hwnd, "expectedPid": pid, "mode": "hotkey", "keysOrText": "Ctrl+S", "settleTimeoutMs": 0,
                 })
                 self.assertEqual(json.loads(ipc_killed["resultJson"]).get("status"), "KILLED_BY_USER")
@@ -391,16 +391,16 @@ class TestKeyboardEngine(unittest.TestCase):
 
                 for recipient_val in ("Alice", "Bob"):
                     # Reset status via Enter first so transition to KeyEvent: Ctrl+S is always a delta
-                    cu._execute_key_action(state_dir, audit, "Enter", mode="press_key", hwnd=hwnd, settle_timeout_ms=150)
+                    cm._execute_key_action(state_dir, audit, "Enter", mode="press_key", hwnd=hwnd, settle_timeout_ms=150)
 
                     rec.start_trace(label=f"save_{recipient_val}")
-                    snap_dict = json.loads(cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})["resultJson"])
-                    cu.save_snapshot_and_render(state_dir, snap_dict)
+                    snap_dict = json.loads(cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})["resultJson"])
+                    cm.save_snapshot_and_render(state_dir, snap_dict)
                     rec_el = next(e for e in snap_dict["elements"] if e.get("automationId") == "RecipientInput")
 
-                    r1 = cu._execute_single_action(state_dir, audit, rec_el["refId"], "set_value", recipient_val, approved=False, require_fg=False)
+                    r1 = cm._execute_single_action(state_dir, audit, rec_el["refId"], "set_value", recipient_val, approved=False, require_fg=False)
                     self.assertTrue(r1.get("ok"), r1)
-                    r2 = cu._execute_key_action(state_dir, audit, "Ctrl+S", mode="hotkey", hwnd=hwnd, settle_timeout_ms=300)
+                    r2 = cm._execute_key_action(state_dir, audit, "Ctrl+S", mode="hotkey", hwnd=hwnd, settle_timeout_ms=300)
                     self.assertTrue(r2.get("ok"), r2)
 
                     ended = rec.end_trace()
@@ -420,22 +420,22 @@ class TestKeyboardEngine(unittest.TestCase):
                 SkillStore(state_dir).save(skill)
 
                 # Reset StatusBanner away from Ctrl+S before replay
-                cu._execute_key_action(state_dir, audit, "Enter", mode="press_key", hwnd=hwnd, settle_timeout_ms=150)
+                cm._execute_key_action(state_dir, audit, "Enter", mode="press_key", hwnd=hwnd, settle_timeout_ms=150)
 
                 replay_res = run_compiled_skill(
                     state_dir=state_dir,
                     skill_id="type_and_ctrl_s",
                     args={"arg_0": "Charlie"},
                     hwnd=hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                 )
                 self.assertTrue(replay_res.get("ok"), replay_res)
                 self.assertEqual(replay_res.get("llmTokens"), 0)
                 self.assertLess(replay_res.get("avgStepMs", 999.0), 100.0)
 
-                final_snap = json.loads(cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})["resultJson"])
+                final_snap = json.loads(cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})["resultJson"])
                 rec_after = next(e for e in final_snap["elements"] if e.get("automationId") == "RecipientInput")
                 banner_after = next(e for e in final_snap["elements"] if e.get("automationId") == "StatusBanner")
                 self.assertEqual(rec_after.get("valuePreview"), "Charlie")
@@ -445,7 +445,7 @@ class TestKeyboardEngine(unittest.TestCase):
                 l2_traces = [
                     {
                         "traceId": f"t_{idx}",
-                        "targetWindow": {"source": "desktop", "processName": "CuEngine.exe", "title": "CuTransferWorkflowApp", "origin": ""},
+                        "targetWindow": {"source": "desktop", "processName": "CmEngine.exe", "title": "CuTransferWorkflowApp", "origin": ""},
                         "steps": [
                             {
                                 "stepIndex": 0,

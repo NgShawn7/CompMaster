@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "desktop": {
+    "compmaster": {
       "command": "python",
-      "args": ["mcp/server.py"],
+      "args": ["-m", "cm_mcp", "serve"],
       "env": {
         "PYTHONUNBUFFERED": "1",
         "PYTHONUTF8": "1"

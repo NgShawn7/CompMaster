@@ -25,6 +25,7 @@ ALLOWED_PLUGIN_JSON_KEYS = {
 }
 
 FORBIDDEN_PATH_PARTS = {
+    ".cm_state",
     ".cu_state",
     "__pycache__",
     ".git",
@@ -33,7 +34,7 @@ FORBIDDEN_PATH_PARTS = {
 }
 
 FORBIDDEN_SUFFIXES = (".pyc", ".pyo", ".sqlite", ".sqlite-wal", ".sqlite-shm", ".tmp")
-FORBIDDEN_FILENAMES = {"session.key", ".env", "worm_anchor.sha256", "daemon_audit.jsonl", "pip_session.json", "policy_profile.json", "watchdog.pid", "daemon.heartbeat", "token_metrics.jsonl", "token_dashboard.html", "control_center.json", "mcp_http.token", "aura_state.json"}
+FORBIDDEN_FILENAMES = {"session.key", ".env", "worm_anchor.sha256", "daemon_audit.jsonl", "pip_session.json", "policy_profile.json", "watchdog.pid", "guard.pid", "daemon.heartbeat", "token_metrics.jsonl", "token_dashboard.html", "control_center.json", "mcp_http.token", "status_overlay.json", "aura_state.json"}
 
 
 def _is_forbidden(rel: Path) -> bool:
@@ -69,34 +70,34 @@ def validate_plugin_package(zip_path: Path) -> Dict[str, Any]:
             "plugin.json",
             "hooks.json",
             "mcp_config.json",
-            "cu.cmd",
+            "cm.cmd",
             "README.md",
             "assets/logo.svg",
             "rules/AGENTS.md",
             "skills/computer-use/SKILL.md",
-            "cli/cu.py",
+            "cli/cm.py",
             "cli/token_telemetry.py",
             "hooks/pre_tool_guard.py",
-            "cu_mcp/__init__.py",
-            "cu_mcp/cli.py",
-            "cu_mcp/control_center.py",
-            "cu_mcp/protocol.py",
-            "cu_mcp/lifecycle.py",
-            "cu_mcp/registry.py",
-            "cu_mcp/resources.py",
-            "cu_mcp/prompts.py",
-            "cu_mcp/setup_clients.py",
-            "cu_mcp/transports/stdio.py",
-            "cu_mcp/transports/http_local.py",
-            "cu_mcp/backends/windows.py",
+            "cm_mcp/__init__.py",
+            "cm_mcp/cli.py",
+            "cm_mcp/control_center.py",
+            "cm_mcp/protocol.py",
+            "cm_mcp/lifecycle.py",
+            "cm_mcp/registry.py",
+            "cm_mcp/resources.py",
+            "cm_mcp/prompts.py",
+            "cm_mcp/setup_clients.py",
+            "cm_mcp/transports/stdio.py",
+            "cm_mcp/transports/http_local.py",
+            "cm_mcp/backends/windows.py",
             "pyproject.toml",
-            "cu-mcp.cmd",
+            "cm-mcp.cmd",
             "mcp/server.py",
             "mcp/bootstrap.py",
             "browser-extension/manifest.json",
-            "engine/CuEngine/bin/Release/net9.0-windows/CuEngine.exe",
-            "engine/CuWatchdog/bin/Release/net9.0-windows/CuWatchdog.exe",
-            "engine/CuTray/bin/Release/net9.0-windows/CuTray.exe",
+            "engine/CmEngine/bin/Release/net9.0-windows/CmEngine.exe",
+            "engine/CmGuard/bin/Release/net9.0-windows/CmGuard.exe",
+            "engine/CmTray/bin/Release/net9.0-windows/CmTray.exe",
         ]
         for req in required:
             if req not in rel_map:
@@ -142,7 +143,7 @@ def validate_plugin_package(zip_path: Path) -> Dict[str, Any]:
 
 def build_plugin_package(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, Any]:
     plugin_meta = json.loads((source_root / "plugin.json").read_text(encoding="utf-8-sig"))
-    name = str(plugin_meta.get("name") or "local-computer-use")
+    name = str(plugin_meta.get("name") or "compmaster")
     version = str(plugin_meta.get("version") or "1.0.0")
     bundle_name = f"{name}-v{version}"
 
@@ -153,13 +154,13 @@ def build_plugin_package(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[st
         shutil.rmtree(stage_dir)
     stage_dir.mkdir(parents=True, exist_ok=True)
 
-    root_files = ["plugin.json", "hooks.json", "mcp_config.json", "cu.cmd", "cu-mcp.cmd", "pyproject.toml", "README.md", "NuGet.Config"]
+    root_files = ["plugin.json", "hooks.json", "mcp_config.json", "cm.cmd", "cm-mcp.cmd", "pyproject.toml", "README.md", "NuGet.Config"]
     for rf in root_files:
         src = source_root / rf
         if src.exists():
             shutil.copy2(src, stage_dir / rf)
 
-    copy_dirs = ["assets", "rules", "skills", "hooks", "cli", "daemon", "cu_mcp", "mcp", "browser-extension", "scripts"]
+    copy_dirs = ["assets", "rules", "skills", "hooks", "cli", "daemon", "cm_mcp", "mcp", "browser-extension", "scripts"]
     for dname in copy_dirs:
         src_dir = source_root / dname
         if not src_dir.exists():
@@ -174,8 +175,8 @@ def build_plugin_package(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[st
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(fpath, dest)
 
-    # Include CuEngine & CuWatchdog C# sources/csproj + Release build binaries (exclude obj/ & bin/Debug)
-    for proj_name in ("CuEngine", "CuWatchdog", "CuTray"):
+    # Include CmEngine & CmGuard C# sources/csproj + Release build binaries (exclude obj/ & bin/Debug)
+    for proj_name in ("CmEngine", "CmGuard", "CmTray"):
         engine_dir = source_root / "engine" / proj_name
         if not engine_dir.exists():
             continue
@@ -229,10 +230,10 @@ def build_plugin_package(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[st
 
 
 def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, Any]:
-    """Build standalone Universal MCP distribution archive (`local-computer-use-mcp-vX.Y.Z.zip`)."""
+    """Build standalone Universal MCP distribution archive (`compmaster-mcp-vX.Y.Z.zip`)."""
     plugin_meta = json.loads((source_root / "plugin.json").read_text(encoding="utf-8-sig"))
     version = str(plugin_meta.get("version") or "2.0.0")
-    bundle_name = f"local-computer-use-mcp-v{version}"
+    bundle_name = f"compmaster-mcp-v{version}"
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -241,12 +242,12 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
         shutil.rmtree(stage_dir)
     stage_dir.mkdir(parents=True, exist_ok=True)
 
-    for rf in ["pyproject.toml", "cu-mcp.cmd", "cu.cmd", "README.md", "NuGet.Config"]:
+    for rf in ["pyproject.toml", "cm-mcp.cmd", "cm.cmd", "README.md", "NuGet.Config"]:
         src = source_root / rf
         if src.exists():
             shutil.copy2(src, stage_dir / rf)
 
-    for dname in ["cu_mcp", "cli", "daemon", "hooks", "mcp", "browser-extension", "scripts"]:
+    for dname in ["cm_mcp", "cli", "daemon", "hooks", "mcp", "browser-extension", "scripts"]:
         src_dir = source_root / dname
         if not src_dir.exists():
             continue
@@ -260,7 +261,7 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(fpath, dest)
 
-    for proj_name in ("CuEngine", "CuWatchdog", "CuTray"):
+    for proj_name in ("CmEngine", "CmGuard", "CmTray"):
         engine_dir = source_root / "engine" / proj_name
         if not engine_dir.exists():
             continue
@@ -316,12 +317,15 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
         rels = {n.split("/", 1)[1] if "/" in n else n for n in names}
         for req in (
             "pyproject.toml",
-            "cu-mcp.cmd",
-            "cu_mcp/cli.py",
-            "cu_mcp/control_center.py",
-            "cu_mcp/protocol.py",
-            "engine/CuEngine/bin/Release/net9.0-windows/CuEngine.exe",
-            "engine/CuTray/bin/Release/net9.0-windows/CuTray.exe",
+            "cm-mcp.cmd",
+            "cm.cmd",
+            "cli/cm.py",
+            "cm_mcp/cli.py",
+            "cm_mcp/control_center.py",
+            "cm_mcp/protocol.py",
+            "engine/CmEngine/bin/Release/net9.0-windows/CmEngine.exe",
+            "engine/CmGuard/bin/Release/net9.0-windows/CmGuard.exe",
+            "engine/CmTray/bin/Release/net9.0-windows/CmTray.exe",
         ):
             if req not in rels:
                 errors.append(f"Missing required standalone MCP file: {req}")
@@ -341,7 +345,7 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Package Local-First Computer Use Antigravity Plugin & Standalone Universal MCP")
+    parser = argparse.ArgumentParser(description="Package CompMaster Antigravity Plugin & Standalone Universal MCP")
     parser.add_argument("--out-dir", default=str(ROOT_DIR / "dist"))
     parser.add_argument("--target", choices=["antigravity", "mcp", "all"], default="antigravity")
     args = parser.parse_args()

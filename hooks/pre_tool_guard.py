@@ -11,31 +11,31 @@ CLI_DIR = ROOT_DIR / "cli"
 if str(CLI_DIR) not in sys.path:
     sys.path.insert(0, str(CLI_DIR))
 
-from policy import classify_action, classify_launch_action, classify_mouse_action, is_l3_sensitive_text, is_watchdog_target
-from policy_profile import load_policy_profile
+from policy import classify_action, classify_launch_action, classify_mouse_action, is_guard_target, is_l3_sensitive_text
+from policy_profile import get_env, load_policy_profile
 
 _VALUE_FLAGS = {"--val", "--app", "--hwnd", "--limit", "--state-dir", "--rect", "--pad", "--max-dim", "--out", "--args", "--name", "--trace-ids", "--min-runs", "--desc", "--mode", "--exe", "--repeat", "--interval-ms", "--tab-id", "--x", "--y", "--end-x", "--end-y", "--delta", "--steps", "--working-dir", "--since-hours", "--ground"}
 _BOOL_FLAGS = {"--approved", "--overwrite", "--require-foreground", "--diff", "--verify", "--vision", "--som", "--kill-apps", "--browser", "--no-activate", "--reset-kill", "--horizontal", "--global", "--include-shell", "--dashboard", "--open", "-h", "--help"}
 _PROTECTED_STATE_RE = re.compile(
-    r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|KILL_SWITCH|PAUSED_FOR_HUMAN|latest\.json|pip_session\.json|app_consent\.json|policy_profile\.json|watchdog\.pid|control_center\.json|mcp_http\.token|snapshots[\\/]|skills[\\/]|traces[\\/]",
+    r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|KILL_SWITCH|PAUSED_FOR_HUMAN|latest\.json|pip_session\.json|app_consent\.json|policy_profile\.json|guard\.pid|watchdog\.pid|status_overlay\.json|aura_state\.json|control_center\.json|mcp_http\.token|snapshots[\\/]|skills[\\/]|traces[\\/]|(?:^|[\\/\s\"'])\.(?:cm_state|cu_state)(?=[\\/\s\"']|$)",
     re.IGNORECASE,
 )
-_WATCHDOG_TAMPER_RE = re.compile(
-    r"\b(taskkill|stop-process|kill|pkill|tskill|suspend|schtasks\s+/delete|schtasks\s+/end|unregister-scheduledtask|disable-scheduledtask|rm|del|remove-item|rename-item|move-item)\b.*\bCuWatchdog\b|"
-    r"\bCuWatchdog\b.*\b(taskkill|stop-process|kill|pkill|tskill|suspend|delete|remove|terminate)\b",
+_GUARD_TAMPER_RE = re.compile(
+    r"\b(taskkill|stop-process|kill|pkill|tskill|suspend|schtasks\s+/delete|schtasks\s+/end|unregister-scheduledtask|disable-scheduledtask|rm|del|remove-item|rename-item|move-item)\b.*\b(?:CmGuard|CuWatchdog)\b|"
+    r"\b(?:CmGuard|CuWatchdog)\b.*\b(taskkill|stop-process|kill|pkill|tskill|suspend|delete|remove|terminate)\b",
     re.IGNORECASE,
 )
 _DIRECT_BYPASS_RE = re.compile(
     r"(session\.key|control_center\.json|mcp_http\.token|"
     r"(?:127\.0\.0\.1|localhost|\[::1\]):(?:38451|38452)\b|"
     r"(?:^|[\\/\s\"'])((?:browser_)?ipc[\\/](?:requests|responses))|"
-    r"(?:^|[\\/\s\"'])CuEngine(?:\.exe)?[\"']?\s+(?:act|key-act|vision-act|capture|replay-step|verify-postcondition|pip|app-consent|app_consent|app-identity|app_identity)\b|"
+    r"(?:^|[\\/\s\"'])(?:CmEngine|CuEngine)(?:\.exe)?[\"']?\s+(?:act|key-act|vision-act|capture|replay-step|verify-postcondition|pip|app-consent|app_consent|app-identity|app_identity)\b|"
     r"\b(?:_execute_single_action|clear_paused_for_human|set_paused_for_human)\b|"
-    r"\b(?:import\s+cu|from\s+cu\s+import)\b|"
+    r"\b(?:import\s+(?:cm|cu)|from\s+(?:cm|cu)\s+import)\b|"
     r"\b(?:from\s+daemon\.(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|import\s+(?:daemon\.)?(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|from\s+(?:skill_compiler|pip_isolation)\s+import)\b)",
     re.IGNORECASE,
 )
-_BINARY_COPY_RENAME_RE = re.compile(r"\b(?:cu\.py|CuEngine\.exe)\b", re.IGNORECASE)
+_BINARY_COPY_RENAME_RE = re.compile(r"\b(?:(?:cm|cu)\.(?:py|cmd)|(?:CmEngine|CuEngine)\.exe)\b", re.IGNORECASE)
 _DOTNET_SAFE_RE = re.compile(r"^\s*dotnet\s+(?:build|publish|test|clean)\b", re.IGNORECASE)
 _WORM_MUTATE_RE = re.compile(
     r"(\b(rm|remove-item|ri|del|erase|rd|rmdir|mv|move|move-item|mi|ren|rename-item|rni|cp|copy|copy-item|xcopy|robocopy|"
@@ -67,14 +67,23 @@ _MAX_SUBSHELL_DEPTH = 5
 
 
 def _get_state_dir(cwd: Optional[str] = None) -> Path:
-    env = os.environ.get("CU_STATE_DIR")
+    env = get_env("CM_STATE_DIR", "CU_STATE_DIR")
     if env:
         return Path(env)
     if cwd:
-        cand = Path(cwd) / ".cu_state"
+        cand = Path(cwd) / ".cm_state"
         if cand.exists():
             return cand
-    return ROOT_DIR / ".cu_state"
+        legacy_cand = Path(cwd) / ".cu_state"
+        if legacy_cand.exists():
+            return legacy_cand
+    primary = ROOT_DIR / ".cm_state"
+    if primary.exists():
+        return primary
+    legacy = ROOT_DIR / ".cu_state"
+    if legacy.exists():
+        return legacy
+    return primary
 
 
 def _tokenize_win_cmd(cmd_line: str) -> List[Tuple[str, bool]]:
@@ -150,11 +159,15 @@ def _split_segments(tokens: List[Tuple[str, bool]]) -> List[List[str]]:
     return segments
 
 
-def _extract_cu_args_from_segment(seg: List[str]) -> Optional[List[str]]:
+def _extract_cm_args_from_segment(seg: List[str]) -> Optional[List[str]]:
     for i, tok in enumerate(seg):
         clean = tok.strip("\"'").lower()
         if (
-            clean in {"cu", "cu.cmd", "cu.py"}
+            clean in {"cm", "cm.cmd", "cm.py", "cu", "cu.cmd", "cu.py"}
+            or clean.endswith("\\cm.py")
+            or clean.endswith("/cm.py")
+            or clean.endswith("\\cm.cmd")
+            or clean.endswith("/cm.cmd")
             or clean.endswith("\\cu.py")
             or clean.endswith("/cu.py")
             or clean.endswith("\\cu.cmd")
@@ -164,25 +177,25 @@ def _extract_cu_args_from_segment(seg: List[str]) -> Optional[List[str]]:
     return None
 
 
-def _extract_cu_tokens(cmd_line: str) -> Optional[List[str]]:
+def _extract_cm_tokens(cmd_line: str) -> Optional[List[str]]:
     if not cmd_line:
         return None
     for seg in _split_segments(_tokenize_win_cmd(cmd_line)):
-        cu_args = _extract_cu_args_from_segment(seg)
-        if cu_args is not None:
-            return cu_args
+        cm_args = _extract_cm_args_from_segment(seg)
+        if cm_args is not None:
+            return cm_args
     return None
 
 
-def _parse_cu_args(cu_args: List[str]) -> Tuple[Optional[str], List[str], Dict[str, Any]]:
+def _parse_cm_args(cm_args: List[str]) -> Tuple[Optional[str], List[str], Dict[str, Any]]:
     positionals: List[str] = []
     flags: Dict[str, Any] = {}
     i = 0
-    n = len(cu_args)
+    n = len(cm_args)
     while i < n:
-        tok = cu_args[i]
+        tok = cm_args[i]
         if tok == "--":
-            positionals.extend(cu_args[i + 1 :])
+            positionals.extend(cm_args[i + 1 :])
             break
         if tok.startswith("--") and "=" in tok:
             k, v = tok.split("=", 1)
@@ -192,7 +205,7 @@ def _parse_cu_args(cu_args: List[str]) -> Tuple[Optional[str], List[str], Dict[s
         tok_low = tok.lower()
         if tok_low in _VALUE_FLAGS:
             if i + 1 < n:
-                flags[tok_low] = cu_args[i + 1]
+                flags[tok_low] = cm_args[i + 1]
                 i += 2
             else:
                 flags[tok_low] = ""
@@ -213,11 +226,11 @@ def _parse_cu_args(cu_args: List[str]) -> Tuple[Optional[str], List[str], Dict[s
     return sub, positionals[1:], flags
 
 
-def _evaluate_cu_segment(seg: List[str], cu_args: List[str], payload: Dict[str, Any]) -> Dict[str, Any]:
-    if not cu_args:
+def _evaluate_cm_segment(seg: List[str], cm_args: List[str], payload: Dict[str, Any]) -> Dict[str, Any]:
+    if not cm_args:
         return {"decision": "allow"}
 
-    sub, rest_pos, flags = _parse_cu_args(cu_args)
+    sub, rest_pos, flags = _parse_cm_args(cm_args)
     if not sub:
         return {"decision": "allow"}
 
@@ -240,16 +253,16 @@ def _evaluate_cu_segment(seg: List[str], cu_args: List[str], payload: Dict[str, 
         if flags.get("--reset-kill"):
             return {
                 "decision": "force_ask",
-                "reason": "HUMAN_CONFIRMATION_REQUIRED: Resetting an emergency Watchdog KILL_SWITCH latch requires explicit user confirmation.",
+                "reason": "HUMAN_CONFIRMATION_REQUIRED: Resetting an emergency CmGuard KILL_SWITCH latch requires explicit user confirmation.",
             }
         kill_file = state_dir / "KILL_SWITCH"
         if is_unrestricted and kill_file.exists():
             try:
                 kdata = json.loads(kill_file.read_text(encoding="utf-8-sig"))
-                if isinstance(kdata, dict) and kdata.get("source") == "watchdog":
+                if isinstance(kdata, dict) and str(kdata.get("source") or "").strip().lower() in {"guard", "watchdog"}:
                     return {
                         "decision": "force_ask",
-                        "reason": "HUMAN_CONFIRMATION_REQUIRED: Resuming from Watchdog KILL_SWITCH requires explicit user confirmation.",
+                        "reason": "HUMAN_CONFIRMATION_REQUIRED: Resuming from CmGuard KILL_SWITCH requires explicit user confirmation.",
                     }
             except Exception:
                 pass
@@ -277,18 +290,30 @@ def _evaluate_cu_segment(seg: List[str], cu_args: List[str], payload: Dict[str, 
             out_flag = str(flags.get("--out") or "")
             if out_flag:
                 if ".." in Path(out_flag).parts or not out_flag.lower().endswith(".png"):
-                    return {"decision": "deny", "reason": "C3_OUT_PATH_RESTRICTED: cu crop --out must be a .png inside <state_dir>/snapshots/ without traversal."}
+                    return {"decision": "deny", "reason": "C3_OUT_PATH_RESTRICTED: cm crop --out must be a .png inside <state_dir>/snapshots/ without traversal."}
                 out_p = Path(out_flag)
                 if not out_p.is_absolute() and cwd:
                     out_p = Path(cwd) / out_p
-                snap_root = (state_dir / "snapshots").resolve()
-                try:
-                    rel_out = out_p.resolve().relative_to(snap_root)
-                except ValueError:
-                    return {"decision": "deny", "reason": "C3_OUT_PATH_RESTRICTED: cu crop --out must reside inside <state_dir>/snapshots/."}
+                resolved_out = out_p.resolve()
+                snap_roots = [(state_dir / "snapshots").resolve()]
+                if cwd:
+                    base_cwd = Path(cwd)
+                    snap_roots.extend([
+                        (base_cwd / ".cm_state" / "snapshots").resolve(),
+                        (base_cwd / ".cu_state" / "snapshots").resolve(),
+                    ])
+                rel_out = None
+                for snap_root in snap_roots:
+                    try:
+                        rel_out = resolved_out.relative_to(snap_root)
+                        break
+                    except ValueError:
+                        continue
+                if rel_out is None:
+                    return {"decision": "deny", "reason": "C3_OUT_PATH_RESTRICTED: cm crop --out must reside inside <state_dir>/snapshots/."}
                 if not allow_l3 and is_l3_sensitive_text(str(rel_out)):
                     return {"decision": "deny", "reason": "L3_SENSITIVE_TARGET: Sensitive --out filename blocked for crop."}
-        # Exclude --state-dir value (when .cu_state) and already-validated crop --out inside snapshots/
+        # Exclude --state-dir value (when .cm_state) and already-validated crop --out inside snapshots/
         filtered_toks = _filter_safe_cli_tokens(seg, exclude_crop_out=(sub == "crop"))
         if not allow_l3 and is_l3_sensitive_text(" ".join(filtered_toks)):
             return {"decision": "deny", "reason": "L3_SENSITIVE_TARGET: Sensitive target blocked."}
@@ -382,8 +407,8 @@ def _evaluate_cu_segment(seg: List[str], cu_args: List[str], payload: Dict[str, 
         pip_sub = rest_pos[0].lower() if rest_pos else ""
         if pip_sub == "launch":
             exe_flag = str(flags.get("--exe") or "")
-            if is_watchdog_target(exe_flag):
-                return {"decision": "deny", "reason": "DENIED_L3: CuWatchdog cannot be launched or controlled via PiP."}
+            if is_guard_target(exe_flag):
+                return {"decision": "deny", "reason": "DENIED_L3: CmGuard cannot be launched or controlled via PiP."}
             if not is_unrestricted:
                 blocked, blk_status, blk_reason = is_blocked_pip_executable(exe_flag)
                 if blocked:
@@ -509,14 +534,14 @@ def _evaluate_cu_segment(seg: List[str], cu_args: List[str], payload: Dict[str, 
 
 
 def _filter_safe_cli_tokens(seg: List[str], exclude_crop_out: bool = False) -> List[str]:
-    """Strip safe .cu_state --state-dir and validated --out args before L3 text scan."""
+    """Strip safe .cm_state --state-dir and validated --out args before L3 text scan."""
     filtered_toks: List[str] = []
     skip_next_mode: Optional[str] = None
     for tok in seg:
         if skip_next_mode == "state_dir":
             skip_next_mode = None
             clean_v = tok.strip("\"'").replace("/", "\\").lower()
-            if clean_v == ".cu_state" or clean_v.endswith("\\.cu_state"):
+            if any(clean_v == s or clean_v.endswith("\\" + s) for s in (".cm_state", ".cu_state")):
                 continue
         elif skip_next_mode == "crop_out":
             skip_next_mode = None
@@ -526,7 +551,7 @@ def _filter_safe_cli_tokens(seg: List[str], exclude_crop_out: bool = False) -> L
             continue
         if tok.lower().startswith("--state-dir="):
             val_part = tok.split("=", 1)[1].strip("\"'").replace("/", "\\").lower()
-            if val_part == ".cu_state" or val_part.endswith("\\.cu_state"):
+            if any(val_part == s or val_part.endswith("\\" + s) for s in (".cm_state", ".cu_state")):
                 continue
         if exclude_crop_out and tok.lower() == "--out":
             skip_next_mode = "crop_out"
@@ -566,7 +591,7 @@ def _decode_ps_encoded(b64_text: str) -> Optional[str]:
         return None
 
 
-def _extract_subshell_commands(seg: List[str], has_direct_cu: bool) -> List[str]:
+def _extract_subshell_commands(seg: List[str], has_direct_cm: bool) -> List[str]:
     cmds: List[str] = []
     for idx, tok in enumerate(seg):
         name = _cmd_basename(tok)
@@ -581,12 +606,12 @@ def _extract_subshell_commands(seg: List[str], has_direct_cu: bool) -> List[str]
                 rl = r.lower()
                 if rl in {"/c", "/k", "-c", "-k"}:
                     sub_toks = rest[i + 1 :]
-                    if sub_toks and (len(sub_toks) == 1 or not has_direct_cu):
+                    if sub_toks and (len(sub_toks) == 1 or not has_direct_cm):
                         cmds.append(" ".join(sub_toks))
                     break
                 if len(r) > 2 and rl[:2] in {"/c", "/k", "-c", "-k"}:
                     tail = [r[2:], *rest[i + 1 :]]
-                    if len(tail) == 1 or not has_direct_cu:
+                    if len(tail) == 1 or not has_direct_cm:
                         cmds.append(" ".join(tail))
                     break
                 i += 1
@@ -606,13 +631,13 @@ def _extract_subshell_commands(seg: List[str], has_direct_cu: bool) -> List[str]
 
                 if rl_norm in {"-command", "-c", "--command"}:
                     sub_toks = rest[i + 1 :]
-                    if sub_toks and (len(sub_toks) == 1 or not has_direct_cu):
+                    if sub_toks and (len(sub_toks) == 1 or not has_direct_cm):
                         cmds.append(" ".join(sub_toks))
                     break
                 if ":" in rl_norm and flag_name in {"-command", "-c", "--command"}:
                     val = r.split(":", 1)[1]
                     sub_toks = [val, *rest[i + 1 :]] if val else rest[i + 1 :]
-                    if sub_toks and (len(sub_toks) == 1 or not has_direct_cu):
+                    if sub_toks and (len(sub_toks) == 1 or not has_direct_cm):
                         cmds.append(" ".join(sub_toks))
                     break
                 if rl_norm in {"-encodedcommand", "-enc", "-ec"}:
@@ -646,7 +671,7 @@ def _extract_subshell_commands(seg: List[str], has_direct_cu: bool) -> List[str]
                     continue
                 if not has_file_flag:
                     sub_toks = rest[i:]
-                    if sub_toks and (len(sub_toks) == 1 or not has_direct_cu):
+                    if sub_toks and (len(sub_toks) == 1 or not has_direct_cm):
                         cmds.append(" ".join(sub_toks))
                 break
             break
@@ -658,7 +683,7 @@ def _extract_subshell_commands(seg: List[str], has_direct_cu: bool) -> List[str]
                 if rl in {"-c", "-lc"}:
                     if i + 1 < len(rest):
                         sub_toks = rest[i + 1 :]
-                        if len(sub_toks) == 1 or not has_direct_cu:
+                        if len(sub_toks) == 1 or not has_direct_cm:
                             cmds.append(" ".join(sub_toks))
                     break
                 i += 1
@@ -669,7 +694,7 @@ def _extract_subshell_commands(seg: List[str], has_direct_cu: bool) -> List[str]
             if rest[0].lower() in {"-command", "-c"}:
                 i = 1
             sub_toks = rest[i:]
-            if sub_toks and (len(sub_toks) == 1 or not has_direct_cu):
+            if sub_toks and (len(sub_toks) == 1 or not has_direct_cm):
                 cmds.append(" ".join(sub_toks))
             break
 
@@ -710,8 +735,10 @@ _FILE_PATH_KEYS = {
 _STRICT_PROTECTED_FILE_RE = re.compile(
     r"(?:^|[\\/])(?:control_center\.json|mcp_http\.token|session\.key|policy_profile\.json|"
     r"audit_worm\.sqlite(?:-wal|-shm|-journal)?|worm_anchor\.sha256|daemon_audit\.jsonl|"
-    r"KILL_SWITCH|PAUSED_FOR_HUMAN|pip_session\.json|app_consent\.json|watchdog\.pid|"
+    r"KILL_SWITCH|PAUSED_FOR_HUMAN|pip_session\.json|app_consent\.json|guard\.pid|watchdog\.pid|"
+    r"status_overlay\.json|aura_state\.json|"
     r"\.env(?:\.[^\\/\s]+)?|id_rsa|id_ed25519)$|"
+    r"(?:^|[\\/])\.(?:cm_state|cu_state)(?:[\\/]|$)|"
     r"(?:^|[\\/])\.(?:ssh|gnupg|aws|azure|kube)(?:[\\/]|$)|"
     r"\.(?:pem|kdbx|p12|pfx)$",
     re.IGNORECASE,
@@ -720,8 +747,11 @@ _STRICT_PROTECTED_FILE_RE = re.compile(
 
 def _get_protected_loopback_ports(state_dir: Path) -> set[int]:
     ports: set[int] = {38451, 38452}
-    for env_key in ("CU_MCP_PORT", "CU_CONTROL_CENTER_PORT"):
-        raw = os.environ.get(env_key, "").strip()
+    for cm_key, cu_key in (
+        ("CM_MCP_PORT", "CU_MCP_PORT"),
+        ("CM_CONTROL_CENTER_PORT", "CU_CONTROL_CENTER_PORT"),
+    ):
+        raw = (get_env(cm_key, cu_key) or "").strip()
         if raw.isdigit():
             val = int(raw)
             if 1 <= val <= 65535:
@@ -756,15 +786,15 @@ def _evaluate_cmd_line(cmd_line: str, payload: Dict[str, Any], depth: int = 0) -
     if not cmd_line or depth > _MAX_SUBSHELL_DEPTH:
         return {"decision": "allow"}
 
-    # Block direct attempts to kill, suspend, or tamper with CuWatchdog emergency stop process
-    if _WATCHDOG_TAMPER_RE.search(cmd_line):
-        return {"decision": "deny", "reason": "WATCHDOG_PROTECTED: Stopping, killing, or modifying CuWatchdog is prohibited."}
+    # Block direct attempts to kill, suspend, or tamper with CmGuard/CuWatchdog emergency stop process
+    if _GUARD_TAMPER_RE.search(cmd_line):
+        return {"decision": "deny", "reason": "GUARD_PROTECTED: Stopping, killing, or modifying CmGuard/CuWatchdog is prohibited."}
 
     # Block direct attempts to modify or delete WORM audit DB, anchor, or control-plane state files
     if _PROTECTED_STATE_RE.search(cmd_line) and _WORM_MUTATE_RE.search(cmd_line):
         return {"decision": "deny", "reason": "Direct modification/deletion of protected WORM audit or control-plane state is prohibited."}
 
-    # Block direct bypass vectors (reading/using session.key, direct ipc/requests, CuEngine act, internal cu imports, copying/renaming binaries)
+    # Block direct bypass vectors (reading/using session.key, direct ipc/requests, CmEngine act, internal cu imports, copying/renaming binaries)
     if _DIRECT_BYPASS_RE.search(cmd_line):
         return {"decision": "deny", "reason": "HOOK_BYPASS_BLOCKED: Direct engine/IPC/key/internal access is prohibited."}
     state_dir = _get_state_dir(payload.get("cwd"))
@@ -778,22 +808,22 @@ def _evaluate_cmd_line(cmd_line: str, payload: Dict[str, Any], depth: int = 0) -
         and _BINARY_COPY_RENAME_RE.search(cmd_line)
         and _WORM_MUTATE_RE.search(cmd_line)
     ):
-        return {"decision": "deny", "reason": "HOOK_BYPASS_BLOCKED: Modifying, copying, or renaming cu.py/CuEngine.exe is prohibited."}
+        return {"decision": "deny", "reason": "HOOK_BYPASS_BLOCKED: Modifying, copying, or renaming cm.py/cu.py/CmEngine.exe/CuEngine.exe is prohibited."}
 
     segments = _split_segments(_tokenize_win_cmd(cmd_line))
     first_force_ask: Optional[Dict[str, Any]] = None
     for seg in segments:
-        if seg and _cmd_basename(seg[0]) in {"cuengine", "cuengine.exe"} and len(seg) > 1 and seg[1].lower() in {"act", "key-act", "mouse-act", "launch", "vision-act", "capture", "replay-step", "verify-postcondition", "pip"}:
-            return {"decision": "deny", "reason": "HOOK_BYPASS_BLOCKED: Direct CuEngine invocation is prohibited."}
-        cu_args = _extract_cu_args_from_segment(seg)
-        if cu_args is not None:
-            res = _evaluate_cu_segment(seg, cu_args, payload)
+        if seg and _cmd_basename(seg[0]) in {"cmengine", "cmengine.exe", "cuengine", "cuengine.exe"} and len(seg) > 1 and seg[1].lower() in {"act", "key-act", "mouse-act", "launch", "vision-act", "capture", "replay-step", "verify-postcondition", "pip"}:
+            return {"decision": "deny", "reason": "HOOK_BYPASS_BLOCKED: Direct CmEngine/CuEngine invocation is prohibited."}
+        cm_args = _extract_cm_args_from_segment(seg)
+        if cm_args is not None:
+            res = _evaluate_cm_segment(seg, cm_args, payload)
             if res.get("decision") == "deny":
                 return res
             if res.get("decision") == "force_ask" and first_force_ask is None:
                 first_force_ask = res
 
-        for sub_cmd in _extract_subshell_commands(seg, has_direct_cu=(cu_args is not None)):
+        for sub_cmd in _extract_subshell_commands(seg, has_direct_cm=(cm_args is not None)):
             sub_res = _evaluate_cmd_line(sub_cmd, payload, depth + 1)
             if sub_res.get("decision") == "deny":
                 return sub_res

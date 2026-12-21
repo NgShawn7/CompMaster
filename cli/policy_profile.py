@@ -10,7 +10,7 @@ from pathlib import Path
 import time
 from typing import Any, Dict, Optional
 
-DEFAULT_WATCHDOG_CONFIG: Dict[str, Any] = {
+DEFAULT_GUARD_CONFIG: Dict[str, Any] = {
     "hotkeys": ["Win+Alt+K", "Ctrl+Alt+Pause"],
     "cornerPanicEnabled": True,
     "cornerHoldMs": 350,
@@ -18,6 +18,28 @@ DEFAULT_WATCHDOG_CONFIG: Dict[str, Any] = {
     "tripleEscWindowMs": 600,
     "heartbeatTimeoutMs": 5000,
 }
+
+
+def get_env(cm_name: str, legacy_cu_name: Optional[str] = None, default: Optional[str] = None) -> Optional[str]:
+    """Prefer the v3 CM_* env var, falling back to legacy CU_* only when unset/empty."""
+    cm_value = os.environ.get(cm_name)
+    if cm_value is not None and str(cm_value).strip() != "":
+        return cm_value
+    if legacy_cu_name:
+        legacy_value = os.environ.get(legacy_cu_name)
+        if legacy_value is not None and str(legacy_value).strip() != "":
+            return legacy_value
+    return default
+
+
+def _read_guard_config(data: Any) -> Dict[str, Any]:
+    """Read v3 `guard` block, falling back read-only to legacy `watchdog` key."""
+    if not isinstance(data, dict):
+        return dict(DEFAULT_GUARD_CONFIG)
+    raw = data.get("guard")
+    if not isinstance(raw, dict):
+        raw = data.get("watchdog")
+    return dict(raw) if isinstance(raw, dict) else dict(DEFAULT_GUARD_CONFIG)
 
 DEFAULT_INPUT_GAP_CONFIG: Dict[str, Any] = {
     "enabled": False,
@@ -71,13 +93,13 @@ def _normalize_input_gap(raw: Any) -> Dict[str, Any]:
 
     # Env overrides apply ONLY when the ProgramData admin profile is absent.
     if not get_system_profile_path().exists():
-        env_enabled = (os.environ.get("CU_INPUT_GAP_ENABLED") or "").strip().lower()
+        env_enabled = (get_env("CM_INPUT_GAP_ENABLED", "CU_INPUT_GAP_ENABLED") or "").strip().lower()
         if env_enabled in {"1", "true", "yes"}:
             out["enabled"] = True
         elif env_enabled in {"0", "false", "no"}:
             out["enabled"] = False
 
-        env_quiet = (os.environ.get("CU_INPUT_GAP_QUIET_MS") or "").strip()
+        env_quiet = (get_env("CM_INPUT_GAP_QUIET_MS", "CU_INPUT_GAP_QUIET_MS") or "").strip()
         if env_quiet:
             try:
                 q = max(50, min(10000, int(env_quiet)))
@@ -86,7 +108,7 @@ def _normalize_input_gap(raw: Any) -> Dict[str, Any]:
             except ValueError:
                 pass
 
-        env_max_wait = (os.environ.get("CU_INPUT_GAP_MAX_WAIT_MS") or "").strip()
+        env_max_wait = (get_env("CM_INPUT_GAP_MAX_WAIT_MS", "CU_INPUT_GAP_MAX_WAIT_MS") or "").strip()
         if env_max_wait:
             try:
                 mw = max(50, min(15000, int(env_max_wait)))
@@ -179,16 +201,31 @@ def _normalize_app_rules(raw: Any) -> Dict[str, Any]:
 
     # Env override applies ONLY when the ProgramData admin profile is absent.
     if not get_system_profile_path().exists():
-        env_access = (os.environ.get("CU_DEFAULT_APP_ACCESS") or "").strip().lower()
+        env_access = (get_env("CM_DEFAULT_APP_ACCESS", "CU_DEFAULT_APP_ACCESS") or "").strip().lower()
         if env_access in {"allow", "prompt", "deny"}:
             out["defaultAppAccess"] = env_access
 
     return out
 
 
-def get_system_profile_path() -> Path:
+def get_primary_system_profile_path() -> Path:
+    prog_data = os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+    return Path(prog_data) / "CompMaster" / "policy_profile.json"
+
+
+def get_legacy_system_profile_path() -> Path:
     prog_data = os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
     return Path(prog_data) / "LocalComputerUse" / "policy_profile.json"
+
+
+def get_system_profile_path() -> Path:
+    primary = get_primary_system_profile_path()
+    if primary.exists():
+        return primary
+    legacy = get_legacy_system_profile_path()
+    if legacy.exists():
+        return legacy
+    return primary
 
 
 def _get_boot_session_ms() -> Optional[int]:
@@ -279,8 +316,7 @@ def _normalize_profile(
             return data[key]
         return default
 
-    wd_raw = data.get("watchdog") if isinstance(data.get("watchdog"), dict) else {}
-    watchdog = {**DEFAULT_WATCHDOG_CONFIG, **wd_raw}
+    guard = {**DEFAULT_GUARD_CONFIG, **_read_guard_config(data)}
     input_gap = _normalize_input_gap(data.get("inputGap"))
     app_rules = _normalize_app_rules(data.get("appRules"))
 
@@ -306,7 +342,7 @@ def _normalize_profile(
         "remainingSeconds": remaining_s,
         "revertOnReboot": revert_on_reboot,
         "autoRevertedReason": auto_reverted,
-        "watchdog": watchdog,
+        "guard": guard,
         "inputGap": input_gap,
         "appRules": app_rules,
         "source": source,
@@ -325,9 +361,9 @@ def load_policy_profile(state_dir: Optional[Path] = None) -> Dict[str, Any]:
             return _normalize_profile(None, "default_strict_fallback")
 
     # 2. Explicit dev/test env override when not locked by ProgramData
-    env_mode = (os.environ.get("CU_POLICY_PROFILE") or "").strip().lower()
+    env_mode = (get_env("CM_POLICY_PROFILE", "CU_POLICY_PROFILE") or "").strip().lower()
     if env_mode in {"strict", "turbo", "unrestricted"}:
-        return _normalize_profile({"mode": env_mode}, "env:CU_POLICY_PROFILE")
+        return _normalize_profile({"mode": env_mode}, "env:CM_POLICY_PROFILE")
 
     # 3. StateDir-scoped policy_profile.json
     if state_dir is not None:
@@ -341,7 +377,7 @@ def load_policy_profile(state_dir: Optional[Path] = None) -> Dict[str, Any]:
                     try:
                         _write_strict_file(
                             local_path,
-                            prof.get("watchdog"),
+                            prof.get("guard"),
                             prof.get("inputGap"),
                             prof.get("appRules"),
                         )
@@ -375,7 +411,7 @@ def _pick_preserved(existing_val: Any, fallback: Any, default: Dict[str, Any]) -
 
 def _write_strict_file(
     target: Path,
-    watchdog: Optional[Dict[str, Any]] = None,
+    guard: Optional[Dict[str, Any]] = None,
     input_gap: Optional[Dict[str, Any]] = None,
     app_rules: Optional[Dict[str, Any]] = None,
 ) -> None:
@@ -386,7 +422,7 @@ def _write_strict_file(
         "allowL3Targets": False,
         "allowUnrestrictedTier0": False,
         "allowAllBrowserTabs": False,
-        "watchdog": _pick_preserved(existing.get("watchdog"), watchdog, DEFAULT_WATCHDOG_CONFIG),
+        "guard": _pick_preserved(guard, _read_guard_config(existing), DEFAULT_GUARD_CONFIG),
         "inputGap": _pick_preserved(existing.get("inputGap"), input_gap, DEFAULT_INPUT_GAP_CONFIG),
         "appRules": _pick_preserved(existing.get("appRules"), app_rules, DEFAULT_APP_RULES_CONFIG),
     }
@@ -422,11 +458,7 @@ def write_local_policy_profile(
         "allowL3Targets": is_unrestricted,
         "allowUnrestrictedTier0": is_unrestricted,
         "allowAllBrowserTabs": False,
-        "watchdog": (
-            existing.get("watchdog")
-            if isinstance(existing.get("watchdog"), dict)
-            else dict(DEFAULT_WATCHDOG_CONFIG)
-        ),
+        "guard": _read_guard_config(existing),
         "inputGap": (
             existing.get("inputGap")
             if isinstance(existing.get("inputGap"), dict)
@@ -479,11 +511,7 @@ def _build_preserved_local_payload(
         "allowL3Targets": _bool_field("allowL3Targets", is_unrestricted),
         "allowUnrestrictedTier0": _bool_field("allowUnrestrictedTier0", is_unrestricted),
         "allowAllBrowserTabs": _bool_field("allowAllBrowserTabs", False),
-        "watchdog": (
-            existing.get("watchdog")
-            if isinstance(existing.get("watchdog"), dict)
-            else dict(DEFAULT_WATCHDOG_CONFIG)
-        ),
+        "guard": _read_guard_config(existing),
         "inputGap": (
             input_gap
             if input_gap is not None

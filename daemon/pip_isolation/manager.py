@@ -146,7 +146,7 @@ def pip_command(
     ipc_caller: Optional[Callable] = None,
     engine_caller: Optional[Callable] = None,
 ) -> Dict[str, Any]:
-    """Dispatch PiP lifecycle command to CuEngine daemon IPC (or CLI fallback)."""
+    """Dispatch PiP lifecycle command to CmEngine daemon IPC (or CLI fallback)."""
     act = (action or "").strip().lower()
     if act == "launch":
         blocked, blk_status, blk_reason = is_blocked_pip_executable(executable)
@@ -179,4 +179,4 @@ def pip_command(
         req_file.write_text(json.dumps(payload), encoding="utf-8")
         return engine_caller(["pip", "--request-json", str(req_file)])
 
-    return {"ok": False, "status": "ENGINE_UNAVAILABLE", "detail": "CuEngine daemon and binary unavailable."}
+    return {"ok": False, "status": "ENGINE_UNAVAILABLE", "detail": "CmEngine daemon and binary unavailable."}

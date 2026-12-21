@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """benchmarks/bench_engine_real.py
 
-Real-engine benchmark for CuEngine.exe:
+Real-engine benchmark for CmEngine.exe:
   Section A - Synthetic UIA scalability (bench-phase0 at multiple node scales)
   Section B - Real Windows app UIA snapshot & screenshot token comparison
 
@@ -28,11 +28,11 @@ for _p in (str(ROOT_DIR / "cli"), str(ROOT_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 import token_telemetry  # noqa: E402
 from token_telemetry import estimate_text_tokens, estimate_image_tokens  # noqa: E402
 
-ENGINE_EXE = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
 CHROME_EXE = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 VSCODE_EXE = Path(r"C:\Users\ADMIN\AppData\Local\Programs\Microsoft VS Code\Code.exe")
@@ -161,7 +161,7 @@ def _terminate_proc(proc: Optional[subprocess.Popen]) -> None:
 
 
 def _start_temp_daemon(tmp_dir: Path) -> subprocess.Popen:
-    """Start one CuEngine daemon bound to the isolated temp state dir."""
+    """Start one CmEngine daemon bound to the isolated temp state dir."""
     tmp_path = Path(tmp_dir)
     tmp_path.mkdir(parents=True, exist_ok=True)
     proc = subprocess.Popen(
@@ -185,7 +185,7 @@ def _start_temp_daemon(tmp_dir: Path) -> subprocess.Popen:
                 info = {}
         if not isinstance(info, dict) or info.get("status") != "DAEMON_READY":
             raise RuntimeError(
-                f"CuEngine daemon failed to start: {ready_line[:500] or f'exit {proc.poll()}'}"
+                f"CmEngine daemon failed to start: {ready_line[:500] or f'exit {proc.poll()}'}"
             )
         return proc
     except Exception:
@@ -207,7 +207,7 @@ def _stop_temp_daemon(proc: Optional[subprocess.Popen], tmp_dir: Path) -> None:
         if proc.poll() is None:
             shutdown_ok = False
             try:
-                resp = cu._try_ipc(Path(tmp_dir), "shutdown", {}, timeout_s=2.0)
+                resp = cm._try_ipc(Path(tmp_dir), "shutdown", {}, timeout_s=2.0)
                 shutdown_ok = isinstance(resp, dict) and bool(resp.get("ok"))
             except Exception:
                 pass
@@ -247,14 +247,14 @@ def _empty_daemon_metrics(error: str = "") -> Dict[str, Any]:
 
 
 def _measure_daemon_ipc(hwnd: str, tmp_dir: Path, iters: int) -> Dict[str, Any]:
-    """Measure warm in-daemon snapshot IPC latency with CU_IPC_PERSISTENT=1."""
+    """Measure warm in-daemon snapshot IPC latency with CM_IPC_PERSISTENT=1."""
     out = _empty_daemon_metrics()
-    prev_persistent = os.environ.get("CU_IPC_PERSISTENT")
-    os.environ["CU_IPC_PERSISTENT"] = "1"
+    prev_persistent = os.environ.get("CM_IPC_PERSISTENT")
+    os.environ["CM_IPC_PERSISTENT"] = "1"
     try:
         # One warm-up call (excluded from reported latency) primes the persistent pipe.
         try:
-            warm_resp = cu._try_ipc(tmp_dir, "snapshot", {"hwnd": hwnd, "cached": True})
+            warm_resp = cm._try_ipc(tmp_dir, "snapshot", {"hwnd": hwnd, "cached": True})
         except Exception as e:
             out["daemonIpcError"] = f"warmup failed: {e}"
             return out
@@ -270,7 +270,7 @@ def _measure_daemon_ipc(hwnd: str, tmp_dir: Path, iters: int) -> Dict[str, Any]:
         for _ in range(max(1, int(iters))):
             t0 = time.perf_counter()
             try:
-                resp = cu._try_ipc(tmp_dir, "snapshot", {"hwnd": hwnd, "cached": True})
+                resp = cm._try_ipc(tmp_dir, "snapshot", {"hwnd": hwnd, "cached": True})
             except Exception as e:
                 resp = None
                 last_err = str(e)
@@ -312,9 +312,9 @@ def _measure_daemon_ipc(hwnd: str, tmp_dir: Path, iters: int) -> Dict[str, Any]:
         return out
     finally:
         if prev_persistent is None:
-            os.environ.pop("CU_IPC_PERSISTENT", None)
+            os.environ.pop("CM_IPC_PERSISTENT", None)
         else:
-            os.environ["CU_IPC_PERSISTENT"] = prev_persistent
+            os.environ["CM_IPC_PERSISTENT"] = prev_persistent
 
 
 def _capture_fullscreen_png(out_path: Path) -> Tuple[int, int, int]:
@@ -553,7 +553,7 @@ def _bench_app(
         # Render compact snapshot text (using default dense-app cap & compact ref format)
         rendered = ""
         try:
-            rendered = cu.format_compact_snapshot(last_snap, tmp_dir / "dummy.yml", max_inline=None)
+            rendered = cm.format_compact_snapshot(last_snap, tmp_dir / "dummy.yml", max_inline=None)
         except Exception:
             try:
                 rendered = json.dumps(last_snap, ensure_ascii=False)
@@ -569,7 +569,7 @@ def _bench_app(
         # Compact interactive-only UIA token estimate for dense apps
         rendered_interactive = ""
         try:
-            rendered_interactive = cu.format_compact_snapshot(
+            rendered_interactive = cm.format_compact_snapshot(
                 last_snap, tmp_dir / "dummy.yml", max_inline=None, interactive_only=True
             )
         except Exception:
@@ -883,7 +883,7 @@ def run_engine_benchmark(
         "cliWarmMethod": "CLI snapshot via subprocess (includes process spawn); legacy keys retained",
         "cliSnapshotIncludesSpawn": True,
         "daemonIpcEnabled": not skip_daemon_ipc,
-        "daemonIpcMethod": "In-daemon warm Named Pipe IPC snapshot with CU_IPC_PERSISTENT=1",
+        "daemonIpcMethod": "In-daemon warm Named Pipe IPC snapshot with CM_IPC_PERSISTENT=1",
         "daemonIpcStarted": False,
         "daemonIpcError": "",
         "daemonStateDirIsolatedTemp": True,
@@ -902,7 +902,7 @@ def run_engine_benchmark(
     }
 
     if not ENGINE_EXE.exists():
-        result["error"] = f"CuEngine.exe not found at {ENGINE_EXE}"
+        result["error"] = f"CmEngine.exe not found at {ENGINE_EXE}"
         result["summary"] = {
             "appsSucceeded": 0,
             "appsTotal": 0,
@@ -1015,7 +1015,7 @@ def _parse_scales(s: str) -> List[int]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="CuEngine real benchmark")
+    parser = argparse.ArgumentParser(description="CmEngine real benchmark")
     parser.add_argument("--iterations", type=int, default=30)
     parser.add_argument("--scales", type=str, default="15,200,1000")
     parser.add_argument("--app-iters", type=int, default=10)

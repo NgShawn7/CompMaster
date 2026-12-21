@@ -1,4 +1,4 @@
-"""Token Telemetry & Self-Contained Offline Dashboard for Local-First Computer Use."""
+"""Token Telemetry & Self-Contained Offline Dashboard for CompMaster."""
 
 from __future__ import annotations
 
@@ -65,28 +65,28 @@ def estimate_saved_tokens(
     args = args_obj if isinstance(args_obj, dict) else {}
     res = result_obj if isinstance(result_obj, dict) else {}
 
-    if t in {"cu_skill", "skill"}:
+    if t in {"cm_skill", "skill"}:
         if str(args.get("action") or "").lower() == "run" and res.get("ok"):
             steps = int(res.get("stepCount") or len(res.get("steps") or []) or 1)
             return max(0, steps * 1500 - output_tokens)
         return 0
 
-    if t in {"cu_state", "state"}:
+    if t in {"cm_state", "state"}:
         if image_tokens > 0:
             return max(0, FULLSCREEN_BASELINE_IMAGE_TOKENS - image_tokens)
         # Compact UIA text snapshot avoids sending a full-screen screenshot (~1105 image tokens)
         return max(0, FULLSCREEN_BASELINE_IMAGE_TOKENS - output_tokens)
 
-    if t in {"cu_crop", "crop"}:
+    if t in {"cm_crop", "crop"}:
         if image_tokens > 0:
             return max(0, FULLSCREEN_BASELINE_IMAGE_TOKENS - image_tokens)
         return 0
 
-    if t in {"cu_batch", "batch"}:
+    if t in {"cm_batch", "batch"}:
         completed = int(res.get("completed_steps") or len(args.get("actions") or []) or 1)
         return max(0, completed * 600 - output_tokens)
 
-    if t in {"cu_act", "act", "cu_mouse", "mouse", "cu_key", "key", "cu_launch", "launch"}:
+    if t in {"cm_act", "act", "cm_mouse", "mouse", "cm_key", "key", "cm_launch", "launch"}:
         # Avoids extra visual verification round-trip (~350 tokens) when atomic action returns structured diff
         return max(0, 350 - output_tokens) if res.get("ok", True) else 0
 
@@ -300,7 +300,7 @@ def reset_metrics(state_dir: Path) -> Dict[str, Any]:
 def _build_timeline_svg(events: List[Dict[str, Any]]) -> str:
     slice_ev = events[-40:]
     if not slice_ev:
-        return '<div class="empty">Chưa có dữ liệu lệnh cu_* nào. Hãy chạy /computer-use để bắt đầu ghi nhận.</div>'
+        return '<div class="empty">Chưa có dữ liệu lệnh cm_* nào. Hãy chạy /computer-use để bắt đầu ghi nhận.</div>'
 
     w, h = 860, 220
     pad_l, pad_r, pad_t, pad_b = 48, 16, 18, 28
@@ -409,7 +409,7 @@ def render_dashboard_html(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Local-First Computer Use — Token Telemetry Dashboard</title>
+<title>CompMaster — Token Telemetry Dashboard</title>
 <style>
   :root {{ --bg:#0b1120; --card:#111a2e; --border:#1f2d45; --fg:#e2e8f0; --muted:#94a3b8; --blue:#38bdf8; --green:#10b981; --red:#f87171; }}
   * {{ box-sizing:border-box; }}
@@ -448,7 +448,7 @@ def render_dashboard_html(
 <div class="wrap">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
     <div>
-      <h1>Local-First Computer Use — Token Telemetry</h1>
+      <h1>CompMaster — Token Telemetry</h1>
       <div class="sub">Cập nhật lúc {gen_at} · Dữ liệu đo tại <code>{html.escape(summary["metricsPath"])}</code> (100% offline, tự động cập nhật sau mỗi lệnh)</div>
     </div>
     <label style="font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none">
@@ -468,7 +468,7 @@ def render_dashboard_html(
       <div class="kpi-sub">Giảm ~{summary["savingsPct"]}% so với vòng lặp chụp full-screen</div>
     </div>
     <div class="card">
-      <div class="kpi-label">Tổng Số Lệnh cu_*</div>
+      <div class="kpi-label">Tổng Số Lệnh cm_*</div>
       <div class="kpi-val">{summary["totalCalls"]:,}</div>
       <div class="kpi-sub">Trung bình {round(summary["totalTokens"] / max(1, summary["totalCalls"]), 1)} tok/lệnh</div>
     </div>
@@ -515,7 +515,7 @@ function filterRows() {{
 }}
 (function() {{
   const cb = document.getElementById('autoRefresh');
-  const key = 'cu_token_dashboard_autorefresh';
+  const key = 'cm_token_dashboard_autorefresh';
   try {{
     const saved = localStorage.getItem(key);
     if (saved !== null) cb.checked = saved === '1';

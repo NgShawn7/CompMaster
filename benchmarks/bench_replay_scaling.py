@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 benchmarks/bench_replay_scaling.py
-Measures N=10 consecutive HMAC-signed 0-token skill replays on CuEngine.exe
+Measures N=10 consecutive HMAC-signed 0-token skill replays on CmEngine.exe
 and computes cumulative token, wall-time, and cost scaling (N = 1..10, 20)
 comparing Pure VLM Agent (baseline_vision) vs CompMaster Skill Replay.
 
@@ -39,10 +39,10 @@ PRICE_OUTPUT_PER_1M = 0.42
 
 def _find_cu_engine() -> Optional[Path]:
     for cand in (
-        ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe",
-        ROOT_DIR / "CuEngine.exe",
-        ROOT_DIR / "bin" / "CuEngine.exe",
-        ROOT_DIR / "engine" / "CuEngine.exe",
+        ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe",
+        ROOT_DIR / "CmEngine.exe",
+        ROOT_DIR / "bin" / "CmEngine.exe",
+        ROOT_DIR / "engine" / "CmEngine.exe",
     ):
         if cand.is_file():
             return cand
@@ -68,12 +68,12 @@ def _percentile(sorted_vals: List[float], pct: float) -> float:
 
 
 def run_live_replay_trials(runs: int = 10) -> Dict[str, Any]:
-    """Compile a 3-step workflow skill and replay it `runs` consecutive times via CuEngine IPC."""
-    cu_engine = _find_cu_engine()
-    if cu_engine is None:
-        return {"ok": False, "error": "CuEngine.exe not found", "runs": runs, "passedRuns": 0}
+    """Compile a 3-step workflow skill and replay it `runs` consecutive times via CmEngine IPC."""
+    cm_engine = _find_cu_engine()
+    if cm_engine is None:
+        return {"ok": False, "error": "CmEngine.exe not found", "runs": runs, "passedRuns": 0}
 
-    import cu as cu_mod  # type: ignore
+    from cli import cm as cm_mod  # type: ignore
     from audit_worm import WormAuditLog  # type: ignore
     from daemon.skill_compiler import (  # type: ignore
         SkillStore,
@@ -89,7 +89,7 @@ def run_live_replay_trials(runs: int = 10) -> Dict[str, Any]:
 
         try:
             daemon_proc = subprocess.Popen(
-                [str(cu_engine), "daemon", "--state-dir", str(state_dir)],
+                [str(cm_engine), "daemon", "--state-dir", str(state_dir)],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -100,7 +100,7 @@ def run_live_replay_trials(runs: int = 10) -> Dict[str, Any]:
                 raise RuntimeError(f"daemon failed: {d_line}")
 
             win_proc = subprocess.Popen(
-                [str(cu_engine), "selftest-e2e"],
+                [str(cm_engine), "selftest-e2e"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -117,7 +117,7 @@ def run_live_replay_trials(runs: int = 10) -> Dict[str, Any]:
                     "traceId": tid,
                     "targetWindow": {
                         "source": "desktop",
-                        "processName": "CuEngine",
+                        "processName": "CmEngine",
                         "title": "CuTransferWorkflowApp",
                         "origin": "",
                     },
@@ -204,8 +204,8 @@ def run_live_replay_trials(runs: int = 10) -> Dict[str, Any]:
                     skill_id="replay_scaling_save_draft",
                     args=[f"User{i}", str(100 + i)],
                     hwnd=hwnd,
-                    ipc_caller=cu_mod._try_ipc,
-                    engine_caller=cu_mod._run_engine,
+                    ipc_caller=cm_mod._try_ipc,
+                    engine_caller=cm_mod._run_engine,
                     audit=audit,
                     approved=True,
                 )
@@ -454,7 +454,7 @@ def render_scaling_svg(
         '  <text class="tick" x="678" y="28">Pure VLM (baseline_vision)</text>',
         '  <line x1="650" y1="43" x2="672" y2="43" class="cm-line"/>',
         '  <circle cx="661" cy="43" r="3.5" class="cm-dot"/>',
-        '  <text class="tick" x="678" y="47">CompMaster + cu_skill Replay</text>',
+        '  <text class="tick" x="678" y="47">CompMaster + cm_skill Replay</text>',
     ]
 
     max_n = 10.0
@@ -515,7 +515,7 @@ def render_scaling_svg(
     lines.extend([
         f'  <rect class="badge" x="28" y="324" width="{w - 56}" height="38" rx="8"/>',
         f'  <text class="badge-txt" x="44" y="347">'
-        f'Live CuEngine Replay ({passed_runs}/{total_runs} pass): {mean_ms:.1f} ms/run ({step_ms:.1f} ms/step, 0 tokens)  |  '
+        f'Live CmEngine Replay ({passed_runs}/{total_runs} pass): {mean_ms:.1f} ms/run ({step_ms:.1f} ms/step, 0 tokens)  |  '
         f'At N=10: {row10["tokenSavingsPct"]:.1f}% fewer tokens  &amp;  {row10["wallTimeSpeedup"]:.1f}x faster wall-clock time'
         f'</text>',
         '</svg>',

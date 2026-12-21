@@ -19,7 +19,7 @@ from package_plugin import ALLOWED_PLUGIN_JSON_KEYS, build_plugin_package, valid
 class TestPhase5PluginPackaging(unittest.TestCase):
     def test_plugin_manifest_logo_rules_and_hooks_conform_to_spec(self) -> None:
         pj = json.loads((ROOT_DIR / "plugin.json").read_text(encoding="utf-8-sig"))
-        self.assertEqual(pj["name"], "local-computer-use")
+        self.assertEqual(pj["name"], "compmaster")
         self.assertTrue(set(pj.keys()).issubset(ALLOWED_PLUGIN_JSON_KEYS))
         self.assertEqual(pj["logo"], "assets/logo.svg")
         self.assertTrue((ROOT_DIR / pj["logo"]).exists())
@@ -28,10 +28,10 @@ class TestPhase5PluginPackaging(unittest.TestCase):
 
         rules_txt = (ROOT_DIR / "rules" / "AGENTS.md").read_text(encoding="utf-8-sig").lstrip()
         self.assertFalse(rules_txt.startswith("---"), "rules/AGENTS.md must not have YAML frontmatter")
-        self.assertIn("cu pip", rules_txt)
+        self.assertIn("cm pip", rules_txt)
 
         hooks = json.loads((ROOT_DIR / "hooks.json").read_text(encoding="utf-8-sig"))
-        self.assertIn("cu-pretool-guard", hooks)
+        self.assertIn("cm-pretool-guard", hooks)
 
     def test_package_plugin_produces_clean_verified_zip_and_checksums(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -71,7 +71,7 @@ class TestPhase5PluginPackaging(unittest.TestCase):
         data = json.loads(proc.stdout)
         self.assertTrue(data["ok"])
         self.assertTrue(data["dryRun"])
-        self.assertEqual(data["plugin"], "local-computer-use")
+        self.assertEqual(data["plugin"], "compmaster")
 
 
 if __name__ == "__main__":

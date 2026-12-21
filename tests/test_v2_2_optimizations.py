@@ -14,24 +14,24 @@ sys.path.insert(0, str(ROOT / "cli"))
 sys.path.insert(0, str(ROOT / "mcp"))
 sys.path.insert(0, str(ROOT))
 
-import cu  # noqa: E402
-from cu_mcp.backends.windows import WindowsDesktopBackend  # noqa: E402
+from cli import cm  # noqa: E402
+from cm_mcp.backends.windows import WindowsDesktopBackend  # noqa: E402
 
 
 class TestV22Optimizations(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.state_dir = Path(self._tmp.name) / "cu_state"
+        self.state_dir = Path(self._tmp.name) / "cm_state"
         self.state_dir.mkdir(parents=True, exist_ok=True)
         (self.state_dir / "snapshots").mkdir(parents=True, exist_ok=True)
-        self.old_env = os.environ.get("CU_STATE_DIR")
-        os.environ["CU_STATE_DIR"] = str(self.state_dir)
+        self.old_env = os.environ.get("CM_STATE_DIR")
+        os.environ["CM_STATE_DIR"] = str(self.state_dir)
 
     def tearDown(self) -> None:
         if self.old_env is None:
-            os.environ.pop("CU_STATE_DIR", None)
+            os.environ.pop("CM_STATE_DIR", None)
         else:
-            os.environ["CU_STATE_DIR"] = self.old_env
+            os.environ["CM_STATE_DIR"] = self.old_env
         self._tmp.cleanup()
 
     def _make_backend(self) -> WindowsDesktopBackend:
@@ -40,7 +40,7 @@ class TestV22Optimizations(unittest.TestCase):
             ensure_ready_fn=lambda auto_start=True: (self.state_dir, None),
         )
 
-    def test_cu_launch_resolves_pid_and_attaches_post_state(self) -> None:
+    def test_cm_launch_resolves_pid_and_attaches_post_state(self) -> None:
         backend = self._make_backend()
         launch_res = {"ok": True, "status": "LAUNCHED", "pid": 4321}
         windows = [
@@ -55,9 +55,9 @@ class TestV22Optimizations(unittest.TestCase):
         snap_text = '<untrusted_ui nonce="abc123">window: hwnd=0x00112233</untrusted_ui nonce="abc123">'
 
         with (
-            mock.patch.object(cu, "_execute_launch_action", return_value=launch_res),
-            mock.patch.object(cu, "_try_ipc", return_value=ipc_res),
-            mock.patch.object(cu, "capture_post_action_state", return_value=snap_text) as mock_cap,
+            mock.patch.object(cm, "_execute_launch_action", return_value=launch_res),
+            mock.patch.object(cm, "_try_ipc", return_value=ipc_res),
+            mock.patch.object(cm, "capture_post_action_state", return_value=snap_text) as mock_cap,
         ):
             payload, is_err = backend.launch(
                 {"target": "mspaint.exe", "return_state": True, "wait_ms": 200}
@@ -78,7 +78,7 @@ class TestV22Optimizations(unittest.TestCase):
                 "_get_foreground_hwnd_hex",
                 return_value="0x008D02EE",
             ),
-            mock.patch.object(cu, "capture_post_action_state", return_value=snap_text) as mock_cap,
+            mock.patch.object(cm, "capture_post_action_state", return_value=snap_text) as mock_cap,
         ):
             WindowsDesktopBackend._attach_post_state(
                 {"ok": True, "status": "BLOCKED_MODAL"},
@@ -145,10 +145,10 @@ class TestV22Optimizations(unittest.TestCase):
         snap_mixed = build_snap(5)
         ipc_mixed = {"ok": True, "resultJson": json.dumps(snap_mixed)}
         with (
-            mock.patch.object(cu, "_try_ipc", return_value=ipc_mixed),
-            mock.patch.object(cu, "validate_pip_window_py", return_value=(True, "", "")),
+            mock.patch.object(cm, "_try_ipc", return_value=ipc_mixed),
+            mock.patch.object(cm, "validate_pip_window_py", return_value=(True, "", "")),
         ):
-            rendered = cu.capture_post_action_state(
+            rendered = cm.capture_post_action_state(
                 self.state_dir, hwnd="0x0011", auto_interactive_threshold=50
             )
 
@@ -177,10 +177,10 @@ class TestV22Optimizations(unittest.TestCase):
         snap_static["filteredNodeCount"] = len(snap_static["elements"])
         ipc_static = {"ok": True, "resultJson": json.dumps(snap_static)}
         with (
-            mock.patch.object(cu, "_try_ipc", return_value=ipc_static),
-            mock.patch.object(cu, "validate_pip_window_py", return_value=(True, "", "")),
+            mock.patch.object(cm, "_try_ipc", return_value=ipc_static),
+            mock.patch.object(cm, "validate_pip_window_py", return_value=(True, "", "")),
         ):
-            rendered_static = cu.capture_post_action_state(
+            rendered_static = cm.capture_post_action_state(
                 self.state_dir, hwnd="0x0011", auto_interactive_threshold=50
             )
 
@@ -200,11 +200,11 @@ class TestV22Optimizations(unittest.TestCase):
 
         buf = io.StringIO()
         with (
-            mock.patch.object(cu, "_execute_mouse_action", return_value=mouse_res) as mock_mouse,
-            mock.patch.object(cu, "_execute_key_action", return_value=key_res) as mock_key,
+            mock.patch.object(cm, "_execute_mouse_action", return_value=mouse_res) as mock_mouse,
+            mock.patch.object(cm, "_execute_key_action", return_value=key_res) as mock_key,
             redirect_stdout(buf),
         ):
-            rc = cu.cmd_batch(argparse.Namespace(file=str(batch_file), approved=False))
+            rc = cm.cmd_batch(argparse.Namespace(file=str(batch_file), approved=False))
 
         self.assertEqual(rc, 0)
         out = buf.getvalue().strip()
@@ -221,12 +221,12 @@ class TestV22Optimizations(unittest.TestCase):
         _, k_kwargs = mock_key.call_args
         self.assertEqual(k_kwargs.get("keys_or_text"), "Ctrl+S")
 
-    def test_cu_act_value_alias_maps_to_set_value(self) -> None:
+    def test_cm_act_value_alias_maps_to_set_value(self) -> None:
         backend = self._make_backend()
         act_res = {"ok": True, "status": "CHANGED"}
         with (
-            mock.patch.object(cu, "_execute_single_action", return_value=act_res) as mock_act,
-            mock.patch.object(cu, "capture_post_action_state", return_value=None),
+            mock.patch.object(cm, "_execute_single_action", return_value=act_res) as mock_act,
+            mock.patch.object(cm, "capture_post_action_state", return_value=None),
         ):
             payload, is_err = backend.act({"ref": "e3", "action": "value", "val": "active"})
 

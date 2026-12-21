@@ -3,8 +3,8 @@
 Compares two agent conditions on Windows desktop tasks:
   * ``baseline_vision``    - full-screen PNG screenshots + physical pixel mouse/keyboard.
   * ``compmaster_hybrid``  - real ``mcp/server.py`` ``handle_rpc_request`` tools
-                             (cu_state / cu_launch / cu_act / cu_mouse / cu_key /
-                              cu_batch / cu_crop / cu_skill) + ``cu_tier0`` + finish_task.
+                             (cm_state / cm_launch / cm_act / cm_mouse / cm_key /
+                              cm_batch / cm_crop / cm_skill) + ``cm_tier0`` + finish_task.
 
 Pure Python 3.12 standard library only.  The DeepSeek API key is read *only* from
 ``os.environ["DEEPSEEK_API_KEY"]`` and is never stored, logged or written anywhere.
@@ -146,14 +146,14 @@ def _run(cmd: Sequence[str], timeout: float = 30.0, cwd: Optional[Path] = None) 
 
 def _find_cu_engine() -> Optional[Path]:
     for cand in (
-        ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe",
-        ROOT_DIR / "CuEngine.exe",
-        ROOT_DIR / "bin" / "CuEngine.exe",
-        ROOT_DIR / "engine" / "CuEngine.exe",
+        ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe",
+        ROOT_DIR / "CmEngine.exe",
+        ROOT_DIR / "bin" / "CmEngine.exe",
+        ROOT_DIR / "engine" / "CmEngine.exe",
     ):
         if cand.is_file():
             return cand
-    found = shutil.which("CuEngine.exe") or shutil.which("CuEngine")
+    found = shutil.which("CmEngine.exe") or shutil.which("CmEngine")
     return Path(found) if found else None
 
 
@@ -165,11 +165,11 @@ def _find_code_exe() -> Optional[Path]:
     return Path(found) if found else None
 
 
-def _list_windows_full(cu_engine: Optional[Path]) -> List[Dict[str, Any]]:
-    if cu_engine is None:
+def _list_windows_full(cm_engine: Optional[Path]) -> List[Dict[str, Any]]:
+    if cm_engine is None:
         return []
     try:
-        proc = _run([str(cu_engine), "list-windows"], timeout=20.0)
+        proc = _run([str(cm_engine), "list-windows"], timeout=20.0)
         if proc.returncode != 0:
             return []
         data = json.loads(proc.stdout or "[]")
@@ -183,9 +183,9 @@ def _list_windows_full(cu_engine: Optional[Path]) -> List[Dict[str, Any]]:
         return []
 
 
-def _list_windows(cu_engine: Optional[Path]) -> List[str]:
+def _list_windows(cm_engine: Optional[Path]) -> List[str]:
     out: List[str] = []
-    for w in _list_windows_full(cu_engine):
+    for w in _list_windows_full(cm_engine):
         h = w.get("hwnd") or w.get("handle") or w.get("id")
         if h is not None:
             out.append(str(h))
@@ -489,7 +489,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_state",
+            "name": "cm_state",
             "description": "List windows or inspect compact UIA + Tier2 OCR/Vision elements for a window.",
             "parameters": {
                 "type": "object",
@@ -514,7 +514,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_launch",
+            "name": "cm_launch",
             "description": "Launch a desktop application or URI.",
             "parameters": {
                 "type": "object",
@@ -534,7 +534,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_act",
+            "name": "cm_act",
             "description": "Execute UIA Pattern / Mouse / Keyboard action on an element ref (e1..eN or v1..vN).",
             "parameters": {
                 "type": "object",
@@ -555,7 +555,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_mouse",
+            "name": "cm_mouse",
             "description": "Physical mouse control (move/click/drag/scroll).",
             "parameters": {
                 "type": "object",
@@ -581,7 +581,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_key",
+            "name": "cm_key",
             "description": "Send hardware ScanCode hotkeys or UTF-16 text.",
             "parameters": {
                 "type": "object",
@@ -608,7 +608,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_batch",
+            "name": "cm_batch",
             "description": "Execute 1..5 speculative UI/key/wait_for steps in one round-trip.",
             "parameters": {
                 "type": "object",
@@ -629,7 +629,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_crop",
+            "name": "cm_crop",
             "description": "Crop a region of the current screen for focused inspection.",
             "parameters": {
                 "type": "object",
@@ -647,7 +647,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_skill",
+            "name": "cm_skill",
             "description": "List, mine, compile, or run HMAC-signed deterministic zero-token UI skills.",
             "parameters": {
                 "type": "object",
@@ -665,7 +665,7 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "cu_tier0",
+            "name": "cm_tier0",
             "description": "Structured filesystem tool: ls / read / csv_summary / write (sandbox-restricted).",
             "parameters": {
                 "type": "object",
@@ -692,8 +692,8 @@ HYBRID_TOOLS: List[Dict[str, Any]] = [
 ]
 
 STRUCTURED_TOOLS = {
-    "cu_state", "cu_launch", "cu_act", "cu_mouse", "cu_key", "cu_batch",
-    "cu_crop", "cu_skill", "cu_tier0",
+    "cm_state", "cm_launch", "cm_act", "cm_mouse", "cm_key", "cm_batch",
+    "cm_crop", "cm_skill", "cm_tier0",
 }
 RAW_TOOLS = {"take_screenshot", "mouse_click", "mouse_drag", "type_text", "press_hotkey", "launch_app"}
 
@@ -798,7 +798,7 @@ def _load_tasks() -> Dict[str, TaskSpec]:
             kind = "chrome"
         elif "code" in app.lower() or domain == "electron":
             kind = "vscode"
-        elif domain == "skill_replay" or "cu_skill" in app.lower():
+        elif domain == "skill_replay" or "cm_skill" in app.lower():
             kind = "skill_replay"
         else:
             kind = "generic"
@@ -876,8 +876,8 @@ class HybridDispatcher:
         self._tier0: Any = None
 
     def __enter__(self) -> "HybridDispatcher":
-        self._orig_state_env = os.environ.get("CU_STATE_DIR")
-        os.environ["CU_STATE_DIR"] = str(self.ctx.state_dir)
+        self._orig_state_env = os.environ.get("CM_STATE_DIR")
+        os.environ["CM_STATE_DIR"] = str(self.ctx.state_dir)
         try:
             import mcp.server as server_mod  # type: ignore
             self._server_mod = server_mod
@@ -885,7 +885,7 @@ class HybridDispatcher:
             state_dir = self.ctx.state_dir
 
             def _patched_ensure(auto_start: bool = True) -> Tuple[Path, Optional[Dict[str, Any]]]:
-                os.environ["CU_STATE_DIR"] = str(state_dir)
+                os.environ["CM_STATE_DIR"] = str(state_dir)
                 return (state_dir, None)
 
             server_mod._ensure_ready = _patched_ensure  # type: ignore[attr-defined]
@@ -905,9 +905,9 @@ class HybridDispatcher:
             except Exception:
                 pass
         if self._orig_state_env is None:
-            os.environ.pop("CU_STATE_DIR", None)
+            os.environ.pop("CM_STATE_DIR", None)
         else:
-            os.environ["CU_STATE_DIR"] = self._orig_state_env
+            os.environ["CM_STATE_DIR"] = self._orig_state_env
 
     def _rpc(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         if self._server_mod is None:
@@ -963,13 +963,13 @@ class HybridDispatcher:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
     def dispatch(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
-        if name == "cu_tier0":
+        if name == "cm_tier0":
             return self._tier0_call(
                 str(args.get("action") or ""),
                 str(args.get("path") or ""),
                 str(args.get("content") or ""),
             )
-        if name == "cu_launch":
+        if name == "cm_launch":
             tgt = str(args.get("target") or "")
             extra = str(args.get("args") or "")
             if "calc" in tgt.lower():
@@ -992,22 +992,22 @@ class HybridDispatcher:
 
 
 # ---------------------------------------------------------------------------
-# Baseline tool dispatch (CuEngine.exe)
+# Baseline tool dispatch (CmEngine.exe)
 # ---------------------------------------------------------------------------
 
 
 class BaselineDispatcher:
-    def __init__(self, ctx: TaskContext, cu_engine: Optional[Path]) -> None:
+    def __init__(self, ctx: TaskContext, cm_engine: Optional[Path]) -> None:
         self.ctx = ctx
-        self.cu_engine = cu_engine
+        self.cm_engine = cm_engine
         self.last_shot: Optional[Dict[str, Any]] = None
 
     def _engine_json(self, subcmd: str, req_obj: Dict[str, Any]) -> Dict[str, Any]:
-        if self.cu_engine is None:
-            return {"ok": False, "error": "CuEngine.exe not found"}
+        if self.cm_engine is None:
+            return {"ok": False, "error": "CmEngine.exe not found"}
         try:
             payload = json.dumps(req_obj, ensure_ascii=False)
-            proc = _run([str(self.cu_engine), subcmd, "--request-json", payload], timeout=30.0)
+            proc = _run([str(self.cm_engine), subcmd, "--request-json", payload], timeout=30.0)
             out = (proc.stdout or "").strip()
             try:
                 parsed = json.loads(out) if out else None
@@ -1120,18 +1120,18 @@ class BaselineDispatcher:
 # ---------------------------------------------------------------------------
 
 
-def _run_skill_replay(ctx: TaskContext, cu_engine: Optional[Path] = None) -> Dict[str, Any]:
+def _run_skill_replay(ctx: TaskContext, cm_engine: Optional[Path] = None) -> Dict[str, Any]:
     """Compile a 3-step UI workflow with HMAC signing and replay it 5 times (<100ms/step, 0 LLM tokens)."""
     stats: Dict[str, Any] = {"iterations": 0, "meanMs": 0.0, "p95Ms": 0.0, "tokens": 0}
-    if cu_engine is None or not cu_engine.is_file():
+    if cm_engine is None or not cm_engine.is_file():
         ctx.trace_meta["skill_replay_passed"] = False
-        ctx.trace_meta["skill_replay_stats"] = {"error": "CuEngine.exe missing"}
+        ctx.trace_meta["skill_replay_stats"] = {"error": "CmEngine.exe missing"}
         return ctx.trace_meta["skill_replay_stats"]
 
     daemon_proc: Optional[subprocess.Popen] = None
     win_proc: Optional[subprocess.Popen] = None
     try:
-        import cu as cu_mod  # type: ignore
+        from cli import cm as cm_mod  # type: ignore
         from audit_worm import WormAuditLog  # type: ignore
         from daemon.skill_compiler import (  # type: ignore
             SkillStore,
@@ -1140,7 +1140,7 @@ def _run_skill_replay(ctx: TaskContext, cu_engine: Optional[Path] = None) -> Dic
         )
 
         daemon_proc = subprocess.Popen(
-            [str(cu_engine), "daemon", "--state-dir", str(ctx.state_dir)],
+            [str(cm_engine), "daemon", "--state-dir", str(ctx.state_dir)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -1151,7 +1151,7 @@ def _run_skill_replay(ctx: TaskContext, cu_engine: Optional[Path] = None) -> Dic
             raise RuntimeError(f"daemon failed: {d_line}")
 
         win_proc = subprocess.Popen(
-            [str(cu_engine), "selftest-e2e"],
+            [str(cm_engine), "selftest-e2e"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -1166,7 +1166,7 @@ def _run_skill_replay(ctx: TaskContext, cu_engine: Optional[Path] = None) -> Dic
         def _make_trace(tid: str, recip: str, amt: str) -> Dict[str, Any]:
             return {
                 "traceId": tid,
-                "targetWindow": {"source": "desktop", "processName": "CuEngine", "title": "CuTransferWorkflowApp", "origin": ""},
+                "targetWindow": {"source": "desktop", "processName": "CmEngine", "title": "CuTransferWorkflowApp", "origin": ""},
                 "steps": [
                     {
                         "stepIndex": 0,
@@ -1220,8 +1220,8 @@ def _run_skill_replay(ctx: TaskContext, cu_engine: Optional[Path] = None) -> Dic
                 skill_id="waa11_save_draft",
                 args=[f"User{i}", str(100 + i)],
                 hwnd=hwnd,
-                ipc_caller=cu_mod._try_ipc,
-                engine_caller=cu_mod._run_engine,
+                ipc_caller=cm_mod._try_ipc,
+                engine_caller=cm_mod._run_engine,
                 audit=audit,
             )
             dt_ms = (time.perf_counter() - t0) * 1000.0
@@ -1306,12 +1306,12 @@ def _system_prompt(condition: str, task: TaskSpec, ctx: TaskContext) -> str:
         )
     else:
         base += (
-            "Prefer structured tools (cu_state, cu_act, cu_tier0, cu_batch, cu_skill) over raw coordinate clicks. "
-            "Use cu_tier0 for filesystem operations inside the sandbox. "
+            "Prefer structured tools (cm_state, cm_act, cm_tier0, cm_batch, cm_skill) over raw coordinate clicks. "
+            "Use cm_tier0 for filesystem operations inside the sandbox. "
             "For Chrome/desktop windows, use app=... with scope='content' and interactive_only=true (do not pass browser=true). "
-            "Pass return_state=true on cu_launch/cu_act/cu_key/cu_batch to combine act+observe in one step; "
-            "cu_launch already returns the opened window snapshot and BLOCKED_MODAL auto-switches to the modal dialog snapshot. "
-            "For HTML <select> dropdowns use expand then select. For Save As dialogs, use cu_act(ref, 'set_value', val=path, submit=True)."
+            "Pass return_state=true on cm_launch/cm_act/cm_key/cm_batch to combine act+observe in one step; "
+            "cm_launch already returns the opened window snapshot and BLOCKED_MODAL auto-switches to the modal dialog snapshot. "
+            "For HTML <select> dropdowns use expand then select. For Save As dialogs, use cm_act(ref, 'set_value', val=path, submit=True)."
         )
     return base
 
@@ -1340,7 +1340,7 @@ def run_episode(
     ctx: TaskContext,
     client: DeepSeekClient,
     max_steps: int,
-    cu_engine: Optional[Path],
+    cm_engine: Optional[Path],
 ) -> EpisodeResult:
     t0 = time.perf_counter()
     usage_before = dict(client.usage)
@@ -1361,7 +1361,7 @@ def run_episode(
 
     if condition == "baseline_vision":
         tools = BASELINE_TOOLS
-        dispatcher: Any = BaselineDispatcher(ctx, cu_engine)
+        dispatcher: Any = BaselineDispatcher(ctx, cm_engine)
         try:
             shot = capture_screen_png()
             dispatcher.last_shot = shot
@@ -1466,7 +1466,7 @@ def run_episode(
                     shot = getattr(dispatcher, "last_shot", None)
                     if shot:
                         _append_screenshot_message(messages, shot)
-                elif condition == "compmaster_hybrid" and name == "cu_crop" and isinstance(result, dict):
+                elif condition == "compmaster_hybrid" and name == "cm_crop" and isinstance(result, dict):
                     parsed_crop = result.get("parsed") if isinstance(result.get("parsed"), dict) else None
                     img_path_str = (parsed_crop or {}).get("imagePath")
                     if img_path_str and Path(img_path_str).is_file():
@@ -1536,21 +1536,21 @@ def execute_task(
     condition: str,
     client: DeepSeekClient,
     max_steps: int,
-    cu_engine: Optional[Path],
+    cm_engine: Optional[Path],
     webapp: Any,
     base_url: str = "",
     dry_run: bool = False,
 ) -> EpisodeResult:
     sandbox, state_dir = _prepare_sandbox(task)
     ctx = TaskContext(task=task, sandbox=sandbox, state_dir=state_dir, webapp=webapp, base_url=base_url)
-    orig_state_env = os.environ.get("CU_STATE_DIR")
-    os.environ["CU_STATE_DIR"] = str(state_dir)
+    orig_state_env = os.environ.get("CM_STATE_DIR")
+    os.environ["CM_STATE_DIR"] = str(state_dir)
     before_pids: set[int] = set()
     try:
         if task.fixture is not None:
             task.fixture(ctx)
         _reset_webapp(webapp)
-        before_wins = _list_windows_full(cu_engine)
+        before_wins = _list_windows_full(cm_engine)
         ctx.before_hwnds = [str(w.get("hwnd") or "") for w in before_wins if w.get("hwnd")]
         before_pids = {int(w.get("pid") or 0) for w in before_wins if w.get("pid")}
 
@@ -1566,7 +1566,7 @@ def execute_task(
 
         if task.kind == "skill_replay" and condition == "compmaster_hybrid":
             t0 = time.perf_counter()
-            stats = _run_skill_replay(ctx, cu_engine=cu_engine)
+            stats = _run_skill_replay(ctx, cm_engine=cm_engine)
             wall_ms = (time.perf_counter() - t0) * 1000.0
             ok, why = task.evaluator(ctx)
             return EpisodeResult(
@@ -1578,13 +1578,13 @@ def execute_task(
                 wall_time_ms=wall_ms,
                 usage={"prompt_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0,
                        "cached_tokens": 0, "total_tokens": 0},
-                tier_counts={"cu_skill": 5},
+                tier_counts={"cm_skill": 5},
                 tool_calls=5,
                 structured_calls=5,
                 raw_calls=0,
             )
 
-        return run_episode(condition, task, ctx, client, max_steps, cu_engine)
+        return run_episode(condition, task, ctx, client, max_steps, cm_engine)
     except Exception as exc:
         return EpisodeResult(
             task_id=task.task_id, condition=condition, passed=False,
@@ -1596,14 +1596,14 @@ def execute_task(
         )
     finally:
         try:
-            after = _list_windows_full(cu_engine)
+            after = _list_windows_full(cm_engine)
             before_set = set(ctx.before_hwnds)
             new_wins = [w for w in after if str(w.get("hwnd") or "") not in before_set]
             for w in new_wins:
                 _close_hwnd(str(w.get("hwnd") or ""))
             if new_wins:
                 time.sleep(0.5)
-                still = _list_windows_full(cu_engine)
+                still = _list_windows_full(cm_engine)
                 killable = {"notepad.exe", "mspaint.exe", "calculatorapp.exe", "applicationframehost.exe", "chrome.exe", "code.exe"}
                 killed_pids: set[int] = set()
                 for w in still:
@@ -1617,9 +1617,9 @@ def execute_task(
             pass
         _terminate_spawned(ctx.spawned)
         if orig_state_env is None:
-            os.environ.pop("CU_STATE_DIR", None)
+            os.environ.pop("CM_STATE_DIR", None)
         else:
-            os.environ["CU_STATE_DIR"] = orig_state_env
+            os.environ["CM_STATE_DIR"] = orig_state_env
         try:
             shutil.rmtree(sandbox, ignore_errors=True)
         except Exception:
@@ -1711,7 +1711,7 @@ def run_waa_local_benchmark(
         if c not in ("baseline_vision", "compmaster_hybrid"):
             raise ValueError(f"unknown condition: {c}")
 
-    cu_engine = _find_cu_engine()
+    cm_engine = _find_cu_engine()
     webapp_cls = _load_webapp()
     webapp = None
     base_url = ""
@@ -1732,7 +1732,7 @@ def run_waa_local_benchmark(
     try:
         for task in selected:
             for cond in conditions:
-                res = execute_task(task, cond, client, max_steps, cu_engine, webapp, base_url=base_url, dry_run=dry_run)
+                res = execute_task(task, cond, client, max_steps, cm_engine, webapp, base_url=base_url, dry_run=dry_run)
                 by_condition[cond].append(res)
                 per_task.append({
                     "task_id": res.task_id,

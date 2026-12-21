@@ -21,8 +21,8 @@ for _p in (str(ROOT), str(ROOT / "cli")):
         sys.path.insert(0, _p)
 
 from audit_worm import WormAuditLog  # noqa: E402
-from cu_mcp import autostart  # noqa: E402
-import cu_mcp.control_center as control_center  # noqa: E402
+from cm_mcp import autostart  # noqa: E402
+import cm_mcp.control_center as control_center  # noqa: E402
 import policy_profile as policy_profile_mod  # noqa: E402
 
 
@@ -115,7 +115,7 @@ class TestV281Autostart(unittest.TestCase):
             self.assertEqual(autostart.resolve_pythonw_executable(str(fallback_py)), str(fallback_py))
 
             state_dir = tmp / "state dir"
-            main_script = root / "cu_mcp" / "__main__.py"
+            main_script = root / "cm_mcp" / "__main__.py"
             cmd = autostart.build_autostart_command(
                 root_dir=root,
                 port=38452,
@@ -193,14 +193,14 @@ class TestV281Autostart(unittest.TestCase):
 
     def test_main_entrypoint_runs_from_other_cwd(self) -> None:
         proc = subprocess.run(
-            [sys.executable, str(ROOT / "cu_mcp" / "__main__.py"), "--version"],
+            [sys.executable, str(ROOT / "cm_mcp" / "__main__.py"), "--version"],
             cwd=tempfile.gettempdir(),
             capture_output=True,
             text=True,
             timeout=30,
         )
         self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}")
-        self.assertIn("2.8.1", proc.stdout or "")
+        self.assertIn("3.0.0", proc.stdout or "")
 
 
 class TestV281ControlCenterAPIs(unittest.TestCase):
@@ -215,13 +215,13 @@ class TestV281ControlCenterAPIs(unittest.TestCase):
                 "supported": True,
                 "enabled": False,
                 "command": None,
-                "expectedCommand": '"pythonw.exe" "cu_mcp/__main__.py" control-center --port 38452',
+                "expectedCommand": '"pythonw.exe" "cm_mcp/__main__.py" control-center --port 38452',
                 "valueName": "CompMasterControlCenter",
                 "registryPath": r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
             }
             fake_doctor_raw = {
                 "ok": True,
-                "binaries": {"cuEngineExists": True, "cuWatchdogExists": True},
+                "binaries": {"cmEngineExists": True, "cmGuardExists": True},
                 "daemonRunning": False,
                 "killSwitchActive": False,
                 "chromeNativeHost": {
@@ -270,7 +270,7 @@ class TestV281ControlCenterAPIs(unittest.TestCase):
                     policy_profile_mod, "get_system_profile_path", return_value=missing_sys
                 ), mock.patch.dict(
                     os.environ,
-                    {"CU_DEFAULT_APP_ACCESS": "", "CU_INPUT_GAP_ENABLED": ""},
+                    {"CM_DEFAULT_APP_ACCESS": "", "CM_INPUT_GAP_ENABLED": ""},
                     clear=False,
                 ):
                     # Unauthenticated protected GETs are rejected.
@@ -290,7 +290,7 @@ class TestV281ControlCenterAPIs(unittest.TestCase):
                     self.assertEqual(code, 302)
                     self.assertEqual(hdrs.get("location"), "/#settings")
                     set_cookie = hdrs.get("set-cookie", "")
-                    self.assertIn("cu_cc_session=", set_cookie)
+                    self.assertIn("cm_cc_session=", set_cookie)
                     self.assertIn("HttpOnly", set_cookie)
                     self.assertIn("SameSite=Strict", set_cookie)
                     session_cookie = set_cookie.split(";", 1)[0]
@@ -321,7 +321,7 @@ class TestV281ControlCenterAPIs(unittest.TestCase):
                     cookie_headers = {"Cookie": session_cookie}
                     csrf_headers = {
                         "Cookie": session_cookie,
-                        "X-CU-CSRF": str(meta["csrfToken"]),
+                        "X-CM-CSRF": str(meta["csrfToken"]),
                         "Origin": url,
                     }
 
@@ -533,32 +533,41 @@ class TestV281MinimalistHTML(unittest.TestCase):
         auth_html = control_center._render_control_center_html("csrf-tok")
         locked_html = control_center._render_locked_control_center_html()
 
-        # Locked landing page carries no CSRF token and uses polite CompMaster title.
+        # Locked landing page carries no CSRF/session token and uses polite CompMaster title.
         self.assertNotIn("csrf-tok", locked_html)
         self.assertIn("CompMaster", locked_html)
         self.assertIn("<title>CompMaster", locked_html)
+        self.assertIn("Local Control Center", locked_html)
         self.assertNotIn("Local-First Computer Use", locked_html)
+        for lang in ("en", "vi", "zh"):
+            self.assertIn(f'data-locked-lang="{lang}"', locked_html)
+        self.assertIn("cm_cc_theme", locked_html)
+        self.assertIn("cm_cc_lang", locked_html)
 
-        # Authenticated HTML keeps the CSRF token and new polite naming.
+        # Authenticated HTML keeps the CSRF token and defaults to English UI.
         self.assertIn("csrf-tok", auth_html)
         self.assertNotIn("Local-First Computer Use", auth_html)
         self.assertNotIn("CHẾ ĐỘ TURBO", auth_html)
+        self.assertIn("Local Control Center", auth_html)
 
         for label in (
-            "Tổng quan",
-            "Nhật ký",
-            "Quyền ứng dụng",
-            "Kịch bản tự động",
-            "Cài đặt hệ thống",
+            "Overview",
+            "Activity & Audit",
+            "App Permissions",
+            "Automations",
+            "System Settings",
         ):
             self.assertIn(label, auth_html)
-        for mode_label in ("Tiêu chuẩn", "Nhanh", "Mở rộng"):
+        for mode_label in ("Standard", "Fast", "Extended"):
             self.assertIn(mode_label, auth_html)
-        self.assertIn("Tạm dừng khẩn cấp", auth_html)
+        self.assertIn("Emergency Pause", auth_html)
+        self.assertIn("Fast mode enabled", auth_html)
+        self.assertEqual(len(control_center.ALL_CLIENT_NAMES), 16)
 
-        # Dual dark/light theme hook.
+        # Dual dark/light theme hook and persisted language setting.
         self.assertIn("data-theme", auth_html)
-        self.assertIn("cu_cc_theme", auth_html)
+        self.assertIn("cm_cc_theme", auth_html)
+        self.assertIn("cm_cc_lang", auth_html)
         self.assertIn('data-theme="dark"', auth_html)
         self.assertIn('data-theme="light"', auth_html)
 

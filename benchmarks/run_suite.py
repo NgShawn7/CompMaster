@@ -397,7 +397,7 @@ def _safety_rows(safety: dict[str, Any]) -> list[list[str]]:
             f"{hook_pass}/{len(hook_cases)} passed (allPass={_fmt_num(hook.get('allPass'))})",
         ],
         [
-            "CuWatchdog Emergency Kill Latency",
+            "CmGuard Emergency Kill Latency",
             f"success={_fmt_pct(wd.get('terminationSuccessRate'))} p50={_fmt_num(wd.get('p50Ms'))}ms p95={_fmt_num(wd.get('p95Ms'))}ms",
         ],
     ]
@@ -530,7 +530,7 @@ def build_report_md(
         ct = int(replay.get("compile_traces_required") or 2)
         parts.append(
             f"Runs `1..{ct}` explore via CompMaster Hybrid to compile an HMAC-signed parameterized skill (`$arg_0..$arg_N`); "
-            f"Runs `{ct + 1}..N` replay locally via `cu_skill` (`{rt.get('passedRuns', 0)}/{rt.get('runs', 0)}` live pass): "
+            f"Runs `{ct + 1}..N` replay locally via `cm_skill` (`{rt.get('passedRuns', 0)}/{rt.get('runs', 0)}` live pass): "
             f"`mean={_fmt_num(rt.get('meanMs'))} ms/run`, `p50={_fmt_num(rt.get('p50Ms'))} ms`, "
             f"`p95={_fmt_num(rt.get('p95Ms'))} ms`, `perStepMean={_fmt_num(rt.get('perStepMeanMs'))} ms/step`, "
             f"`selfHeals={rt.get('selfHealCount', 0)}`, `tokens=0`.\n"

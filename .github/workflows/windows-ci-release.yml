@@ -34,21 +34,24 @@ jobs:
       - name: Build .NET 9 Release binaries
         shell: pwsh
         run: |
-          dotnet build engine/CuEngine/CuEngine.csproj -c Release
-          dotnet build engine/CuWatchdog/CuWatchdog.csproj -c Release
-          dotnet build engine/CuTray/CuTray.csproj -c Release
+          dotnet build engine/CmEngine/CmEngine.csproj -c Release
+          dotnet build engine/CmGuard/CmGuard.csproj -c Release
+          dotnet build engine/CmTray/CmTray.csproj -c Release
 
       - name: Verify MCP environment & policy parity
         shell: pwsh
         run: |
-          python -m cu_mcp doctor
-          .\engine\CuEngine\bin\Release\net9.0-windows\CuEngine.exe selftest-policy
-          .\engine\CuTray\bin\Release\net9.0-windows\CuTray.exe --self-check
+          python -m cm_mcp doctor
+          .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-policy
+          .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-input-gap
+          .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-app-identity
+          .\engine\CmTray\bin\Release\net9.0-windows\CmTray.exe --self-check
 
-      - name: Run full test suite (19 suites)
+      - name: Run full test suite (20 suites)
         shell: pwsh
         run: |
           python -m unittest `
+            tests.test_v3_0_i18n_harnesses_updater `
             tests.test_v2_8_1_control_center_ui_and_autostart `
             tests.test_v2_8_app_consent_and_identity `
             tests.test_v2_7_effects_and_input_gap `
@@ -80,8 +83,8 @@ jobs:
         with:
           name: compmaster-windows-release
           path: |
-            dist/local-computer-use-v*.zip
-            dist/local-computer-use-mcp-v*.zip
+            dist/compmaster-v*.zip
+            dist/compmaster-mcp-v*.zip
             dist/SHA256SUMS.txt
 
   release:
@@ -102,6 +105,6 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/local-computer-use-v*.zip
-            dist/local-computer-use-mcp-v*.zip
+            dist/compmaster-v*.zip
+            dist/compmaster-mcp-v*.zip
             dist/SHA256SUMS.txt

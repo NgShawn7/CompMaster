@@ -16,16 +16,16 @@ for _p in (ROOT, ROOT / "cli"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from cu_mcp.control_center import create_control_center_server
-from cu_mcp.protocol import McpServer
-from cu_mcp.registry import McpRegistry
-from cu_mcp.tools.actions import register as register_action_tools
-from cu_mcp.transports.http_local import create_local_http_server
-from cu_mcp.backends.windows import WindowsDesktopBackend, _BACKEND_IO_LOCK, _run_captured
+from cm_mcp.control_center import create_control_center_server
+from cm_mcp.protocol import McpServer
+from cm_mcp.registry import McpRegistry
+from cm_mcp.tools.actions import register as register_action_tools
+from cm_mcp.transports.http_local import create_local_http_server
+from cm_mcp.backends.windows import WindowsDesktopBackend, _BACKEND_IO_LOCK, _run_captured
 from hooks.pre_tool_guard import evaluate_pre_tool_use
 from daemon.tier1_browser.native_host import verify_envelope_detailed
 import policy
-import cu
+from cli import cm
 
 
 def _start_server(httpd):
@@ -84,7 +84,7 @@ class TestPoC1ControlCenterBootstrapAuthAndWatchdogLatch(unittest.TestCase):
         status, _headers, raw = _request(meta["authUrl"], opener=opener)
         self.assertEqual(status, 200)
         names = [c.name for c in cj]
-        self.assertIn("cu_cc_session", names)
+        self.assertIn("cm_cc_session", names)
         self.assertIn(csrf, raw.decode("utf-8"))
 
         status, _headers, _raw = _request(meta["authUrl"], opener=opener)
@@ -94,7 +94,7 @@ class TestPoC1ControlCenterBootstrapAuthAndWatchdogLatch(unittest.TestCase):
             self.url + "/api/mode",
             method="POST",
             data={"mode": "unrestricted"},
-            headers={"X-CU-CSRF": csrf, "Content-Type": "application/json"},
+            headers={"X-CM-CSRF": csrf, "Content-Type": "application/json"},
         )
         self.assertEqual(status, 403)
 
@@ -103,7 +103,7 @@ class TestPoC1ControlCenterBootstrapAuthAndWatchdogLatch(unittest.TestCase):
             method="POST",
             data={"mode": "unrestricted"},
             headers={
-                "X-CU-CSRF": csrf,
+                "X-CM-CSRF": csrf,
                 "Origin": self.url,
                 "Content-Type": "application/json",
             },
@@ -113,7 +113,7 @@ class TestPoC1ControlCenterBootstrapAuthAndWatchdogLatch(unittest.TestCase):
         self.assertEqual(json.loads(raw.decode("utf-8")).get("policyProfile", {}).get("mode"), "unrestricted")
 
         (self.sd / "KILL_SWITCH").write_text(
-            json.dumps({"source": "watchdog", "reason": "WIN_ALT_K"}), encoding="utf-8"
+            json.dumps({"source": "guard", "reason": "WIN_ALT_K"}), encoding="utf-8"
         )
 
         status, _headers, raw = _request(
@@ -121,22 +121,22 @@ class TestPoC1ControlCenterBootstrapAuthAndWatchdogLatch(unittest.TestCase):
             method="POST",
             data={},
             headers={
-                "X-CU-CSRF": csrf,
+                "X-CM-CSRF": csrf,
                 "Origin": self.url,
                 "Content-Type": "application/json",
             },
             opener=opener,
         )
         self.assertEqual(status, 409)
-        self.assertEqual(json.loads(raw.decode("utf-8")).get("status"), "WATCHDOG_LATCH_LOCKED")
+        self.assertEqual(json.loads(raw.decode("utf-8")).get("status"), "GUARD_LATCH_LOCKED")
         self.assertTrue((self.sd / "KILL_SWITCH").exists())
 
         status, _headers, _raw = _request(
             self.url + "/api/resume",
             method="POST",
-            data={"confirmWatchdogReset": True},
+            data={"confirmGuardReset": True},
             headers={
-                "X-CU-CSRF": csrf,
+                "X-CM-CSRF": csrf,
                 "Origin": self.url,
                 "Content-Type": "application/json",
             },
@@ -319,18 +319,18 @@ class TestP1P2ConcurrencyPipeSubmitAndMv3(unittest.TestCase):
     def test_pipe_scoping(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            n1 = cu._pipe_name_for_state_dir(base / "s1")
-            n2 = cu._pipe_name_for_state_dir(base / "s2")
+            n1 = cm._pipe_name_for_state_dir(base / "s1")
+            n2 = cm._pipe_name_for_state_dir(base / "s2")
             self.assertNotEqual(n1, n2)
-            self.assertTrue(n1.startswith("cu_daemon_"))
-            self.assertTrue(n2.startswith("cu_daemon_"))
+            self.assertTrue(n1.startswith("cm_daemon_"))
+            self.assertTrue(n2.startswith("cm_daemon_"))
 
-    def test_cu_act_schema_submit(self):
+    def test_cm_act_schema_submit(self):
         reg = McpRegistry()
         register_action_tools(reg)
         tools = {t["name"]: t for t in reg.list_tools()}
-        self.assertIn("cu_act", tools, "cu_act tool not registered")
-        schema = tools["cu_act"]["inputSchema"]
+        self.assertIn("cm_act", tools, "cm_act tool not registered")
+        schema = tools["cm_act"]["inputSchema"]
         self.assertIsNotNone(schema)
         props = schema["properties"]
         self.assertIn("submit", props)
@@ -342,17 +342,17 @@ class TestP1P2ConcurrencyPipeSubmitAndMv3(unittest.TestCase):
             tmp_path = Path(tmp)
             with mock.patch.object(backend, "ensure_ready", return_value=(tmp_path, None)), \
                  mock.patch.object(
-                     cu,
+                     cm,
                      "_execute_single_action",
                      return_value={"ok": True, "status": "CHANGED", "action": "set_value"},
                  ), \
                  mock.patch.object(
-                     cu, "_execute_key_action", return_value={"ok": True, "status": "NO_EFFECT"}
+                     cm, "_execute_key_action", return_value={"ok": True, "status": "NO_EFFECT"}
                  ) as key_mock, \
                  mock.patch.object(
                      WindowsDesktopBackend, "_get_foreground_hwnd_hex", return_value="0x00AA0001"
                  ), \
-                 mock.patch.object(cu, "capture_post_action_state", return_value={}):
+                 mock.patch.object(cm, "capture_post_action_state", return_value={}):
                 result, is_error = backend.act(
                     {
                         "ref": "e74",
@@ -380,7 +380,7 @@ class TestP1P2ConcurrencyPipeSubmitAndMv3(unittest.TestCase):
                 {"hwnd": "0x00222222", "pid": 29000, "processName": "Notepad", "title": "Untitled - Notepad"},
             ]
             with mock.patch.object(
-                cu,
+                cm,
                 "_try_ipc",
                 return_value={"ok": True, "resultJson": json.dumps(wins_after)},
             ):
@@ -393,18 +393,18 @@ class TestP1P2ConcurrencyPipeSubmitAndMv3(unittest.TestCase):
                 )
                 self.assertEqual(resolved_hwnd, "0x00222222")
 
-    def test_cu_key_app_alias_matches_uwp_calculator(self):
+    def test_cm_key_app_alias_matches_uwp_calculator(self):
         with tempfile.TemporaryDirectory() as tmp:
             sd = Path(tmp)
             wins = [
                 {"hwnd": "0x00333333", "pid": 4000, "processName": "ApplicationFrameHost", "title": "Calculator"},
             ]
             with mock.patch.object(
-                cu,
+                cm,
                 "_try_ipc",
                 return_value={"ok": True, "resultJson": json.dumps(wins)},
             ):
-                win, _pre, err = cu._resolve_key_target_window(sd, hwnd=None, app="calc.exe")
+                win, _pre, err = cm._resolve_key_target_window(sd, hwnd=None, app="calc.exe")
                 self.assertIsNone(err)
                 self.assertIsNotNone(win)
                 self.assertEqual(win["hwnd"], "0x00333333")
@@ -419,7 +419,7 @@ class TestP1P2ConcurrencyPipeSubmitAndMv3(unittest.TestCase):
                 self.assertEqual(status_unauth, 401)
                 status_tray, _hdrs, raw = _request(
                     meta["url"] + "/api/state",
-                    headers={"X-CU-TRAY-AUTH": meta["csrfToken"]},
+                    headers={"X-CM-TRAY-AUTH": meta["csrfToken"]},
                 )
                 self.assertEqual(status_tray, 200)
                 self.assertTrue(json.loads(raw.decode("utf-8")).get("ok"))
@@ -487,7 +487,7 @@ class TestP1P2ConcurrencyPipeSubmitAndMv3(unittest.TestCase):
         text = bg.read_text(encoding="utf-8")
         self.assertIn("periodInMinutes: 0.5", text)
         self.assertIn("chrome.storage.session", text)
-        self.assertIn("cu_attached_tab_ids", text)
+        self.assertIn("cm_attached_tab_ids", text)
 
 
 if __name__ == "__main__":

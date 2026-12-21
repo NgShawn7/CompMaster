@@ -1,5 +1,5 @@
 {
-  "cu-pretool-guard": {
+  "cm-pretool-guard": {
     "PreToolUse": [
       {
         "matcher": "run_command",

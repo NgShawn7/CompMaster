@@ -1,12 +1,12 @@
 param(
-    [string]$InstallDir = "C:\Program Files\LocalComputerUse",
-    [string]$TaskName = "LocalComputerUse-Watchdog",
+    [string]$InstallDir = "C:\Program Files\CompMaster",
+    [string]$TaskName = "CompMaster-Guard",
     [switch]$RemoveCertificate,
     [switch]$DryRun
 )
 
 $ErrorActionPreference = "Stop"
-$programDataDir = Join-Path $env:ProgramData "LocalComputerUse"
+$programDataDir = Join-Path $env:ProgramData "CompMaster"
 
 if ($DryRun) {
     [ordered]@{
@@ -28,7 +28,7 @@ if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Adm
 
 try { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue } catch {}
 try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue } catch {}
-Get-Process -Name "CuWatchdog", "CuEngine" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name "CmGuard", "CmEngine" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 if (Test-Path $InstallDir) {
     Remove-Item -Path $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -38,7 +38,7 @@ if (Test-Path $programDataDir) {
 }
 
 if ($RemoveCertificate) {
-    $certSubject = "CN=LocalComputerUse-LocalRoot"
+    $certSubject = "CN=CompMaster-LocalRoot"
     foreach ($store in @("Cert:\LocalMachine\My", "Cert:\LocalMachine\Root", "Cert:\LocalMachine\TrustedPublisher")) {
         Get-ChildItem $store | Where-Object { $_.Subject -eq $certSubject } | Remove-Item -Force -ErrorAction SilentlyContinue
     }

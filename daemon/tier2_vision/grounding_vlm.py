@@ -21,7 +21,8 @@ for _p in (str(ROOT_DIR), str(CLI_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from policy import is_l3_sensitive_text, is_l3_window, is_watchdog_target
+from policy import is_guard_target, is_l3_sensitive_text, is_l3_window
+from policy_profile import get_env
 from daemon.pip_isolation import validate_pip_window_py
 from .detector import compute_patch_dhash_from_rgba, read_png_rgba
 
@@ -43,15 +44,15 @@ _BBOX_JSON_RE = re.compile(r"\{[^{}]*\}", re.DOTALL)
 
 
 def get_grounding_config() -> Dict[str, Any]:
-    url = str(os.environ.get("CU_GROUNDING_URL") or "").strip()
-    model = str(os.environ.get("CU_GROUNDING_MODEL") or DEFAULT_GROUNDING_MODEL).strip() or DEFAULT_GROUNDING_MODEL
-    api_key = str(os.environ.get("CU_GROUNDING_API_KEY") or "").strip()
-    coord_mode = str(os.environ.get("CU_GROUNDING_COORD_MODE") or "auto").strip().lower()
+    url = str(get_env("CM_GROUNDING_URL", "CU_GROUNDING_URL") or "").strip()
+    model = str(get_env("CM_GROUNDING_MODEL", "CU_GROUNDING_MODEL") or DEFAULT_GROUNDING_MODEL).strip() or DEFAULT_GROUNDING_MODEL
+    api_key = str(get_env("CM_GROUNDING_API_KEY", "CU_GROUNDING_API_KEY") or "").strip()
+    coord_mode = str(get_env("CM_GROUNDING_COORD_MODE", "CU_GROUNDING_COORD_MODE") or "auto").strip().lower()
     if coord_mode not in {"auto", "norm1000", "norm1", "pixel"}:
         coord_mode = "auto"
-    allow_remote = str(os.environ.get("CU_GROUNDING_ALLOW_REMOTE") or "").strip().lower() in {"1", "true", "yes"}
+    allow_remote = str(get_env("CM_GROUNDING_ALLOW_REMOTE", "CU_GROUNDING_ALLOW_REMOTE") or "").strip().lower() in {"1", "true", "yes"}
     try:
-        timeout_s = max(1.0, min(60.0, float(os.environ.get("CU_GROUNDING_TIMEOUT_S") or DEFAULT_GROUNDING_TIMEOUT_S)))
+        timeout_s = max(1.0, min(60.0, float(get_env("CM_GROUNDING_TIMEOUT_S", "CU_GROUNDING_TIMEOUT_S") or DEFAULT_GROUNDING_TIMEOUT_S)))
     except (TypeError, ValueError):
         timeout_s = DEFAULT_GROUNDING_TIMEOUT_S
     return {
@@ -66,7 +67,7 @@ def get_grounding_config() -> Dict[str, Any]:
 
 
 def get_grounding_status_public() -> Dict[str, Any]:
-    """Safe public status summary (never exposes CU_GROUNDING_API_KEY)."""
+    """Safe public status summary (never exposes CM_GROUNDING_API_KEY)."""
     cfg = get_grounding_config()
     host = ""
     if cfg["url"]:
@@ -87,19 +88,19 @@ def validate_grounding_url(url: str, *, allow_remote: bool = False) -> Tuple[boo
     """Validate endpoint scheme and loopback-only policy to prevent accidental screenshot exfiltration."""
     cleaned = (url or "").strip()
     if not cleaned:
-        return (False, "NOT_CONFIGURED", "CU_GROUNDING_URL is not configured.")
+        return (False, "NOT_CONFIGURED", "CM_GROUNDING_URL is not configured.")
     try:
         parsed = urlparse(cleaned)
     except Exception as exc:
-        return (False, "INVALID_ENDPOINT", f"Invalid CU_GROUNDING_URL: {exc}")
+        return (False, "INVALID_ENDPOINT", f"Invalid CM_GROUNDING_URL: {exc}")
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return (False, "INVALID_ENDPOINT", "CU_GROUNDING_URL must be a valid http:// or https:// URL.")
+        return (False, "INVALID_ENDPOINT", "CM_GROUNDING_URL must be a valid http:// or https:// URL.")
     host = parsed.hostname.strip().lower()
     if not allow_remote and host not in _LOOPBACK_HOSTS:
         return (
             False,
             "REMOTE_ENDPOINT_BLOCKED",
-            f"Refusing to send desktop screenshots to non-loopback host '{host}'. Set CU_GROUNDING_ALLOW_REMOTE=1 to opt in.",
+            f"Refusing to send desktop screenshots to non-loopback host '{host}'. Set CM_GROUNDING_ALLOW_REMOTE=1 to opt in.",
         )
     return (True, "OK", cleaned)
 
@@ -285,7 +286,7 @@ def ground_target_with_local_vlm(
         return {"ok": False, "status": "INVALID_QUERY", "detail": "Grounding query must be non-empty."}
 
     win = snapshot.get("window") or {}
-    if is_watchdog_target(q_clean) or is_l3_sensitive_text(q_clean):
+    if is_guard_target(q_clean) or is_l3_sensitive_text(q_clean):
         return {"ok": False, "status": "DENIED_L3", "detail": "L3 sensitive grounding query is blocked."}
     if is_l3_window(win, state_dir=sd, force_strict=True):
         return {"ok": False, "status": "DENIED_L3", "detail": "L3 sensitive window grounding is blocked."}

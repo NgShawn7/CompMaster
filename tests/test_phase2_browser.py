@@ -6,7 +6,7 @@ Covers:
      MV3 keepalive, strict avoidance of Runtime.enable, and register_chrome_host.ps1 -DryRun.
   2. Native Messaging binary framing (4-byte <I, >1MB guard) & HMAC-SHA256 browser_ipc bridge.
   3. CDP Accessibility Tree + recursive OOPIF normalizer (< 200ms, e1..eN refs, treeHash).
-  4. Human Takeover detection (CAPTCHA, OTP_2FA, LOGIN) -> PAUSED_FOR_HUMAN + cu resume.
+  4. Human Takeover detection (CAPTCHA, OTP_2FA, LOGIN) -> PAUSED_FOR_HUMAN + cm resume.
   5. CLI --browser E2E + L2/L3 Guardrails + PreToolUse hook + WORM SQLite verification.
 """
 
@@ -59,12 +59,12 @@ from daemon.tier1_browser.native_host import (  # noqa: E402
 from pre_tool_guard import evaluate_pre_tool_use  # noqa: E402
 
 
-def _run_cu_cli(args: List[str], state_dir: Path) -> subprocess.CompletedProcess[str]:
+def _run_cm_cli(args: List[str], state_dir: Path) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
-    env["CU_STATE_DIR"] = str(state_dir)
+    env["CM_STATE_DIR"] = str(state_dir)
     env["PYTHONIOENCODING"] = "utf-8"
     return subprocess.run(
-        [sys.executable, str(CLI_DIR / "cu.py"), *args],
+        [sys.executable, str(CLI_DIR / "cm.py"), *args],
         cwd=str(ROOT_DIR),
         env=env,
         capture_output=True,
@@ -95,7 +95,7 @@ class TestPhase2ExtensionAndRegistry(unittest.TestCase):
         self.assertIn("Agent Workspace", bg_text)
         self.assertIn("DENIED_OUTSIDE_TAB_GROUP", bg_text)
         self.assertIn("Target.setAutoAttach", bg_text)
-        self.assertIn("cu_keepalive", bg_text)
+        self.assertIn("cm_keepalive", bg_text)
         self.assertIn("TOCTOU_ORIGIN_CHANGED", bg_text)
         # Critical v2.1 anti-detection rule: never invoke or reference Runtime.enable
         self.assertNotIn("Runtime.enable", bg_text)
@@ -104,7 +104,7 @@ class TestPhase2ExtensionAndRegistry(unittest.TestCase):
         script = SCRIPTS_DIR / "register_chrome_host.ps1"
         self.assertTrue(script.exists())
         with tempfile.TemporaryDirectory() as td:
-            out_manifest = Path(td) / "com.cu.bridge.json"
+            out_manifest = Path(td) / "com.compmaster.bridge.json"
             proc = subprocess.run(
                 [
                     "powershell",
@@ -127,7 +127,7 @@ class TestPhase2ExtensionAndRegistry(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
             self.assertTrue(out_manifest.exists())
             data = json.loads(out_manifest.read_text(encoding="utf-8"))
-            self.assertEqual(data.get("name"), "com.cu.bridge")
+            self.assertEqual(data.get("name"), "com.compmaster.bridge")
             self.assertEqual(data.get("type"), "stdio")
             self.assertEqual(data.get("allowed_origins"), ["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"])
 
@@ -377,35 +377,35 @@ class TestPhase2CliGuardrailsAndWormE2E(unittest.TestCase):
             stop = self._start_mock_bridge(state_dir, fake_ext)
             try:
                 # 1. Browser state -> File-Backed Snapshot + <untrusted_ui>
-                r_state = _run_cu_cli(["state", "--browser", "--tab-id", "5"], state_dir)
+                r_state = _run_cm_cli(["state", "--browser", "--tab-id", "5"], state_dir)
                 self.assertEqual(r_state.returncode, 0, (r_state.stdout or "") + (r_state.stderr or ""))
                 self.assertIn("<untrusted_ui nonce=", r_state.stdout)
                 self.assertIn("Save Draft", r_state.stdout)
                 self.assertTrue((state_dir / "snapshots" / "s0001.yml").exists())
 
                 # 2. L1 action passes cleanly & dispatches atomic browser contract
-                r_l1 = _run_cu_cli(["act", "e2", "invoke"], state_dir)
+                r_l1 = _run_cm_cli(["act", "e2", "invoke"], state_dir)
                 self.assertEqual(r_l1.returncode, 0, (r_l1.stdout or "") + (r_l1.stderr or ""))
                 self.assertEqual(recorded_acts[-1]["expectedOrigin"], "https://app.test")
                 self.assertEqual(recorded_acts[-1]["backendDOMNodeId"], 202)
 
                 # 3. L2 Vietnamese ('Thanh toán') and Blind-Action (e4 empty name) halt & PreToolUse forces ask
-                r_l2 = _run_cu_cli(["act", "e3", "invoke"], state_dir)
+                r_l2 = _run_cm_cli(["act", "e3", "invoke"], state_dir)
                 self.assertNotEqual(r_l2.returncode, 0)
                 self.assertEqual(json.loads(r_l2.stdout)["status"], "HALTED_L2_CONFIRM_REQUIRED")
 
-                r_blind = _run_cu_cli(["act", "e4", "invoke"], state_dir)
+                r_blind = _run_cm_cli(["act", "e4", "invoke"], state_dir)
                 self.assertNotEqual(r_blind.returncode, 0)
                 self.assertEqual(json.loads(r_blind.stdout)["status"], "HALTED_L2_CONFIRM_REQUIRED")
 
                 # Point hook env to our temp state_dir via subprocess check
                 env_h = os.environ.copy()
-                env_h["CU_STATE_DIR"] = str(state_dir)
+                env_h["CM_STATE_DIR"] = str(state_dir)
                 hp = subprocess.run(
                     [sys.executable, str(HOOKS_DIR / "pre_tool_guard.py")],
                     cwd=str(ROOT_DIR),
                     env=env_h,
-                    input=json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "cu act e3 invoke"}}}),
+                    input=json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "cm act e3 invoke"}}}),
                     capture_output=True,
                     text=True,
                     timeout=10,
@@ -414,20 +414,20 @@ class TestPhase2CliGuardrailsAndWormE2E(unittest.TestCase):
 
                 # 4. CAPTCHA page triggers PAUSED_FOR_HUMAN -> blocks act until resume
                 mode["current"] = "captcha"
-                r_cap = _run_cu_cli(["state", "--browser"], state_dir)
+                r_cap = _run_cm_cli(["state", "--browser"], state_dir)
                 self.assertNotEqual(r_cap.returncode, 0)
                 self.assertEqual(json.loads(r_cap.stdout)["status"], "PAUSED_FOR_HUMAN")
 
-                r_blocked = _run_cu_cli(["act", "e2", "invoke"], state_dir)
+                r_blocked = _run_cm_cli(["act", "e2", "invoke"], state_dir)
                 self.assertEqual(json.loads(r_blocked.stdout)["status"], "PAUSED_FOR_HUMAN")
 
-                r_res = _run_cu_cli(["resume"], state_dir)
+                r_res = _run_cm_cli(["resume"], state_dir)
                 self.assertEqual(r_res.returncode, 0)
                 self.assertIsNone(get_paused_for_human(state_dir))
 
                 # 5. L3 chrome://password-manager masked at perception & blocked by hook
                 mode["current"] = "l3"
-                r_l3 = _run_cu_cli(["state", "--browser"], state_dir)
+                r_l3 = _run_cm_cli(["state", "--browser"], state_dir)
                 self.assertEqual(r_l3.returncode, 0)
                 self.assertIn("[REDACTED_L3_SENSITIVE_WINDOW]", r_l3.stdout)
                 self.assertNotIn("Master Secret", r_l3.stdout)

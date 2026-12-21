@@ -56,11 +56,11 @@ class WindowsCredManagerBackend:
                 cred.Flags = 0
                 cred.Type = CRED_TYPE_GENERIC
                 cred.TargetName = self.target_name
-                cred.Comment = "Local-First Computer Use WORM Audit Head Hash Anchor"
+                cred.Comment = "CompMaster WORM Audit Head Hash Anchor"
                 cred.CredentialBlobSize = len(blob)
                 cred.CredentialBlob = arr
                 cred.Persist = persist
-                cred.UserName = os.environ.get("USERNAME", "cu_agent")
+                cred.UserName = os.environ.get("USERNAME", "cm_agent")
 
                 if advapi32.CredWriteW(ctypes.byref(cred), 0):
                     return True, f"CREDMAN_OK(persist={persist})"
@@ -99,7 +99,7 @@ class WormAuditLog:
         self.fallback_anchor_path = self.state_dir / "worm_anchor.sha256"
 
         ws_digest = hashlib.sha256(str(self.state_dir.resolve()).encode("utf-8")).hexdigest()[:8]
-        self.target_name = f"LocalComputerUse:WormHeadHash:{ws_digest}"
+        self.target_name = f"CompMaster:WormHeadHash:{ws_digest}"
         self.cred_backend = cred_backend or WindowsCredManagerBackend(self.target_name)
         self._init_db()
 

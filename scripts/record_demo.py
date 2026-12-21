@@ -2,7 +2,7 @@
 
 Records 3 real, live moments on Windows 11 with zero private desktop leakage:
   1. Ocean-Blue 4-Edge Aura + Zero-Screenshot UIA Control (2 traces -> HMAC Skill Compile)
-  2. OS-Level Emergency Kill via CuWatchdog.exe (TerminateJobObject + Red Flash + Latch)
+  2. OS-Level Emergency Kill via CmGuard.exe (TerminateJobObject + Red Flash + Latch)
   3. 0-Token Compiled Skill Replay (<180ms/run, 0 LLM tokens, postcondition verified)
 
 Outputs:
@@ -30,7 +30,7 @@ for _p in (str(ROOT_DIR), str(CLI_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 from audit_worm import WormAuditLog  # noqa: E402
 from daemon.skill_compiler import (  # noqa: E402
     SkillStore,
@@ -39,9 +39,9 @@ from daemon.skill_compiler import (  # noqa: E402
     run_compiled_skill,
 )
 
-ENGINE_EXE = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
-WATCHDOG_EXE = ROOT_DIR / "engine" / "CuWatchdog" / "bin" / "Release" / "net9.0-windows" / "CuWatchdog.exe"
-TRAY_EXE = ROOT_DIR / "engine" / "CuTray" / "bin" / "Release" / "net9.0-windows" / "CuTray.exe"
+ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
+GUARD_EXE = ROOT_DIR / "engine" / "CmGuard" / "bin" / "Release" / "net9.0-windows" / "CmGuard.exe"
+TRAY_EXE = ROOT_DIR / "engine" / "CmTray" / "bin" / "Release" / "net9.0-windows" / "CmTray.exe"
 
 STAGE_PS1 = r"""
 param([string]$HudPath)
@@ -146,7 +146,7 @@ function New-KpiCard($parent, $x, $y, $w, $h, $titleText) {
 }
 
 $cw = [int](($rightW - 64) / 2)
-$kpiEngine  = New-KpiCard $hudPanel 24 126 $cw 86 "CUENGINE / WATCHDOG"
+$kpiEngine  = New-KpiCard $hudPanel 24 126 $cw 86 "CMENGINE / CMGUARD"
 $kpiGuard   = New-KpiCard $hudPanel (40 + $cw) 126 $cw 86 "AURA & SAFETY LATCH"
 $kpiLatency = New-KpiCard $hudPanel 24 226 $cw 86 "MEASURED LATENCY"
 $kpiTokens  = New-KpiCard $hudPanel (40 + $cw) 226 $cw 86 "LLM API TOKENS"
@@ -231,7 +231,7 @@ def _find_ffmpeg() -> str:
     raise FileNotFoundError("ffmpeg.exe not found in PATH or WinGet packages.")
 
 
-def _touch_aura(state_dir: Path, tool_name: str, ttl_ms: int = 3500) -> None:
+def _touch_status_overlay(state_dir: Path, tool_name: str, ttl_ms: int = 3500) -> None:
     payload = {
         "active": True,
         "state": "active",
@@ -239,9 +239,9 @@ def _touch_aura(state_dir: Path, tool_name: str, ttl_ms: int = 3500) -> None:
         "expiresAtMs": int(time.time() * 1000) + ttl_ms,
         "pid": os.getpid(),
     }
-    tmp = state_dir / ".aura_state.demo.tmp"
+    tmp = state_dir / ".status_overlay.demo.tmp"
     tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, state_dir / "aura_state.json")
+    os.replace(tmp, state_dir / "status_overlay.json")
 
 
 def _position_window(hwnd_hex: str, x: int, y: int, w: int, h: int) -> None:
@@ -266,7 +266,7 @@ def _write_hud(hud_path: Path, data: Dict[str, Any]) -> None:
 def _wait_for_daemon_ping(state_dir: Path, timeout_s: float = 8.0) -> Optional[Dict[str, Any]]:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
-        resp = cu._try_ipc(state_dir, "ping", {}, timeout_s=0.8)
+        resp = cm._try_ipc(state_dir, "ping", {}, timeout_s=0.8)
         if resp and resp.get("ok"):
             return resp
         time.sleep(0.1)
@@ -302,13 +302,13 @@ def _run_uia_trace(
     tid = st["traceId"]
 
     def _snap() -> Dict[str, Any]:
-        r = cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd, "scope": "window"})
+        r = cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd, "scope": "window"})
         if not r or not r.get("ok"):
             raise RuntimeError(f"snapshot failed: {r}")
         return json.loads(r["resultJson"])
 
     def _act_el(pre_snap: Dict[str, Any], auto_id: str, action: str, val: Optional[str]) -> Dict[str, Any]:
-        _touch_aura(state_dir, "cu_act", ttl_ms=4000)
+        _touch_status_overlay(state_dir, "cm_act", ttl_ms=4000)
         win = pre_snap["window"]
         el = next(e for e in pre_snap["elements"] if e.get("automationId") == auto_id)
         req = {
@@ -323,7 +323,7 @@ def _run_uia_trace(
             "stateDir": str(state_dir),
             "approved": True,
         }
-        r = cu._try_ipc(state_dir, "act", req)
+        r = cm._try_ipc(state_dir, "act", req)
         if not r or not r.get("ok"):
             raise RuntimeError(f"act {auto_id} failed: {r}")
         res_obj = json.loads(r["resultJson"])
@@ -360,7 +360,7 @@ def record_demo(
     keyframes_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     ffmpeg = _find_ffmpeg()
-    for exe in (ENGINE_EXE, WATCHDOG_EXE, TRAY_EXE):
+    for exe in (ENGINE_EXE, GUARD_EXE, TRAY_EXE):
         if not exe.is_file():
             raise FileNotFoundError(f"Missing Release binary: {exe}")
 
@@ -369,10 +369,10 @@ def record_demo(
     if keyframes_dir is not None:
         keyframes_dir.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="cu_demo_") as td:
+    with tempfile.TemporaryDirectory(prefix="cm_demo_") as td:
         sd = Path(td)
-        prev_state_env = os.environ.get("CU_STATE_DIR")
-        os.environ["CU_STATE_DIR"] = str(sd)
+        prev_state_env = os.environ.get("CM_STATE_DIR")
+        os.environ["CM_STATE_DIR"] = str(sd)
 
         hud_path = sd / "demo_hud.json"
         ps1_path = sd / "stage.ps1"
@@ -418,8 +418,8 @@ def record_demo(
             procs.append(stage_proc)
             time.sleep(1.3)
 
-            # 2. Start CuTray.exe with opt-in CU_AURA_ALLOW_CAPTURE=1 so ffmpeg sees real Aura edges!
-            tray_env = {**os.environ, "CU_AURA_ALLOW_CAPTURE": "1", "CU_STATE_DIR": str(sd)}
+            # 2. Start CmTray.exe with opt-in CM_OVERLAY_ALLOW_CAPTURE=1 so ffmpeg sees real Aura edges!
+            tray_env = {**os.environ, "CM_OVERLAY_ALLOW_CAPTURE": "1", "CM_STATE_DIR": str(sd)}
             tray_proc = subprocess.Popen(
                 [str(TRAY_EXE), "--state-dir", str(sd), "--stay-open"],
                 env=tray_env,
@@ -429,10 +429,10 @@ def record_demo(
             procs.append(tray_proc)
             time.sleep(0.8)
 
-            # 3. Start CuWatchdog.exe supervising CuEngine.exe daemon
+            # 3. Start CmGuard.exe supervising CmEngine.exe daemon
             wd_proc = subprocess.Popen(
                 [
-                    str(WATCHDOG_EXE),
+                    str(GUARD_EXE),
                     "--engine", str(ENGINE_EXE),
                     "--state-dir", str(sd),
                     "--no-hotkey",
@@ -450,7 +450,7 @@ def record_demo(
             wd_ready = json.loads(wd_proc.stdout.readline().strip())
             worker_pid_1 = int(wd_ready["workerPid"])
             if not _wait_for_daemon_ping(sd, timeout_s=8.0):
-                raise RuntimeError("Supervised CuEngine daemon failed to respond to ping.")
+                raise RuntimeError("Supervised CmEngine daemon failed to respond to ping.")
 
             # 4. Launch real WPF Transfer Workflow App on the left side of stage
             win_proc = subprocess.Popen(
@@ -469,9 +469,9 @@ def record_demo(
             time.sleep(0.5)
 
             # Activate Ocean-Blue Aura right before recording starts
-            _touch_aura(sd, "cu_act", ttl_ms=10000)
-            hud["kpiEngine"] = f"CuEngine PID {worker_pid_1}"
-            logs.append(f"[BOOT] CuWatchdog PID {wd_proc.pid} -> CuEngine PID {worker_pid_1}")
+            _touch_status_overlay(sd, "cm_act", ttl_ms=10000)
+            hud["kpiEngine"] = f"CmEngine PID {worker_pid_1}"
+            logs.append(f"[BOOT] CmGuard PID {wd_proc.pid} -> CmEngine PID {worker_pid_1}")
             _flush_hud()
             time.sleep(0.6)
 
@@ -522,17 +522,17 @@ def record_demo(
             time.sleep(1.8)
 
             # ==================== MOMENT 2: OS-LEVEL EMERGENCY KILL (Win+Alt+K) ====================
-            _touch_aura(sd, "cu_act", ttl_ms=5000)
+            _touch_status_overlay(sd, "cm_act", ttl_ms=5000)
             hud["badge"] = "[2/3] OS-LEVEL KILL (Win+Alt+K)"
             hud["tone"] = "red"
-            hud["title"] = "2. OS-Level Emergency Kill (CuWatchdog)"
+            hud["title"] = "2. OS-Level Emergency Kill (CmGuard)"
             hud["subtitle"] = "Out-of-process TerminateJobObject + Red Kill Flash + One-Way Latch"
-            logs.append("[USER] Triggered Win+Alt+K -> CuWatchdog Emergency Kill!")
+            logs.append("[USER] Triggered Win+Alt+K -> CmGuard Emergency Kill!")
             _flush_hud()
             time.sleep(0.45)
 
             t_kill0 = time.perf_counter()
-            (sd / "WATCHDOG_TRIGGER").write_text("WIN_ALT_K_DEMO", encoding="utf-8")
+            (sd / "GUARD_TRIGGER").write_text("WIN_ALT_K_DEMO", encoding="utf-8")
             ts_moment2 = (time.perf_counter() - t_rec_start) + 0.25
             while time.perf_counter() - t_kill0 < 3.0 and _is_pid_alive(worker_pid_1):
                 time.sleep(0.02)
@@ -541,32 +541,32 @@ def record_demo(
             hud["kpiEngine"] = f"PID {worker_pid_1} KILLED"
             hud["kpiGuard"] = "KILL_SWITCH LATCHED"
             hud["kpiLatency"] = f"Kill latency: {kill_ms:.0f} ms"
-            logs.append(f"[WATCHDOG] TerminateJobObject killed PID {worker_pid_1} in {kill_ms:.0f} ms!")
-            logs.append("[POLICY] Plain `cu resume` -> 409 WATCHDOG_LATCH_LOCKED")
+            logs.append(f"[CMGUARD] TerminateJobObject killed PID {worker_pid_1} in {kill_ms:.0f} ms!")
+            logs.append("[POLICY] Plain `cm resume` -> 409 GUARD_LATCH_LOCKED")
             _flush_hud()
             time.sleep(2.4)
 
-            # Explicit user resume --reset-kill -> Watchdog relaunches fresh CuEngine worker
-            logs.append("[USER] Explicit reset -> CuWatchdog relaunching CuEngine...")
+            # Explicit user resume --reset-kill -> Watchdog relaunches fresh CmEngine worker
+            logs.append("[USER] Explicit reset -> CmGuard relaunching CmEngine...")
             _flush_hud()
             kf = sd / "KILL_SWITCH"
             if kf.exists():
                 kf.unlink()
             if not _wait_for_daemon_ping(sd, timeout_s=8.0):
-                raise RuntimeError("CuWatchdog did not relaunch CuEngine after reset.")
+                raise RuntimeError("CmGuard did not relaunch CmEngine after reset.")
             worker_pid_2 = int((sd / "daemon.pid").read_text(encoding="utf-8-sig").strip())
             hud["kpiEngine"] = f"Relaunched PID {worker_pid_2}"
             hud["kpiGuard"] = "RESUMED SAFELY"
-            logs.append(f"[WATCHDOG] Fresh CuEngine worker online (PID {worker_pid_2})")
+            logs.append(f"[CMGUARD] Fresh CmEngine worker online (PID {worker_pid_2})")
             _flush_hud()
             time.sleep(1.3)
 
             # ==================== MOMENT 3: 0-TOKEN COMPILED SKILL REPLAY ====================
-            _touch_aura(sd, "cu_skill", ttl_ms=10000)
+            _touch_status_overlay(sd, "cm_skill", ttl_ms=10000)
             hud["badge"] = "[3/3] 0-TOKEN SKILL REPLAY"
             hud["tone"] = "green"
             hud["title"] = "3. Compiled Skill Replay — 0 LLM Tokens"
-            hud["subtitle"] = "Deterministic local playback via cu_skill (<100 ms/step, HMAC verified)"
+            hud["subtitle"] = "Deterministic local playback via cm_skill (<100 ms/step, HMAC verified)"
             hud["kpiGuard"] = "HMAC VALID • 0 HEALS"
             hud["kpiTokens"] = "0 TOKENS"
             _flush_hud()
@@ -575,7 +575,7 @@ def record_demo(
             audit = WormAuditLog(sd)
             replay_ms_list: List[float] = []
             for idx, (amt, who) in enumerate((("990.00", "Carol"), ("1250.00", "Dave")), start=1):
-                _touch_aura(sd, "cu_skill", ttl_ms=6000)
+                _touch_status_overlay(sd, "cm_skill", ttl_ms=6000)
                 t_r0 = time.perf_counter()
                 rep = run_compiled_skill(
                     state_dir=sd,
@@ -583,8 +583,8 @@ def record_demo(
                     args=[amt, who],
                     hwnd=hwnd,
                     approved=True,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                 )
                 r_ms = (time.perf_counter() - t_r0) * 1000.0
@@ -710,9 +710,9 @@ def record_demo(
                         except Exception:
                             pass
             if prev_state_env is None:
-                os.environ.pop("CU_STATE_DIR", None)
+                os.environ.pop("CM_STATE_DIR", None)
             else:
-                os.environ["CU_STATE_DIR"] = prev_state_env
+                os.environ["CM_STATE_DIR"] = prev_state_env
 
 
 def main() -> int:

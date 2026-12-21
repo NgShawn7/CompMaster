@@ -23,7 +23,7 @@ for p in (str(ROOT), str(CLI_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 from audit_worm import WormAuditLog  # noqa: E402
 from daemon.tier2_vision import (  # noqa: E402
     analyze_uia_blindspot,
@@ -125,7 +125,7 @@ class TestAutoEscalateBlindspots(unittest.TestCase):
         self.assertFalse(bs["needed"])
         self.assertEqual(bs["code"], "SUFFICIENT_UIA_COVERAGE")
         with tempfile.TemporaryDirectory() as td:
-            rendered = cu.format_compact_snapshot(snap, Path(td) / "s1.yml")
+            rendered = cm.format_compact_snapshot(snap, Path(td) / "s1.yml")
             self.assertNotIn("escalation_hint:", rendered)
 
     def test_sparse_tree_empty_canvas_vision_zero_and_l3_skip(self) -> None:
@@ -141,7 +141,7 @@ class TestAutoEscalateBlindspots(unittest.TestCase):
         self.assertIn("ground=", bs_sp["suggestedAction"])
         sparse_snap["escalationHint"] = bs_sp
         with tempfile.TemporaryDirectory() as td:
-            rendered = cu.format_compact_snapshot(sparse_snap, Path(td) / "s2.yml")
+            rendered = cm.format_compact_snapshot(sparse_snap, Path(td) / "s2.yml")
             self.assertIn("escalation_hint:", rendered)
             self.assertIn("focus_rect=", rendered)
 
@@ -230,7 +230,7 @@ class TestGroundingVlmParserFallbackAndSecurity(unittest.TestCase):
         self.assertTrue(ok_rem_opt)
 
         # Public status never leaks API key
-        with mock.patch.dict(os.environ, {"CU_GROUNDING_URL": "http://127.0.0.1:11434/v1/chat/completions", "CU_GROUNDING_API_KEY": "sk-super-secret-token-xyz"}):
+        with mock.patch.dict(os.environ, {"CM_GROUNDING_URL": "http://127.0.0.1:11434/v1/chat/completions", "CM_GROUNDING_API_KEY": "sk-super-secret-token-xyz"}):
             pub = get_grounding_status_public()
             self.assertTrue(pub["configured"])
             self.assertTrue(pub["loopbackOnly"])
@@ -239,7 +239,7 @@ class TestGroundingVlmParserFallbackAndSecurity(unittest.TestCase):
         # L3 window & L3 query blocked BEFORE capture/HTTP
         with tempfile.TemporaryDirectory() as td, _MockOpenAiGroundingServer() as srv:
             sd = Path(td)
-            with mock.patch.dict(os.environ, {"CU_GROUNDING_URL": srv.url}):
+            with mock.patch.dict(os.environ, {"CM_GROUNDING_URL": srv.url}):
                 res_w = ground_target_with_local_vlm(
                     sd,
                     {"window": {"hwnd": "0x1", "processName": "1Password.exe", "title": "Vault"}, "elements": []},
@@ -262,7 +262,7 @@ class TestGroundingVlmParserFallbackAndSecurity(unittest.TestCase):
             {
                 "toolCall": {
                     "name": "run_command",
-                    "args": {"CommandLine": "cu state --app mspaint --ground sk-live-secret1234567890abcdef"},
+                    "args": {"CommandLine": "cm state --app mspaint --ground sk-live-secret1234567890abcdef"},
                 },
                 "cwd": str(ROOT),
             }
@@ -309,7 +309,7 @@ class TestGroundingVlmParserFallbackAndSecurity(unittest.TestCase):
                     _write_solid_png(Path(payload["outPath"]), width=16, height=16)
                     return {"ok": True, "resultJson": json.dumps({"ok": True, "width": 16, "height": 16})}
 
-                with mock.patch.dict(os.environ, {"CU_GROUNDING_URL": url, "CU_GROUNDING_ALLOW_REMOTE": "0"}):
+                with mock.patch.dict(os.environ, {"CM_GROUNDING_URL": url, "CM_GROUNDING_ALLOW_REMOTE": "0"}):
                     r_redir = ground_target_with_local_vlm(sd, snap, "Brush icon", ipc_caller=_cap_ipc)
                     self.assertFalse(r_redir["ok"])
                     self.assertEqual(r_redir["status"], "REMOTE_ENDPOINT_BLOCKED")
@@ -384,13 +384,13 @@ class TestGroundingVlmParserFallbackAndSecurity(unittest.TestCase):
                 )
                 buf = io.StringIO()
                 with redirect_stdout(buf):
-                    rc = cu.cmd_state(ns)
+                    rc = cm.cmd_state(ns)
                 return rc, buf.getvalue()
 
             with (
-                mock.patch.dict(os.environ, {"CU_STATE_DIR": str(sd), "CU_GROUNDING_URL": srv.url, "CU_GROUNDING_MODEL": "ui-tars-2b"}),
-                mock.patch.object(cu, "_try_ipc", side_effect=_mock_ipc),
-                mock.patch("cli.cu.detect_ui_elements", return_value=[]),
+                mock.patch.dict(os.environ, {"CM_STATE_DIR": str(sd), "CM_GROUNDING_URL": srv.url, "CM_GROUNDING_MODEL": "ui-tars-2b"}),
+                mock.patch.object(cm, "_try_ipc", side_effect=_mock_ipc),
+                mock.patch("cli.cm.detect_ui_elements", return_value=[]),
             ):
                 # Case 1: UIA already has "Brush Tool" -> 0 VLM calls
                 _cur_snap = {"kind": "rich"}
@@ -422,7 +422,7 @@ class TestGroundingVlmParserFallbackAndSecurity(unittest.TestCase):
 
                 # Signed latest.json contains the new v1 ref with valid HMAC
                 latest = json.loads((sd / "snapshots" / "latest.json").read_text(encoding="utf-8-sig"))
-                self.assertTrue(cu._verify_snapshot_integrity(sd, latest))
+                self.assertTrue(cm._verify_snapshot_integrity(sd, latest))
                 grounded_els = [el for el in latest["elements"] if el.get("controlType") == "VisionGrounded"]
                 self.assertEqual(len(grounded_els), 1)
                 self.assertEqual(grounded_els[0]["refId"], "v1")
@@ -430,7 +430,7 @@ class TestGroundingVlmParserFallbackAndSecurity(unittest.TestCase):
                 self.assertTrue(WormAuditLog(sd).verify_chain()["ok"])
 
                 # Case 4: Grounding NOT configured -> graceful status + escalation_hint
-                with mock.patch.dict(os.environ, {"CU_GROUNDING_URL": ""}):
+                with mock.patch.dict(os.environ, {"CM_GROUNDING_URL": ""}):
                     rc4, out4 = _run_cmd_state("Red Eyedropper Icon")
                     self.assertEqual(rc4, 0)
                     self.assertIn("grounding=NOT_CONFIGURED", out4)

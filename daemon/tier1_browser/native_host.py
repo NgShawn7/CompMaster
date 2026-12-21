@@ -26,6 +26,7 @@ if str(_CLI_DIR) not in sys.path:
 
 from daemon.tier1_browser.human_takeover import get_paused_for_human
 from policy import classify_action
+from policy_profile import get_env
 
 MAX_MESSAGE_BYTES = 1024 * 1024  # 1 MB
 MAX_TS_SKEW_MS = 30_000
@@ -426,5 +427,5 @@ def run_native_stdio_host(
 
 
 if __name__ == "__main__":
-    sd = Path(os.environ.get("CU_STATE_DIR") or (_ROOT_DIR / ".cu_state"))
+    sd = Path(get_env("CM_STATE_DIR", "CU_STATE_DIR") or (_ROOT_DIR / ".cm_state"))
     sys.exit(run_native_stdio_host(sd))

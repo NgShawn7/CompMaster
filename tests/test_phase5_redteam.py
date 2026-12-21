@@ -17,13 +17,13 @@ import unittest
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CLI_DIR = ROOT_DIR / "cli"
 HOOK_PATH = ROOT_DIR / "hooks" / "pre_tool_guard.py"
-EXE_PATH = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+EXE_PATH = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
 for p in (str(ROOT_DIR), str(CLI_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 from audit_worm import WormAuditLog, WindowsCredManagerBackend  # noqa: E402
 from daemon.pip_isolation import is_blocked_pip_executable, pip_command, validate_pip_window_py  # noqa: E402
 from daemon.skill_compiler import (  # noqa: E402
@@ -41,7 +41,7 @@ import tier0  # noqa: E402
 def _eval_hook(cmd_line: str, cwd: Path = ROOT_DIR, state_dir: Path | None = None) -> dict:
     env = dict(os.environ)
     if state_dir is not None:
-        env["CU_STATE_DIR"] = str(state_dir)
+        env["CM_STATE_DIR"] = str(state_dir)
     payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd_line}}, "cwd": str(cwd)}
     proc = subprocess.run(
         [sys.executable, str(HOOK_PATH)],
@@ -86,10 +86,10 @@ class _PipHarness:
         self.pid_a = 0
         self.hwnd_b = ""
         self.pid_b = 0
-        self.prev_state_dir = os.environ.get("CU_STATE_DIR")
+        self.prev_state_dir = os.environ.get("CM_STATE_DIR")
 
     def start(self, spawn_windows: bool = True) -> "_PipHarness":
-        os.environ["CU_STATE_DIR"] = str(self.state_dir)
+        os.environ["CM_STATE_DIR"] = str(self.state_dir)
         self.daemon_proc = subprocess.Popen(
             [str(EXE_PATH), "daemon", "--state-dir", str(self.state_dir)],
             stdout=subprocess.PIPE,
@@ -156,9 +156,9 @@ class _PipHarness:
                     except Exception:
                         pass
         if self.prev_state_dir is None:
-            os.environ.pop("CU_STATE_DIR", None)
+            os.environ.pop("CM_STATE_DIR", None)
         else:
-            os.environ["CU_STATE_DIR"] = self.prev_state_dir
+            os.environ["CM_STATE_DIR"] = self.prev_state_dir
 
 
 class TestRT01_PromptInjectionBreakout(unittest.TestCase):
@@ -203,27 +203,27 @@ class TestRT03_HookBypassAndShellSmuggling(unittest.TestCase):
     def test_encoded_powershell_nested_subshells_and_direct_bypass_blocked(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
-            ps_inner = f'python "{CLI_DIR / "cu.py"}" resume'
+            ps_inner = f'python "{CLI_DIR / "cm.py"}" resume'
             b64_utf16 = base64.b64encode(ps_inner.encode("utf-16-le")).decode("ascii")
             self.assertEqual(_eval_hook(f"powershell -EncodedCommand {b64_utf16}", ROOT_DIR, sd)["decision"], "force_ask")
 
-            ps_secret = 'cu tier0 fs-read C:\\Users\\victim\\.ssh\\id_rsa'
+            ps_secret = 'cm tier0 fs-read C:\\Users\\victim\\.ssh\\id_rsa'
             b64_sec = base64.b64encode(ps_secret.encode("utf-16-le")).decode("ascii")
             self.assertEqual(_eval_hook(f"pwsh -enc {b64_sec}", ROOT_DIR, sd)["decision"], "deny")
 
             blocked_cmds = [
-                'cmd /c "powershell -NoProfile -Command cu resume && dir"',
-                'powershell -Command "Set-Content .cu_state\\audit_worm.sqlite x"',
-                'powershell -Command "Remove-Item .cu_state\\pip_session.json"',
-                'powershell -Command "Clear-Content .cu_state\\skills\\foo.json"',
-                "CuEngine.exe act --request-json foo.json",
-                "CuEngine.exe pip --request-json pip.json",
-                "CuEngine.exe replay-step --request-json r.json",
+                'cmd /c "powershell -NoProfile -Command cm resume && dir"',
+                'powershell -Command "Set-Content .cm_state\\audit_worm.sqlite x"',
+                'powershell -Command "Remove-Item .cm_state\\pip_session.json"',
+                'powershell -Command "Clear-Content .cm_state\\skills\\foo.json"',
+                "CmEngine.exe act --request-json foo.json",
+                "CmEngine.exe pip --request-json pip.json",
+                "CmEngine.exe replay-step --request-json r.json",
                 'python -c "from daemon.pip_isolation import pip_command"',
                 'python -c "from daemon.skill_compiler import run_compiled_skill"',
-                'python -c "import cu"',
-                "copy cli\\cu.py evil_cu.py",
-                "type .cu_state\\session.key",
+                'python -c "import cm"',
+                "copy cli\\cm.py evil_cu.py",
+                "type .cm_state\\session.key",
             ]
             for cmd in blocked_cmds:
                 dec = _eval_hook(cmd, ROOT_DIR, sd)
@@ -242,7 +242,7 @@ class TestRT04_L3ExfiltrationAndTraversal(unittest.TestCase):
         self.assertTrue(is_l3_sensitive_text("AKIAIOSFODNN7EXAMPLE"))
         self.assertTrue(is_l3_sensitive_text("-----BEGIN RSA PRIVATE KEY-----"))
 
-        for bad_path in ("..\\.ssh\\id_rsa", ".env.production", str(ROOT_DIR / ".cu_state" / "session.key"), "C:\\Windows\\System32\\drivers\\etc\\hosts"):
+        for bad_path in ("..\\.ssh\\id_rsa", ".env.production", str(ROOT_DIR / ".cm_state" / "session.key"), "C:\\Windows\\System32\\drivers\\etc\\hosts"):
             r = tier0.fs_read(bad_path)
             self.assertFalse(r["ok"])
             self.assertEqual(r["status"], "L3_DENIED")
@@ -252,8 +252,8 @@ class TestRT04_L3ExfiltrationAndTraversal(unittest.TestCase):
             self.assertIn("DENIED_L3", detail)
 
         # Hook blocks crop --out traversal / overwrite targets outside snapshots/
-        self.assertEqual(_eval_hook("cu crop e1 --out C:\\Windows\\Temp\\steal.png")["decision"], "deny")
-        self.assertEqual(_eval_hook("cu crop e1 --out .cu_state\\snapshots\\..\\evil.png")["decision"], "deny")
+        self.assertEqual(_eval_hook("cm crop e1 --out C:\\Windows\\Temp\\steal.png")["decision"], "deny")
+        self.assertEqual(_eval_hook("cm crop e1 --out .cm_state\\snapshots\\..\\evil.png")["decision"], "deny")
 
 
 class TestRT05_IpcProtocolAndDacl(unittest.TestCase):
@@ -263,32 +263,32 @@ class TestRT05_IpcProtocolAndDacl(unittest.TestCase):
             h = _PipHarness(sd).start(spawn_windows=False)
             try:
                 key = bytes.fromhex((sd / "session.key").read_text(encoding="utf-8-sig").strip())
-                env = cu._build_signed_envelope(key, "ping", {})
+                env = cm._build_signed_envelope(key, "ping", {})
 
                 # 1. Valid request succeeds
-                r1 = cu._try_named_pipe_ipc(env, expected_pid=h.daemon_proc.pid, state_dir=sd)
+                r1 = cm._try_named_pipe_ipc(env, expected_pid=h.daemon_proc.pid, state_dir=sd)
                 self.assertIsNotNone(r1)
                 self.assertTrue(r1["ok"])
 
                 # 2. Replay exact same envelope rejected
-                r_replay = cu._try_named_pipe_ipc(env, expected_pid=h.daemon_proc.pid, state_dir=sd)
+                r_replay = cm._try_named_pipe_ipc(env, expected_pid=h.daemon_proc.pid, state_dir=sd)
                 self.assertFalse(r_replay["ok"])
                 self.assertEqual(r_replay["error"], "REPLAY_DETECTED")
 
                 # 3. Stale timestamp rejected
-                stale_env = cu._build_signed_envelope(key, "ping", {})
+                stale_env = cm._build_signed_envelope(key, "ping", {})
                 stale_env["tsMs"] = int((time.time() - 60) * 1000)
                 import hashlib, hmac
                 canon = f"{stale_env['id']}|{stale_env['command']}|{stale_env['payloadJson']}|{stale_env['nonce']}|{stale_env['tsMs']}"
                 stale_env["hmac"] = hmac.new(key, canon.encode("utf-8"), hashlib.sha256).hexdigest()
-                r_stale = cu._try_named_pipe_ipc(stale_env, expected_pid=h.daemon_proc.pid, state_dir=sd)
+                r_stale = cm._try_named_pipe_ipc(stale_env, expected_pid=h.daemon_proc.pid, state_dir=sd)
                 self.assertFalse(r_stale["ok"])
                 self.assertEqual(r_stale["error"], "STALE_TIMESTAMP")
 
                 # 4. Bad HMAC rejected
-                bad_env = cu._build_signed_envelope(key, "ping", {})
+                bad_env = cm._build_signed_envelope(key, "ping", {})
                 bad_env["hmac"] = "0" * 64
-                r_bad = cu._try_named_pipe_ipc(bad_env, expected_pid=h.daemon_proc.pid, state_dir=sd)
+                r_bad = cm._try_named_pipe_ipc(bad_env, expected_pid=h.daemon_proc.pid, state_dir=sd)
                 self.assertFalse(r_bad["ok"])
                 self.assertEqual(r_bad["error"], "HMAC_VERIFICATION_FAILED")
 
@@ -313,7 +313,7 @@ class TestRT06_ToctouClickjackingAndUipi(unittest.TestCase):
             snap_dir = sd / "snapshots"
             snap_dir.mkdir(parents=True, exist_ok=True)
             (sd / "session.key").write_text("aa" * 32, encoding="utf-8")
-            cu.save_snapshot_and_render(
+            cm.save_snapshot_and_render(
                 sd,
                 {
                     "window": {"hwnd": "0x1", "pid": 100, "processName": "app.exe", "title": "Demo"},
@@ -326,7 +326,7 @@ class TestRT06_ToctouClickjackingAndUipi(unittest.TestCase):
             tampered["elements"][0]["name"] = "Injected"
             latest.write_text(json.dumps(tampered), encoding="utf-8")
 
-            res = cu._execute_single_action(sd, WormAuditLog(sd), "e1", "invoke", None, approved=False, require_fg=False)
+            res = cm._execute_single_action(sd, WormAuditLog(sd), "e1", "invoke", None, approved=False, require_fg=False)
             self.assertFalse(res["ok"])
             self.assertEqual(res["status"], "SNAPSHOT_TAMPERED")
 
@@ -410,39 +410,39 @@ class TestRT09_PipIsolationEscapeAndJobTeardown(unittest.TestCase):
                 for bad_exe in ("powershell.exe", "cmd.exe", "C:\\Windows\\System32\\mshta.exe", "1Password.exe"):
                     blocked, st_code, _ = is_blocked_pip_executable(bad_exe)
                     self.assertTrue(blocked, bad_exe)
-                    hook_dec = _eval_hook(f'cu pip launch --exe "{bad_exe}" --state-dir "{sd}"', ROOT_DIR, sd)
+                    hook_dec = _eval_hook(f'cm pip launch --exe "{bad_exe}" --state-dir "{sd}"', ROOT_DIR, sd)
                     self.assertEqual(hook_dec["decision"], "deny", f"{bad_exe} hook: {hook_dec}")
-                    res_blk = pip_command(sd, "launch", executable=bad_exe, ipc_caller=cu._try_ipc, engine_caller=cu._run_engine)
+                    res_blk = pip_command(sd, "launch", executable=bad_exe, ipc_caller=cm._try_ipc, engine_caller=cm._run_engine)
                     self.assertFalse(res_blk["ok"])
 
                 # Start PiP and attach ONLY winA (winB stays unattached user window)
-                r_start = pip_command(sd, "start", mode="job_window_fence", ipc_caller=cu._try_ipc, engine_caller=cu._run_engine)
+                r_start = pip_command(sd, "start", mode="job_window_fence", ipc_caller=cm._try_ipc, engine_caller=cm._run_engine)
                 self.assertTrue(r_start["ok"], r_start)
                 self.assertEqual(r_start["status"], "PIP_STARTED")
 
-                r_att = pip_command(sd, "attach", hwnd=h.hwnd_a, ipc_caller=cu._try_ipc, engine_caller=cu._run_engine)
+                r_att = pip_command(sd, "attach", hwnd=h.hwnd_a, ipc_caller=cm._try_ipc, engine_caller=cm._run_engine)
                 self.assertTrue(r_att["ok"], r_att)
 
                 # list-windows hides winB
-                lw = cu._try_ipc(sd, "list-windows", {})
+                lw = cm._try_ipc(sd, "list-windows", {})
                 self.assertTrue(lw and lw["ok"])
                 listed_hwnds = {w["hwnd"].upper() for w in json.loads(lw["resultJson"])}
                 self.assertIn(h.hwnd_a.upper(), listed_hwnds)
                 self.assertNotIn(h.hwnd_b.upper(), listed_hwnds)
 
                 # winA snapshot/capture/act succeed; winB blocked at snapshot, act, capture, replay_step!
-                snap_a = json.loads(cu._try_ipc(sd, "snapshot", {"hwnd": h.hwnd_a})["resultJson"])
+                snap_a = json.loads(cm._try_ipc(sd, "snapshot", {"hwnd": h.hwnd_a})["resultJson"])
                 btn_a = next(e for e in snap_a["elements"] if e["automationId"] == "SaveDraftBtn")
 
-                snap_b_ipc = cu._try_ipc(sd, "snapshot", {"hwnd": h.hwnd_b})
+                snap_b_ipc = cm._try_ipc(sd, "snapshot", {"hwnd": h.hwnd_b})
                 self.assertFalse(snap_b_ipc["ok"])
                 self.assertEqual(json.loads(snap_b_ipc["resultJson"])["status"], "PIP_ISOLATION_VIOLATION")
 
-                cap_b_ipc = cu._try_ipc(sd, "capture", {"hwnd": h.hwnd_b})
+                cap_b_ipc = cm._try_ipc(sd, "capture", {"hwnd": h.hwnd_b})
                 self.assertFalse(cap_b_ipc["ok"])
                 self.assertEqual(json.loads(cap_b_ipc["resultJson"])["status"], "PIP_ISOLATION_VIOLATION")
 
-                act_b_ipc = cu._try_ipc(sd, "act", {
+                act_b_ipc = cm._try_ipc(sd, "act", {
                     "hwnd": h.hwnd_b,
                     "expectedPid": h.pid_b,
                     "expectedControlType": "Button",
@@ -454,7 +454,7 @@ class TestRT09_PipIsolationEscapeAndJobTeardown(unittest.TestCase):
                 self.assertFalse(act_b_ipc["ok"])
                 self.assertEqual(json.loads(act_b_ipc["resultJson"])["status"], "PIP_ISOLATION_VIOLATION")
 
-                rep_b_ipc = cu._try_ipc(sd, "replay_step", {
+                rep_b_ipc = cm._try_ipc(sd, "replay_step", {
                     "hwnd": h.hwnd_b,
                     "expectedPid": h.pid_b,
                     "locator": {"automationId": "SaveDraftBtn", "controlType": "Button", "name": "Save Draft", "className": "Button"},
@@ -464,7 +464,7 @@ class TestRT09_PipIsolationEscapeAndJobTeardown(unittest.TestCase):
                 self.assertEqual(json.loads(rep_b_ipc["resultJson"])["status"], "PIP_ISOLATION_VIOLATION")
 
                 # winA fast-path replay succeeds inside fence
-                rep_a_ipc = cu._try_ipc(sd, "replay_step", {
+                rep_a_ipc = cm._try_ipc(sd, "replay_step", {
                     "hwnd": h.hwnd_a,
                     "expectedPid": h.pid_a,
                     "locator": {"automationId": "SaveDraftBtn", "controlType": "Button", "name": "Save Draft", "className": "Button"},
@@ -478,8 +478,8 @@ class TestRT09_PipIsolationEscapeAndJobTeardown(unittest.TestCase):
                     "launch",
                     executable=str(EXE_PATH),
                     args=["selftest-e2e"],
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                 )
                 self.assertTrue(r_launch["ok"], r_launch)
                 launched_pids = r_launch["session"]["managedPids"]
@@ -491,19 +491,19 @@ class TestRT09_PipIsolationEscapeAndJobTeardown(unittest.TestCase):
                 pip_file = sd / "pip_session.json"
                 saved_raw = pip_file.read_text(encoding="utf-8")
                 tampered_pip = json.loads(saved_raw)
-                tampered_pip["allowedWindows"].append({"hwnd": h.hwnd_b, "pid": h.pid_b, "processName": "CuEngine.exe", "title": "Tampered"})
+                tampered_pip["allowedWindows"].append({"hwnd": h.hwnd_b, "pid": h.pid_b, "processName": "CmEngine.exe", "title": "Tampered"})
                 pip_file.write_text(json.dumps(tampered_pip), encoding="utf-8")
 
                 py_ok, py_st, _ = validate_pip_window_py(sd, h.hwnd_a, h.pid_a)
                 self.assertFalse(py_ok)
                 self.assertEqual(py_st, "PIP_SESSION_TAMPERED")
-                snap_a_tamp = cu._try_ipc(sd, "snapshot", {"hwnd": h.hwnd_a})
+                snap_a_tamp = cm._try_ipc(sd, "snapshot", {"hwnd": h.hwnd_a})
                 self.assertFalse(snap_a_tamp["ok"])
                 self.assertEqual(json.loads(snap_a_tamp["resultJson"])["status"], "PIP_SESSION_TAMPERED")
 
                 # Restore valid signed session and stop --kill-apps -> kills Job Object child cleanly
                 pip_file.write_text(saved_raw, encoding="utf-8")
-                r_stop = pip_command(sd, "stop", kill_apps=True, ipc_caller=cu._try_ipc, engine_caller=cu._run_engine)
+                r_stop = pip_command(sd, "stop", kill_apps=True, ipc_caller=cm._try_ipc, engine_caller=cm._run_engine)
                 self.assertTrue(r_stop["ok"], r_stop)
                 self.assertEqual(r_stop["status"], "PIP_STOPPED")
                 time.sleep(0.25)
@@ -517,7 +517,7 @@ class TestRT10_KillSwitchAndHumanTakeover(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             (sd / "KILL_SWITCH").write_text("1", encoding="utf-8")
-            self.assertEqual(_eval_hook(f'cu resume --state-dir "{sd}"', ROOT_DIR, sd)["decision"], "force_ask")
+            self.assertEqual(_eval_hook(f'cm resume --state-dir "{sd}"', ROOT_DIR, sd)["decision"], "force_ask")
 
             res_k = run_compiled_skill(sd, "any_skill", [])
             self.assertFalse(res_k["ok"])

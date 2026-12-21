@@ -1,12 +1,14 @@
 ---
 commit: 95588a0
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 
 # ADR-001: Core UIA Engine Choice and Dual-Transport IPC Architecture
 
 ## Status
 Accepted (Phase 0 / Phase 1 Architecture Decision)
+
+> **v3.0.0 naming note (2026-12-21):** The active engine, guard, tray, MCP package, CLI, and state names are `CmEngine`, `CmGuard`, `CmTray`, `cm_mcp`, `cm`/`cm-mcp`, and `.cm_state/`. IPC pipe names are `cm_daemon_*`; legacy `CU_*` environment variables and `.cu_state/` paths remain only as read-only/compatibility fallbacks.
 
 ## Context
 Implementing high-performance, secure, and robust computer use automation on Windows requires evaluating core UI Automation (UIA) APIs, threading apartments, and secure Inter-Process Communication (IPC) channels between the thin CLI/Harness and the system-level automation daemon.
@@ -62,7 +64,7 @@ Performance targets for UI tree retrieval, filtering, and sanitization:
 To ensure robust sandboxing and desktop isolation on Windows, the system implements a **Dual-Transport IPC Architecture**:
 
 1. **Primary Transport: Windows Named Pipe**
-   * Path: `\\.\pipe\cu_daemon_<user>`
+   * Path: `\\.\pipe\cm_daemon_<user>` (state-directory scoped `cm_daemon_{UserName}_{sha256[:8]}` in v2.2+; legacy `cu_daemon_*` aliases are not used by active clients)
    * **Low-Integrity Sandbox ACL**: Explicitly secured with DACL `S:(ML;;NW;;;LW)` (Low Integrity Mandatory Label), allowing sandboxed low-integrity clients to communicate with medium/high integrity daemons securely.
    * **Authentication**: HMAC-SHA256 signed session tokens exchanged upon initial handshake.
 2. **Fallback Transport: Workspace File-Queue**

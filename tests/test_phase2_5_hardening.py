@@ -27,7 +27,7 @@ ROOT_DIR = TESTS_DIR.parent
 CLI_DIR = ROOT_DIR / "cli"
 HOOKS_DIR = ROOT_DIR / "hooks"
 EXT_DIR = ROOT_DIR / "browser-extension"
-ENGINE_EXE = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
@@ -143,7 +143,7 @@ def _query_pipe_dacl_and_label_sddl(pipe_path: str) -> str:
 
 class TestPhase25SecurityHardening(unittest.TestCase):
     def test_vuln1_resume_requires_force_ask_and_state_files_protected(self) -> None:
-        for cmd in ("cu resume", "python cli/cu.py resume", "cu.cmd --state-dir .cu_state resume"):
+        for cmd in ("cm resume", "python cli/cm.py resume", "cm.cmd --state-dir .cm_state resume"):
             with self.subTest(cmd=cmd):
                 dec = evaluate_pre_tool_use(
                     {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}, "cwd": str(ROOT_DIR)}
@@ -152,13 +152,13 @@ class TestPhase25SecurityHardening(unittest.TestCase):
                 self.assertIn("HUMAN_CONFIRMATION_REQUIRED", dec.get("reason", ""))
 
         deny_cmds = [
-            "rm .cu_state/KILL_SWITCH",
-            "del .cu_state\\PAUSED_FOR_HUMAN",
-            "Remove-Item .cu_state\\KILL_SWITCH",
-            "type .cu_state\\session.key",
-            "cat .cu_state/session.key",
-            "echo {} > .cu_state/ipc/requests/x.json",
-            "rm .cu_state/daemon_audit.jsonl",
+            "rm .cm_state/KILL_SWITCH",
+            "del .cm_state\\PAUSED_FOR_HUMAN",
+            "Remove-Item .cm_state\\KILL_SWITCH",
+            "type .cm_state\\session.key",
+            "cat .cm_state/session.key",
+            "echo {} > .cm_state/ipc/requests/x.json",
+            "rm .cm_state/daemon_audit.jsonl",
         ]
         for cmd in deny_cmds:
             with self.subTest(cmd=cmd):
@@ -236,7 +236,7 @@ class TestPhase25SecurityHardening(unittest.TestCase):
             "Agent Workspace",
             "DENIED_OUTSIDE_TAB_GROUP",
             "Target.setAutoAttach",
-            "cu_keepalive",
+            "cm_keepalive",
             "TOCTOU_ORIGIN_CHANGED",
             "DENIED_USER_GESTURE_REQUIRED",
             "DENIED_L3_ORIGIN",
@@ -334,8 +334,8 @@ class TestPhase25SecurityHardening(unittest.TestCase):
     def test_vuln5_vuln6_hook_blocks_bypasses_and_fails_closed(self) -> None:
         bypass_cmds = [
             f"{ENGINE_EXE} act --request-json req.json",
-            'python -c "import cu; cu._execute_single_action(None, None, \'e1\', \'invoke\', None, True, False)"',
-            "copy cli\\cu.py bypass.py",
+            'python -c "import cm; cm._execute_single_action(None, None, \'e1\', \'invoke\', None, True, False)"',
+            "copy cli\\cm.py bypass.py",
             f"Copy-Item {ENGINE_EXE} C:\\Temp\\x.exe",
         ]
         for cmd in bypass_cmds:
@@ -352,7 +352,7 @@ class TestPhase25SecurityHardening(unittest.TestCase):
             (snap_dir / "latest.json").write_text("{corrupt json", encoding="utf-8")
             dec_corrupt = evaluate_pre_tool_use(
                 {
-                    "toolCall": {"name": "run_command", "args": {"CommandLine": f'cu --state-dir "{sd}" act e1 invoke'}},
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": f'cm --state-dir "{sd}" act e1 invoke'}},
                     "cwd": str(ROOT_DIR),
                 }
             )
@@ -364,7 +364,7 @@ class TestPhase25SecurityHardening(unittest.TestCase):
             bad_batch.write_text("[123]", encoding="utf-8")
             dec_batch = evaluate_pre_tool_use(
                 {
-                    "toolCall": {"name": "run_command", "args": {"CommandLine": f'cu --state-dir "{sd}" batch "{bad_batch}"'}},
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": f'cm --state-dir "{sd}" batch "{bad_batch}"'}},
                     "cwd": str(ROOT_DIR),
                 }
             )
@@ -397,14 +397,14 @@ class TestPhase25SecurityHardening(unittest.TestCase):
         self.assertEqual(r_trav["status"], "L3_DENIED")
 
         with tempfile.TemporaryDirectory() as td:
-            cu_state = Path(td) / ".cu_state"
-            cu_state.mkdir()
-            skey = cu_state / "session.key"
+            cm_state = Path(td) / ".cm_state"
+            cm_state.mkdir()
+            skey = cm_state / "session.key"
             skey.write_text("deadbeef", encoding="utf-8")
-            (cu_state / "notes.txt").write_text("internal", encoding="utf-8")
+            (cm_state / "notes.txt").write_text("internal", encoding="utf-8")
             self.assertEqual(tier0.fs_read(str(skey))["status"], "L3_DENIED")
-            self.assertEqual(tier0.fs_read(str(cu_state / "notes.txt"))["status"], "L3_DENIED")
-            self.assertEqual(tier0.fs_list(str(cu_state))["status"], "L3_DENIED")
+            self.assertEqual(tier0.fs_read(str(cm_state / "notes.txt"))["status"], "L3_DENIED")
+            self.assertEqual(tier0.fs_list(str(cm_state))["status"], "L3_DENIED")
 
     def test_vuln10_vuln11_replay_stale_timestamp_and_pipe_squatting_dacl(self) -> None:
         helper = _p01.TestArea6WormAndNamedPipeIpc()
@@ -510,7 +510,7 @@ class TestPhase25SecurityHardening(unittest.TestCase):
         self.assertEqual(lvl_vi_safe, "L1")
 
     def test_vuln14_batch_ref_mutation_aborts(self) -> None:
-        import cu
+        from cli import cm
 
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
@@ -574,7 +574,7 @@ class TestPhase25SecurityHardening(unittest.TestCase):
             t = threading.Thread(target=loop, daemon=True)
             t.start()
             try:
-                r = _p01.run_cu_cli(["batch", str(batch_file)], state_dir)
+                r = _p01.run_cm_cli(["batch", str(batch_file)], state_dir)
                 self.assertNotEqual(r.returncode, 0)
                 res = json.loads(r.stdout)
                 self.assertFalse(res["ok"])

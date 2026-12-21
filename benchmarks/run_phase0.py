@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 benchmarks/run_phase0.py
-Runs CuEngine.exe bench-phase0, validates metrics, parses benchmarks/tasks_20.yaml,
+Runs CmEngine.exe bench-phase0, validates metrics, parses benchmarks/tasks_20.yaml,
 and writes benchmarks/phase0_results.json. Stdlib only.
 """
 import json
@@ -150,14 +150,14 @@ def main():
     script_dir = Path(__file__).resolve().parent
     root_dir = script_dir.parent
 
-    engine_exe = root_dir / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+    engine_exe = root_dir / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
     if not engine_exe.exists():
         # Fallback search
-        found = list(root_dir.glob("**/CuEngine.exe"))
+        found = list(root_dir.glob("**/CmEngine.exe"))
         if found:
             engine_exe = found[0]
         else:
-            print(f"Error: CuEngine.exe not found at {engine_exe}", file=sys.stderr)
+            print(f"Error: CmEngine.exe not found at {engine_exe}", file=sys.stderr)
             sys.exit(1)
 
     print(f"Running engine benchmark: {engine_exe}")

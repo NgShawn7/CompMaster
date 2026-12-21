@@ -665,7 +665,7 @@ def decide_consent(
     exe: Optional[str] = None,
     ipc_caller: Any = None,
 ) -> Dict[str, Any]:
-    sd = Path(state_dir) if state_dir else Path(os.getcwd()) / ".cu_state"
+    sd = Path(state_dir) if state_dir else Path(os.getcwd()) / ".cm_state"
     if ipc_caller is not None:
         payload = {
             "requestId": request_id,
@@ -897,7 +897,7 @@ def revoke_consent(
     clear_pending: bool = False,
     ipc_caller: Any = None,
 ) -> Dict[str, Any]:
-    sd = Path(state_dir) if state_dir else Path(os.getcwd()) / ".cu_state"
+    sd = Path(state_dir) if state_dir else Path(os.getcwd()) / ".cm_state"
     if ipc_caller is not None:
         payload = {
             "grantId": grant_id,

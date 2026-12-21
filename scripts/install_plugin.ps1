@@ -1,5 +1,5 @@
 param(
-    [string]$TargetDir = "$env:USERPROFILE\.gemini\config\plugins\local-computer-use",
+    [string]$TargetDir = "$env:USERPROFILE\.gemini\config\plugins\compmaster",
     [switch]$DryRun,
     [switch]$SkipBuild,
     [string]$ExtensionId = ""
@@ -14,7 +14,7 @@ $hooksJsonPath = Join-Path $rootDir "hooks.json"
 $logoPath = Join-Path $rootDir "assets\logo.svg"
 $rulesPath = Join-Path $rootDir "rules\AGENTS.md"
 $skillPath = Join-Path $rootDir "skills\computer-use\SKILL.md"
-$engineExe = Join-Path $rootDir "engine\CuEngine\bin\Release\net9.0-windows\CuEngine.exe"
+$engineExe = Join-Path $rootDir "engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe"
 
 foreach ($req in @($pluginJsonPath, $hooksJsonPath, $logoPath, $rulesPath, $skillPath)) {
     if (-not (Test-Path $req)) {
@@ -25,9 +25,9 @@ foreach ($req in @($pluginJsonPath, $hooksJsonPath, $logoPath, $rulesPath, $skil
 
 if (-not $SkipBuild -and -not (Test-Path $engineExe)) {
     if ($DryRun) {
-        Write-Host "[DryRun] Would build CuEngine.csproj Release"
+        Write-Host "[DryRun] Would build CmEngine.csproj Release"
     } else {
-        dotnet build (Join-Path $rootDir "engine\CuEngine\CuEngine.csproj") -c Release --nologo | Out-Null
+        dotnet build (Join-Path $rootDir "engine\CmEngine\CmEngine.csproj") -c Release --nologo | Out-Null
     }
 }
 
@@ -55,7 +55,7 @@ if (Test-Path $TargetDir) {
     try {
         Remove-Item -Recurse -Force $TargetDir -ErrorAction Stop
     } catch {
-        # Live upgrade fallback when CuEngine/CuWatchdog binaries are currently running
+        # Live upgrade fallback when CmEngine/CmGuard binaries are currently running
     }
 }
 New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null

@@ -13,13 +13,13 @@ import unittest
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CLI_DIR = ROOT_DIR / "cli"
 HOOK_PATH = ROOT_DIR / "hooks" / "pre_tool_guard.py"
-EXE_PATH = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+EXE_PATH = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
 for p in (str(ROOT_DIR), str(CLI_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 from audit_worm import WormAuditLog  # noqa: E402
 from daemon.skill_compiler import (  # noqa: E402
     SkillCompilationError,
@@ -41,7 +41,7 @@ def _get_cursor_pos() -> tuple[int, int]:
 def _eval_hook(cmd_line: str, cwd: Path, state_dir: Path | None = None) -> dict:
     env = dict(os.environ)
     if state_dir is not None:
-        env["CU_STATE_DIR"] = str(state_dir)
+        env["CM_STATE_DIR"] = str(state_dir)
     payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd_line}}, "cwd": str(cwd)}
     proc = subprocess.run(
         [sys.executable, str(HOOK_PATH)],
@@ -56,7 +56,7 @@ def _eval_hook(cmd_line: str, cwd: Path, state_dir: Path | None = None) -> dict:
 
 
 class _SelftestHarness:
-    """Manages an isolated CuEngine selftest-e2e window and CuEngine daemon pair."""
+    """Manages an isolated CmEngine selftest-e2e window and CmEngine daemon pair."""
 
     def __init__(self, state_dir: Path):
         self.state_dir = state_dir
@@ -64,10 +64,10 @@ class _SelftestHarness:
         self.daemon_proc: subprocess.Popen | None = None
         self.hwnd = ""
         self.pid = 0
-        self.prev_state_dir = os.environ.get("CU_STATE_DIR")
+        self.prev_state_dir = os.environ.get("CM_STATE_DIR")
 
     def start(self) -> "_SelftestHarness":
-        os.environ["CU_STATE_DIR"] = str(self.state_dir)
+        os.environ["CM_STATE_DIR"] = str(self.state_dir)
         self.daemon_proc = subprocess.Popen(
             [str(EXE_PATH), "daemon", "--state-dir", str(self.state_dir)],
             stdout=subprocess.PIPE,
@@ -120,9 +120,9 @@ class _SelftestHarness:
                         pass
             self.daemon_proc = None
         if self.prev_state_dir is None:
-            os.environ.pop("CU_STATE_DIR", None)
+            os.environ.pop("CM_STATE_DIR", None)
         else:
-            os.environ["CU_STATE_DIR"] = self.prev_state_dir
+            os.environ["CM_STATE_DIR"] = self.prev_state_dir
 
     def rpc(self, obj: dict) -> dict:
         assert self.win_proc and self.win_proc.stdin and self.win_proc.stdout
@@ -144,20 +144,20 @@ def _record_save_draft_run(state_dir: Path, audit: WormAuditLog, hwnd: str, reci
     rec = TraceRecorder(state_dir)
     rec.start_trace(label=label)
     # Refresh snapshot from daemon IPC
-    ipc_s = cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
+    ipc_s = cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
     assert ipc_s and ipc_s.get("ok"), f"Snapshot IPC failed: {ipc_s}"
-    cu.save_snapshot_and_render(state_dir, json.loads(ipc_s["resultJson"]))
+    cm.save_snapshot_and_render(state_dir, json.loads(ipc_s["resultJson"]))
 
     r_ref = _find_ref_by_autoid(state_dir, "RecipientInput")
-    res1 = cu._execute_single_action(state_dir, audit, r_ref, "set_value", recipient, approved=False, require_fg=False)
+    res1 = cm._execute_single_action(state_dir, audit, r_ref, "set_value", recipient, approved=False, require_fg=False)
     assert res1["ok"], res1
 
     a_ref = _find_ref_by_autoid(state_dir, "AmountInput")
-    res2 = cu._execute_single_action(state_dir, audit, a_ref, "set_value", amount, approved=False, require_fg=False)
+    res2 = cm._execute_single_action(state_dir, audit, a_ref, "set_value", amount, approved=False, require_fg=False)
     assert res2["ok"], res2
 
     b_ref = _find_ref_by_autoid(state_dir, "SaveDraftBtn")
-    res3 = cu._execute_single_action(state_dir, audit, b_ref, "invoke", None, approved=False, require_fg=False)
+    res3 = cm._execute_single_action(state_dir, audit, b_ref, "invoke", None, approved=False, require_fg=False)
     assert res3["ok"], res3
 
     end = rec.end_trace()
@@ -167,7 +167,7 @@ def _record_save_draft_run(state_dir: Path, audit: WormAuditLog, hwnd: str, reci
 def _sample_trace(trace_id: str, recipient: str, amount: str, auto_id_btn: str = "SaveDraftBtn", btn_name: str = "Save Draft") -> dict:
     return {
         "traceId": trace_id,
-        "targetWindow": {"source": "desktop", "processName": "CuEngine", "title": "CuTransferWorkflowApp", "origin": ""},
+        "targetWindow": {"source": "desktop", "processName": "CmEngine", "title": "CuTransferWorkflowApp", "origin": ""},
         "steps": [
             {
                 "stepIndex": 0,
@@ -254,8 +254,8 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="save_draft_live",
                     args=["Charlie", "500"],
                     hwnd=h.hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                 )
                 cursor_after = _get_cursor_pos()
@@ -282,7 +282,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
             h = _SelftestHarness(state_dir).start()
             try:
                 def check_pc(pc: dict, pre_hash: str = "") -> dict:
-                    ipc = cu._try_ipc(state_dir, "verify_postcondition", {
+                    ipc = cm._try_ipc(state_dir, "verify_postcondition", {
                         "hwnd": h.hwnd,
                         "postcondition": pc,
                         "preHash": pre_hash,
@@ -307,7 +307,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                 pre_snap = h.rpc({"cmd": "snapshot"})
                 pre_hash = pre_snap["treeHash"]
                 urgent_ref = [e for e in pre_snap["elements"] if e["automationId"] == "UrgentToggle"][0]
-                cu._try_ipc(state_dir, "replay_step", {
+                cm._try_ipc(state_dir, "replay_step", {
                     "hwnd": h.hwnd,
                     "expectedPid": h.pid,
                     "locator": {"automationId": "RecipientInput", "controlType": "Edit", "name": "Recipient", "className": "TextBox"},
@@ -315,7 +315,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     "value": "PostCondUser",
                     "stateDir": str(state_dir),
                 })
-                cu._try_ipc(state_dir, "replay_step", {
+                cm._try_ipc(state_dir, "replay_step", {
                     "hwnd": h.hwnd,
                     "expectedPid": h.pid,
                     "locator": {"automationId": "UrgentToggle", "controlType": "CheckBox", "name": urgent_ref["name"], "className": "CheckBox"},
@@ -370,8 +370,8 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="heal_draft",
                     args=["Dana", "750"],
                     hwnd=h.hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                 )
                 self.assertTrue(res1["ok"], res1)
@@ -388,8 +388,8 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="heal_draft",
                     args=["Eve", "900"],
                     hwnd=h.hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                 )
                 self.assertTrue(res2["ok"], res2)
@@ -420,7 +420,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                 for idx_t, (r_val, a_val) in enumerate([("One", "11"), ("Two", "22")], start=1):
                     cap_traces.append({
                         "traceId": f"cap_{idx_t}",
-                        "targetWindow": {"source": "desktop", "processName": "CuEngine", "title": "CuTransferWorkflowApp", "origin": ""},
+                        "targetWindow": {"source": "desktop", "processName": "CmEngine", "title": "CuTransferWorkflowApp", "origin": ""},
                         "steps": [
                             {
                                 "stepIndex": 0,
@@ -461,8 +461,8 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="cap_heal_skill",
                     args=["Three", "33"],
                     hwnd=h.hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                 )
                 self.assertFalse(res_cap["ok"])
@@ -481,11 +481,11 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                 _record_save_draft_run(state_dir, audit, h.hwnd, "Bob", "250", "r2")
 
                 env = dict(os.environ)
-                env["CU_STATE_DIR"] = str(state_dir)
+                env["CM_STATE_DIR"] = str(state_dir)
 
                 def run_cu(*args_cli: str) -> subprocess.CompletedProcess:
                     return subprocess.run(
-                        [sys.executable, str(CLI_DIR / "cu.py"), *args_cli],
+                        [sys.executable, str(CLI_DIR / "cm.py"), *args_cli],
                         capture_output=True,
                         text=True,
                         env=env,
@@ -531,7 +531,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     },
                 }
                 vis_snap = {
-                    "window": {"hwnd": h.hwnd, "processName": "CuEngine", "title": "CuTransferWorkflowApp", "bounds": {"x": 0, "y": 0, "w": 640, "h": 440}},
+                    "window": {"hwnd": h.hwnd, "processName": "CmEngine", "title": "CuTransferWorkflowApp", "bounds": {"x": 0, "y": 0, "w": 640, "h": 440}},
                     "elements": [
                         {
                             "refId": "v1",
@@ -586,17 +586,17 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                 store.save(l2_skill)
 
                 # Hook always forces confirmation on L2 compiled skill (even with --approved)
-                d_l2_no_flag = _eval_hook(f'cu skill run send_transfer_skill --args \'["Zoe","320"]\' --state-dir "{state_dir}"', ROOT_DIR, state_dir)
+                d_l2_no_flag = _eval_hook(f'cm skill run send_transfer_skill --args \'["Zoe","320"]\' --state-dir "{state_dir}"', ROOT_DIR, state_dir)
                 self.assertEqual(d_l2_no_flag["decision"], "force_ask")
-                d_l2_with_flag = _eval_hook(f'cu skill run send_transfer_skill --args \'["Zoe","320"]\' --approved --state-dir "{state_dir}"', ROOT_DIR, state_dir)
+                d_l2_with_flag = _eval_hook(f'cm skill run send_transfer_skill --args \'["Zoe","320"]\' --approved --state-dir "{state_dir}"', ROOT_DIR, state_dir)
                 self.assertEqual(d_l2_with_flag["decision"], "force_ask")
 
-                # Hook denies L3 secret in --args and blocks direct skill/trace writes + direct CuEngine replay-step
-                d_l3_arg = _eval_hook(f'cu skill run send_transfer_skill --args \'["sk-live-secret1234567890abcdef","10"]\' --approved --state-dir "{state_dir}"', ROOT_DIR, state_dir)
+                # Hook denies L3 secret in --args and blocks direct skill/trace writes + direct CmEngine replay-step
+                d_l3_arg = _eval_hook(f'cm skill run send_transfer_skill --args \'["sk-live-secret1234567890abcdef","10"]\' --approved --state-dir "{state_dir}"', ROOT_DIR, state_dir)
                 self.assertEqual(d_l3_arg["decision"], "deny")
-                d_tamper_cmd = _eval_hook(f'powershell -Command "Set-Content .cu_state\\skills\\send_transfer_skill.json {{}}"', ROOT_DIR, state_dir)
+                d_tamper_cmd = _eval_hook(f'powershell -Command "Set-Content .cm_state\\skills\\send_transfer_skill.json {{}}"', ROOT_DIR, state_dir)
                 self.assertEqual(d_tamper_cmd["decision"], "deny")
-                d_bypass = _eval_hook('CuEngine.exe replay-step --request-json foo.json', ROOT_DIR, state_dir)
+                d_bypass = _eval_hook('CmEngine.exe replay-step --request-json foo.json', ROOT_DIR, state_dir)
                 self.assertEqual(d_bypass["decision"], "deny")
                 d_import = _eval_hook('python -c "from daemon.skill_compiler import run_compiled_skill"', ROOT_DIR, state_dir)
                 self.assertEqual(d_import["decision"], "deny")
@@ -607,8 +607,8 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="send_transfer_skill",
                     args=["Zoe", "320"],
                     hwnd=h.hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                     approved=False,
                 )
@@ -621,8 +621,8 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="send_transfer_skill",
                     args=["sk-live-secret1234567890abcdef", "320"],
                     hwnd=h.hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                     approved=True,
                 )
@@ -635,8 +635,8 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="send_transfer_skill",
                     args=["Zoe", "320"],
                     hwnd=h.hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                     approved=True,
                 )
@@ -650,8 +650,8 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="send_transfer_skill",
                     args=["Zoe", "400"],
                     hwnd=h.hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                     audit=audit,
                     approved=True,
                 )
@@ -666,7 +666,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
 
                 res_tampered = run_compiled_skill(state_dir=state_dir, skill_id="send_transfer_skill", args=["Zoe", "10"], hwnd=h.hwnd)
                 self.assertEqual(res_tampered["status"], "SKILL_TAMPERED")
-                d_tampered_hook = _eval_hook(f'cu skill run send_transfer_skill --args \'["Zoe","10"]\' --state-dir "{state_dir}"', ROOT_DIR, state_dir)
+                d_tampered_hook = _eval_hook(f'cm skill run send_transfer_skill --args \'["Zoe","10"]\' --state-dir "{state_dir}"', ROOT_DIR, state_dir)
                 self.assertEqual(d_tampered_hook["decision"], "deny")
                 self.assertIn("SKILL_TAMPERED", d_tampered_hook["reason"])
             finally:
@@ -747,7 +747,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
                     skill_id="browser_search",
                     args=["budget_2027"],
                     hwnd="tab:7",
-                    browser_ipc_caller=cu._try_browser_ipc,
+                    browser_ipc_caller=cm._try_browser_ipc,
                 )
                 self.assertTrue(res["ok"], res)
                 self.assertEqual(res["llmTokens"], 0)

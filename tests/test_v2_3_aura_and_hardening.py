@@ -21,7 +21,7 @@ def _read(path: Path) -> str:
 
 class TestWatchdogInputReleaseSafety(unittest.TestCase):
     def test_watchdog_native_gates_mouse_up_on_get_async_key_state(self):
-        src = _read(ROOT / "engine" / "CuWatchdog" / "WatchdogNative.cs")
+        src = _read(ROOT / "engine" / "CmGuard" / "GuardNative.cs")
         self.assertIn("ReleaseAllInputsSafely", src)
         idx = src.find("ReleaseAllInputsSafely")
         self.assertGreaterEqual(idx, 0)
@@ -35,10 +35,10 @@ class TestWatchdogInputReleaseSafety(unittest.TestCase):
 
 
 class TestCodexOceanBlueAuraAndUiaFilter(unittest.TestCase):
-    def test_cutray_self_check_reports_aura_supported(self):
-        exe = ROOT / "engine" / "CuTray" / "bin" / "Release" / "net9.0-windows" / "CuTray.exe"
+    def test_cmtray_self_check_reports_overlay_supported(self):
+        exe = ROOT / "engine" / "CmTray" / "bin" / "Release" / "net9.0-windows" / "CmTray.exe"
         if not exe.exists():
-            self.skipTest(f"CuTray.exe not built at {exe}")
+            self.skipTest(f"CmTray.exe not built at {exe}")
         proc = subprocess.run(
             [str(exe), "--self-check"],
             capture_output=True,
@@ -49,52 +49,54 @@ class TestCodexOceanBlueAuraAndUiaFilter(unittest.TestCase):
         self.assertTrue(out, f"no stdout; stderr={proc.stderr!r}")
         data = json.loads(out)
         self.assertIs(data.get("ok"), True)
-        self.assertIs(data.get("auraSupported"), True)
+        self.assertEqual(data.get("component"), "CmTray")
+        self.assertIs(data.get("winForms"), True)
+        self.assertIs(data.get("overlaySupported"), True)
 
     def test_windows_backend_touch_aura_writes_and_respects_disable(self):
-        from cu_mcp.backends.windows import WindowsDesktopBackend
+        from cm_mcp.backends.windows import WindowsDesktopBackend
 
         backend_cls = WindowsDesktopBackend
         self.assertIsNotNone(backend_cls, "WindowsDesktopBackend missing")
-        touch = getattr(backend_cls, "_touch_aura", None)
-        self.assertIsNotNone(touch, "_touch_aura missing")
+        touch = getattr(backend_cls, "_touch_status_overlay", None)
+        self.assertIsNotNone(touch, "_touch_status_overlay missing")
 
-        saved = os.environ.pop("CU_DISABLE_AURA", None)
+        saved = os.environ.pop("CM_DISABLE_STATUS_OVERLAY", None)
         try:
             with tempfile.TemporaryDirectory() as td:
                 sd = Path(td)
-                backend_cls._touch_aura(sd, "cu_act", ttl_ms=2000)
-                aura = sd / "aura_state.json"
-                self.assertTrue(aura.exists(), "aura_state.json not written")
+                backend_cls._touch_status_overlay(sd, "cm_act", ttl_ms=2000)
+                aura = sd / "status_overlay.json"
+                self.assertTrue(aura.exists(), "status_overlay.json not written")
                 data = json.loads(aura.read_text(encoding="utf-8"))
                 self.assertIs(data.get("active"), True)
                 self.assertEqual(data.get("state"), "active")
-                self.assertEqual(data.get("tool"), "cu_act")
+                self.assertEqual(data.get("tool"), "cm_act")
                 self.assertGreater(int(data.get("expiresAtMs", 0)), int(time.time() * 1000))
 
             with tempfile.TemporaryDirectory() as td2:
                 sd2 = Path(td2)
-                with mock.patch.dict(os.environ, {"CU_DISABLE_AURA": "1"}):
-                    backend_cls._touch_aura(sd2, "cu_act")
-                self.assertFalse((sd2 / "aura_state.json").exists())
+                with mock.patch.dict(os.environ, {"CM_DISABLE_STATUS_OVERLAY": "1"}):
+                    backend_cls._touch_status_overlay(sd2, "cm_act")
+                self.assertFalse((sd2 / "status_overlay.json").exists())
         finally:
             if saved is not None:
-                os.environ["CU_DISABLE_AURA"] = saved
+                os.environ["CM_DISABLE_STATUS_OVERLAY"] = saved
             else:
-                os.environ.pop("CU_DISABLE_AURA", None)
+                os.environ.pop("CM_DISABLE_STATUS_OVERLAY", None)
 
     def test_uia_service_filters_aura_overlay_window(self):
-        src = _read(ROOT / "engine" / "CuEngine" / "UiaService.cs")
+        src = _read(ROOT / "engine" / "CmEngine" / "UiaService.cs")
         self.assertIn("ListTopWindows", src)
         idx = src.find("ListTopWindows")
         self.assertGreaterEqual(idx, 0)
         body = src[idx:]
-        self.assertIn("__CuAura", body)
+        self.assertIn("__CmStatusOverlay", body)
 
     def test_aura_overlay_excludes_capture_by_default_with_opt_in_demo_env(self):
-        src = _read(ROOT / "engine" / "CuTray" / "AuraOverlay.cs")
+        src = _read(ROOT / "engine" / "CmTray" / "StatusOverlay.cs")
         self.assertIn("WDA_EXCLUDEFROMCAPTURE", src)
-        self.assertIn("CU_AURA_ALLOW_CAPTURE", src)
+        self.assertIn("CM_OVERLAY_ALLOW_CAPTURE", src)
         self.assertIn("if (!allowCapture)", src)
 
 
@@ -103,8 +105,8 @@ class TestStatefulMcpSessionLifecycle(unittest.TestCase):
         import urllib.request
         import urllib.error
 
-        from cu_mcp.protocol import McpServer
-        from cu_mcp.transports.http_local import create_local_http_server
+        from cm_mcp.protocol import McpServer
+        from cm_mcp.transports.http_local import create_local_http_server
 
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
@@ -195,6 +197,9 @@ class TestExpandedPreToolGuard(unittest.TestCase):
     def test_file_tools_blocked_on_protected_runtime_secrets(self):
         evaluate_pre_tool_use = self._guard()
         bad_paths = (
+            r"C:\app\.cm_state\control_center.json",
+            r"C:\app\.cm_state\mcp_http.token",
+            r"C:\app\.cm_state\session.key",
             r"C:\app\.cu_state\control_center.json",
             r"C:\app\.cu_state\mcp_http.token",
             r"C:\app\.cu_state\session.key",
@@ -224,7 +229,7 @@ class TestExpandedPreToolGuard(unittest.TestCase):
             {
                 "toolCall": {
                     "name": "view_file",
-                    "args": {"AbsolutePath": str(ROOT / "cu_mcp" / "control_center.py")},
+                    "args": {"AbsolutePath": str(ROOT / "cm_mcp" / "control_center.py")},
                 },
                 "cwd": str(ROOT),
             }
@@ -234,7 +239,7 @@ class TestExpandedPreToolGuard(unittest.TestCase):
     def test_dynamic_ports_from_env_and_control_center_blocked(self):
         evaluate_pre_tool_use = self._guard()
         with tempfile.TemporaryDirectory() as cwd:
-            state_dir = Path(cwd) / ".cu_state"
+            state_dir = Path(cwd) / ".cm_state"
             state_dir.mkdir(parents=True, exist_ok=True)
             (state_dir / "control_center.json").write_text(
                 json.dumps({"port": 49123}), encoding="utf-8"
@@ -250,7 +255,7 @@ class TestExpandedPreToolGuard(unittest.TestCase):
             )
             self.assertEqual(res.get("decision"), "deny", res)
 
-        with mock.patch.dict(os.environ, {"CU_MCP_PORT": "49222"}):
+        with mock.patch.dict(os.environ, {"CM_MCP_PORT": "49222"}):
             res = evaluate_pre_tool_use(
                 {
                     "toolCall": {
@@ -265,7 +270,7 @@ class TestExpandedPreToolGuard(unittest.TestCase):
 
 class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
     def test_compact_snapshot_omits_bounds_by_default_and_prioritizes_viewport(self):
-        import cu
+        from cli import cm
 
         elements = []
         for i in range(1, 31):
@@ -297,7 +302,7 @@ class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
-            out_default = cu.format_compact_snapshot(snap, sd / "s1.yml", max_inline=None)
+            out_default = cm.format_compact_snapshot(snap, sd / "s1.yml", max_inline=None)
             self.assertNotIn("(10,10,100,30)", out_default)
             self.assertIn("more elements", out_default)
             pos_e31 = out_default.find('- e31: Button "Visible 31"')
@@ -306,17 +311,17 @@ class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
             self.assertGreaterEqual(pos_e1, 0, out_default)
             self.assertLess(pos_e31, pos_e1, out_default)
 
-            out_bounds = cu.format_compact_snapshot(
+            out_bounds = cm.format_compact_snapshot(
                 snap, sd / "s1.yml", include_bounds=True
             )
             self.assertIn("(10,10,100,30)", out_bounds)
 
-    def test_embedded_policy_rules_sha256_parity_with_cuengine(self):
+    def test_embedded_policy_rules_sha256_parity_with_cmengine(self):
         import policy
 
-        exe = ROOT / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+        exe = ROOT / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
         if not exe.exists():
-            self.skipTest(f"CuEngine.exe not built at {exe}")
+            self.skipTest(f"CmEngine.exe not built at {exe}")
         proc = subprocess.run(
             [str(exe), "selftest-policy"],
             capture_output=True,
@@ -331,9 +336,9 @@ class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
 
     def test_version_parity_across_all_manifests(self):
         import re
-        import cu_mcp
+        import cm_mcp
 
-        expected = "2.8.1"
+        expected = "3.0.0"
         pyproject_txt = _read(ROOT / "pyproject.toml")
         m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyproject_txt)
         self.assertIsNotNone(m, "version missing in pyproject.toml")
@@ -342,7 +347,7 @@ class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
         pj = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8-sig"))
         self.assertEqual(pj.get("version"), expected)
 
-        self.assertEqual(cu_mcp.__version__, expected)
+        self.assertEqual(cm_mcp.__version__, expected)
 
         ext = json.loads((ROOT / "browser-extension" / "manifest.json").read_text(encoding="utf-8-sig"))
         self.assertEqual(ext.get("version"), expected)

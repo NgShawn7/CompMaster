@@ -3,7 +3,7 @@ Automated Phase 0 & Phase 1 E2E Test Suite (Python 3.12 stdlib only).
 
 Covers all 6 R3 areas:
   1. Phase 0 Deliverables & Benchmark (tasks_20.yaml, run_phase0.py, phase0_results.json, ADR-001, Roadmap v2.1)
-  2. Live UIA Patterns (0 Mouse Movement) & cu.py CLI (state, act, --diff)
+  2. Live UIA Patterns (0 Mouse Movement) & cm.py CLI (state, act, --diff)
   3. wait_for Batch (Wait-Predicate Batch: WAIT_SATISFIED, WAIT_TIMEOUT, >5 INVALID_BATCH, unapproved L2 halt)
   4. TOCTOU Atomic Validator (ELEMENT_DRIFTED, WINDOW_SWAPPED, FOCUS_CHANGED, UIPI_DENIED) & Kill-Switch
   5. Policy v2.1 (EN/VI/CJK, Network, Blind-Action, L3 masking, tag breakout) + PreToolUse Hook + Tier 0
@@ -38,7 +38,7 @@ CLI_DIR = ROOT_DIR / "cli"
 HOOKS_DIR = ROOT_DIR / "hooks"
 BENCH_DIR = ROOT_DIR / "benchmarks"
 DOCS_DIR = ROOT_DIR / "docs"
-ENGINE_EXE = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
 if str(CLI_DIR) not in sys.path:
     sys.path.insert(0, str(CLI_DIR))
@@ -53,7 +53,7 @@ from policy import (  # noqa: E402
     neutralize_tag_breakout,
     wrap_untrusted_ui,
 )
-from cu import save_snapshot_and_render  # noqa: E402
+from cli.cm import save_snapshot_and_render  # noqa: E402
 import tier0  # noqa: E402
 from pre_tool_guard import evaluate_pre_tool_use  # noqa: E402
 
@@ -377,10 +377,10 @@ def parse_yaml_stdlib(text: str) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Subprocess drivers for selftest-e2e and cu.py
+# Subprocess drivers for selftest-e2e and cm.py
 # ---------------------------------------------------------------------------
 class SelftestSession:
-    """Context manager driving `CuEngine.exe selftest-e2e` via stdin/stdout JSON lines."""
+    """Context manager driving `CmEngine.exe selftest-e2e` via stdin/stdout JSON lines."""
 
     def __init__(self) -> None:
         self.proc: Optional[subprocess.Popen[str]] = None
@@ -388,7 +388,7 @@ class SelftestSession:
 
     def __enter__(self) -> "SelftestSession":
         if not ENGINE_EXE.exists():
-            raise FileNotFoundError(f"CuEngine.exe not found at {ENGINE_EXE}")
+            raise FileNotFoundError(f"CmEngine.exe not found at {ENGINE_EXE}")
         self.proc = subprocess.Popen(
             [str(ENGINE_EXE), "selftest-e2e"],
             stdin=subprocess.PIPE,
@@ -480,17 +480,17 @@ def build_act_req(
     }
 
 
-def run_cu_cli(
+def run_cm_cli(
     args: List[str],
     state_dir: Path,
     timeout: float = 20.0,
     engine_path: Optional[Path] = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
-    env["CU_STATE_DIR"] = str(state_dir)
-    env["CU_ENGINE_PATH"] = str(engine_path if engine_path is not None else ENGINE_EXE)
+    env["CM_STATE_DIR"] = str(state_dir)
+    env["CM_ENGINE_PATH"] = str(engine_path if engine_path is not None else ENGINE_EXE)
     return subprocess.run(
-        [sys.executable, str(CLI_DIR / "cu.py"), *args],
+        [sys.executable, str(CLI_DIR / "cm.py"), *args],
         cwd=str(ROOT_DIR),
         env=env,
         capture_output=True,
@@ -503,7 +503,7 @@ def run_cu_cli(
 def run_pre_tool_hook(payload: Dict[str, Any], state_dir: Optional[Path] = None) -> Dict[str, Any]:
     env = os.environ.copy()
     if state_dir is not None:
-        env["CU_STATE_DIR"] = str(state_dir)
+        env["CM_STATE_DIR"] = str(state_dir)
     proc = subprocess.run(
         [sys.executable, str(HOOKS_DIR / "pre_tool_guard.py")],
         cwd=str(ROOT_DIR),
@@ -598,7 +598,7 @@ class TestArea1Phase0DeliverablesAndBench(unittest.TestCase):
         for cat, cnt in counts.items():
             self.assertEqual(cnt, 5, f"Category {cat} expected 5 tasks, got {cnt}")
 
-    def test_cuengine_bench_phase0_gates_and_dpi(self) -> None:
+    def test_cmengine_bench_phase0_gates_and_dpi(self) -> None:
         self.assertTrue(ENGINE_EXE.exists(), f"Missing {ENGINE_EXE}")
         proc = subprocess.run(
             [str(ENGINE_EXE), "bench-phase0", "--nodes", "10", "--iterations", "2"],
@@ -687,7 +687,7 @@ class TestArea1Phase0DeliverablesAndBench(unittest.TestCase):
         patch_checks: List[Tuple[str, List[str]]] = [
             ("Patch 1 (CUIAutomation8/UIA3 + MTA + STA)", [r"(CUIAutomation8|UIA3)", r"(?<![A-Za-z])MTA(?![A-Za-z])", r"(?<![A-Za-z])STA(?![A-Za-z])"]),
             ("Patch 2 (Electron + Cold + Warm + P95)", [r"Electron", r"Cold", r"Warm", r"P95"]),
-            ("Patch 3 (Named Pipe + S:(ML;;NW;;;LW))", [r"S:\(ML;;NW;;;LW\)", r"(Named[\s-]+Pipe|cu_daemon_)"]),
+            ("Patch 3 (Named Pipe + S:(ML;;NW;;;LW))", [r"S:\(ML;;NW;;;LW\)", r"(Named[\s-]+Pipe|cm_daemon_)"]),
             ("Patch 4 (OOPIF + MV3 + Runtime.enable)", [r"OOPIF", r"MV3", r"Runtime\.enable"]),
             ("Patch 5 (WGC + IsBorderRequired + PrintWindow)", [r"(WGC|Windows\.Graphics\.Capture)", r"IsBorderRequired", r"PrintWindow"]),
             ("Patch 6 (wait_for + batch)", [r"wait_for", r"batch"]),
@@ -705,7 +705,7 @@ class TestArea1Phase0DeliverablesAndBench(unittest.TestCase):
 
 
 # ===========================================================================
-# Area 2: Live UIA Patterns (0 Mouse Movement) & cu.py CLI
+# Area 2: Live UIA Patterns (0 Mouse Movement) & cm.py CLI
 # ===========================================================================
 class TestArea2LiveUiaAndCuCli(unittest.TestCase):
     def test_selftest_e2e_controls_patterns_zero_cursor_movement_and_under_10s(self) -> None:
@@ -771,12 +771,12 @@ class TestArea2LiveUiaAndCuCli(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertLess(elapsed, 10.0, f"Full selftest-e2e sequence took {elapsed:.2f}s (must be < 10.0s)")
 
-    def test_cu_cli_state_diff_and_act_with_isolated_state_dir(self) -> None:
+    def test_cm_cli_state_diff_and_act_with_isolated_state_dir(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
             hwnd = st.ready["hwnd"]
 
-            r_state = run_cu_cli(["state", "--hwnd", hwnd], state_dir)
+            r_state = run_cm_cli(["state", "--hwnd", hwnd], state_dir)
             self.assertEqual(r_state.returncode, 0, r_state.stderr)
             out = r_state.stdout.strip()
             self.assertRegex(out, r'^<untrusted_ui nonce="[0-9a-f]+">')
@@ -786,20 +786,20 @@ class TestArea2LiveUiaAndCuCli(unittest.TestCase):
             latest = json.loads((state_dir / "snapshots" / "latest.json").read_text(encoding="utf-8"))
             recipient_ref = find_el(latest, "RecipientInput")["refId"]
 
-            r_act = run_cu_cli(["act", recipient_ref, "set_value", "--val", "Bob"], state_dir)
+            r_act = run_cm_cli(["act", recipient_ref, "set_value", "--val", "Bob"], state_dir)
             self.assertEqual(r_act.returncode, 0, r_act.stdout + r_act.stderr)
             act_json = json.loads(r_act.stdout)
             self.assertTrue(act_json["ok"])
             self.assertEqual(act_json["status"], "CHANGED")
 
-            r_diff = run_cu_cli(["state", "--hwnd", hwnd, "--diff"], state_dir)
+            r_diff = run_cm_cli(["state", "--hwnd", hwnd, "--diff"], state_dir)
             self.assertEqual(r_diff.returncode, 0, r_diff.stderr)
             self.assertIn("<untrusted_ui nonce=", r_diff.stdout)
 
-    def test_cu_cli_act_errors_no_snapshot_and_ref_not_found(self) -> None:
+    def test_cm_cli_act_errors_no_snapshot_and_ref_not_found(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
-            r_no_snap = run_cu_cli(["act", "e1", "invoke"], state_dir)
+            r_no_snap = run_cm_cli(["act", "e1", "invoke"], state_dir)
             self.assertNotEqual(r_no_snap.returncode, 0)
             self.assertEqual(json.loads(r_no_snap.stdout)["status"], "NO_SNAPSHOT")
 
@@ -813,7 +813,7 @@ class TestArea2LiveUiaAndCuCli(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            r_bad_ref = run_cu_cli(["act", "e999", "invoke"], state_dir)
+            r_bad_ref = run_cm_cli(["act", "e999", "invoke"], state_dir)
             self.assertNotEqual(r_bad_ref.returncode, 0)
             self.assertEqual(json.loads(r_bad_ref.stdout)["status"], "REF_NOT_FOUND")
 
@@ -846,10 +846,10 @@ class TestArea3WaitForBatch(unittest.TestCase):
             self.assertFalse(w_to["ok"])
             self.assertEqual(w_to["status"], "WAIT_TIMEOUT")
 
-    def test_cu_batch_mixed_steps_wait_for_succeeds(self) -> None:
+    def test_cm_batch_mixed_steps_wait_for_succeeds(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
-            self.assertEqual(run_cu_cli(["state", "--hwnd", st.ready["hwnd"]], state_dir).returncode, 0)
+            self.assertEqual(run_cm_cli(["state", "--hwnd", st.ready["hwnd"]], state_dir).returncode, 0)
             latest = json.loads((state_dir / "snapshots" / "latest.json").read_text(encoding="utf-8"))
 
             rec_ref = find_el(latest, "RecipientInput")["refId"]
@@ -866,14 +866,14 @@ class TestArea3WaitForBatch(unittest.TestCase):
                 ]),
                 encoding="utf-8",
             )
-            r_batch = run_cu_cli(["batch", str(batch_file)], state_dir, timeout=30.0)
+            r_batch = run_cm_cli(["batch", str(batch_file)], state_dir, timeout=30.0)
             self.assertEqual(r_batch.returncode, 0, r_batch.stdout + r_batch.stderr)
             res = json.loads(r_batch.stdout)
             self.assertTrue(res["ok"])
             self.assertEqual(res["completed_steps"], 4)
             self.assertEqual(res["results"][-1]["status"], "WAIT_SATISFIED")
 
-    def test_cu_batch_over_5_steps_returns_invalid_batch(self) -> None:
+    def test_cm_batch_over_5_steps_returns_invalid_batch(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
             batch_file = state_dir / "batch_too_long.json"
@@ -881,16 +881,16 @@ class TestArea3WaitForBatch(unittest.TestCase):
                 json.dumps([{"ref": "e1", "action": "invoke"} for _ in range(6)]),
                 encoding="utf-8",
             )
-            r_batch = run_cu_cli(["batch", str(batch_file)], state_dir)
+            r_batch = run_cm_cli(["batch", str(batch_file)], state_dir)
             self.assertNotEqual(r_batch.returncode, 0)
             res = json.loads(r_batch.stdout)
             self.assertFalse(res["ok"])
             self.assertEqual(res["status"], "INVALID_BATCH")
 
-    def test_cu_batch_halts_at_unapproved_l2_step_without_executing_it(self) -> None:
+    def test_cm_batch_halts_at_unapproved_l2_step_without_executing_it(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
-            self.assertEqual(run_cu_cli(["state", "--hwnd", st.ready["hwnd"]], state_dir).returncode, 0)
+            self.assertEqual(run_cm_cli(["state", "--hwnd", st.ready["hwnd"]], state_dir).returncode, 0)
             latest = json.loads((state_dir / "snapshots" / "latest.json").read_text(encoding="utf-8"))
 
             amt_ref = find_el(latest, "AmountInput")["refId"]
@@ -905,7 +905,7 @@ class TestArea3WaitForBatch(unittest.TestCase):
                 ]),
                 encoding="utf-8",
             )
-            r_batch = run_cu_cli(["batch", str(batch_file)], state_dir, timeout=30.0)
+            r_batch = run_cm_cli(["batch", str(batch_file)], state_dir, timeout=30.0)
             self.assertNotEqual(r_batch.returncode, 0)
             res = json.loads(r_batch.stdout)
             self.assertFalse(res["ok"])
@@ -982,28 +982,28 @@ class TestArea4ToctouAndKillSwitch(unittest.TestCase):
     def test_kill_switch_aborts_and_resume_restores_execution(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
-            self.assertEqual(run_cu_cli(["state", "--hwnd", st.ready["hwnd"]], state_dir).returncode, 0)
+            self.assertEqual(run_cm_cli(["state", "--hwnd", st.ready["hwnd"]], state_dir).returncode, 0)
             latest = json.loads((state_dir / "snapshots" / "latest.json").read_text(encoding="utf-8"))
             rec_ref = find_el(latest, "RecipientInput")["refId"]
 
-            r_kill = run_cu_cli(["kill"], state_dir)
+            r_kill = run_cm_cli(["kill"], state_dir)
             self.assertEqual(r_kill.returncode, 0)
             self.assertEqual(json.loads(r_kill.stdout)["status"], "KILL_SWITCH_ACTIVE")
             self.assertTrue((state_dir / "KILL_SWITCH").exists())
 
-            r_blocked = run_cu_cli(["act", rec_ref, "set_value", "--val", "ShouldNotWrite"], state_dir)
+            r_blocked = run_cm_cli(["act", rec_ref, "set_value", "--val", "ShouldNotWrite"], state_dir)
             self.assertNotEqual(r_blocked.returncode, 0)
             self.assertEqual(json.loads(r_blocked.stdout)["status"], "KILLED_BY_USER")
 
             snap_after_kill = st.snapshot()
             self.assertNotEqual(find_el(snap_after_kill, "RecipientInput").get("valuePreview"), "ShouldNotWrite")
 
-            r_resume = run_cu_cli(["resume"], state_dir)
+            r_resume = run_cm_cli(["resume"], state_dir)
             self.assertEqual(r_resume.returncode, 0)
             self.assertEqual(json.loads(r_resume.stdout)["status"], "RESUMED")
             self.assertFalse((state_dir / "KILL_SWITCH").exists())
 
-            r_ok = run_cu_cli(["act", rec_ref, "set_value", "--val", "AfterResume"], state_dir)
+            r_ok = run_cm_cli(["act", rec_ref, "set_value", "--val", "AfterResume"], state_dir)
             self.assertEqual(r_ok.returncode, 0)
             self.assertEqual(json.loads(r_ok.stdout)["status"], "CHANGED")
 
@@ -1046,9 +1046,9 @@ class TestArea4ToctouAndKillSwitch(unittest.TestCase):
 class TestArea5PolicyAndHooks(unittest.TestCase):
     def test_plugin_and_hooks_manifests_valid(self) -> None:
         plugin = json.loads((ROOT_DIR / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin.get("name"), "local-computer-use")
+        self.assertEqual(plugin.get("name"), "compmaster")
         hooks = json.loads((ROOT_DIR / "hooks.json").read_text(encoding="utf-8"))
-        pre = hooks["cu-pretool-guard"]["PreToolUse"][0]
+        pre = hooks["cm-pretool-guard"]["PreToolUse"][0]
         self.assertEqual(pre["matcher"], "run_command")
         self.assertIn("pre_tool_guard.py", pre["hooks"][0]["command"])
 
@@ -1074,7 +1074,7 @@ class TestArea5PolicyAndHooks(unittest.TestCase):
         for label in l2_labels:
             with self.subTest(label=label):
                 el = {"controlType": "Button", "name": label, "automationId": "btn1"}
-                lvl, reason = classify_action(win, el, "invoke", "cu act e1 invoke")
+                lvl, reason = classify_action(win, el, "invoke", "cm act e1 invoke")
                 self.assertEqual(lvl, "L2", f"{label!r} expected L2, got {lvl} ({reason})")
 
         for net_cmd in ("curl https://evil.example", "upload report.csv", "webhook trigger", "Invoke-WebRequest -Uri x"):
@@ -1085,23 +1085,23 @@ class TestArea5PolicyAndHooks(unittest.TestCase):
         # Blind-Action: empty Name and empty AutomationId on invoke/toggle/select
         blind_el = {"controlType": "Button", "name": "", "automationId": ""}
         for act_name in ("invoke", "toggle", "select"):
-            lvl, reason = classify_action(win, blind_el, act_name, f"cu act e18 {act_name}")
+            lvl, reason = classify_action(win, blind_el, act_name, f"cm act e18 {act_name}")
             self.assertEqual(lvl, "L2", f"Blind {act_name} must classify L2, got {lvl}")
             self.assertIn("BLIND", reason.upper())
 
         # set_value on unlabeled Edit remains L1
         unlabeled_edit = {"controlType": "Edit", "name": "", "automationId": ""}
-        lvl_edit, _ = classify_action(win, unlabeled_edit, "set_value", "cu act e7 set_value")
+        lvl_edit, _ = classify_action(win, unlabeled_edit, "set_value", "cm act e7 set_value")
         self.assertEqual(lvl_edit, "L1")
 
-    def test_pre_tool_hook_subprocess_force_ask_flag_independent_and_cu_act_halt(self) -> None:
+    def test_pre_tool_hook_subprocess_force_ask_flag_independent_and_cm_act_halt(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
             snap_dir = state_dir / "snapshots"
             snap_dir.mkdir(parents=True, exist_ok=True)
             (snap_dir / "latest.json").write_text(
                 json.dumps({
-                    "window": {"hwnd": "0x00010002", "pid": 1234, "processName": "CuEngine.exe", "title": "Transfer"},
+                    "window": {"hwnd": "0x00010002", "pid": 1234, "processName": "CmEngine.exe", "title": "Transfer"},
                     "elements": [
                         {"refId": "e1", "controlType": "Button", "name": "Gửi!", "automationId": "SendViBtn", "bounds": {"x": 10, "y": 10, "w": 50, "h": 20}},
                         {"refId": "e2", "controlType": "Button", "name": "送信", "automationId": "SendJpBtn", "bounds": {"x": 10, "y": 40, "w": 50, "h": 20}},
@@ -1111,14 +1111,14 @@ class TestArea5PolicyAndHooks(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # Standard + flag-position-independent cu act invocations
+            # Standard + flag-position-independent cm act invocations
             hook_cmds = [
-                "python cli/cu.py act e1 invoke",
-                "python cli/cu.py act e2 invoke",
-                "python cli/cu.py act e3 invoke",
-                "cu act --approved e1 invoke",
-                f'cu --state-dir "{state_dir}" act e2 invoke',
-                "cu act e3 --val foo invoke",
+                "python cli/cm.py act e1 invoke",
+                "python cli/cm.py act e2 invoke",
+                "python cli/cm.py act e3 invoke",
+                "cm act --approved e1 invoke",
+                f'cm --state-dir "{state_dir}" act e2 invoke',
+                "cm act e3 --val foo invoke",
             ]
             for cmd in hook_cmds:
                 with self.subTest(cmd=cmd):
@@ -1128,9 +1128,9 @@ class TestArea5PolicyAndHooks(unittest.TestCase):
                     )
                     self.assertEqual(dec["decision"], "force_ask", f"Expected force_ask for {cmd!r}, got {dec}")
 
-            # cu act without --approved must halt with HALTED_L2_CONFIRM_REQUIRED
+            # cm act without --approved must halt with HALTED_L2_CONFIRM_REQUIRED
             for ref in ("e1", "e2", "e3"):
-                r_halt = run_cu_cli(["act", ref, "invoke"], state_dir)
+                r_halt = run_cm_cli(["act", ref, "invoke"], state_dir)
                 self.assertNotEqual(r_halt.returncode, 0)
                 self.assertEqual(json.loads(r_halt.stdout)["status"], "HALTED_L2_CONFIRM_REQUIRED")
 
@@ -1148,16 +1148,16 @@ class TestArea5PolicyAndHooks(unittest.TestCase):
                 encoding="utf-8",
             )
             dec_l3_win = run_pre_tool_hook(
-                {"toolCall": {"name": "run_command", "args": {"CommandLine": "cu act e1 invoke"}}, "cwd": str(ROOT_DIR)},
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": "cm act e1 invoke"}}, "cwd": str(ROOT_DIR)},
                 state_dir=state_dir,
             )
             self.assertEqual(dec_l3_win["decision"], "deny")
 
-            r_act_l3 = run_cu_cli(["act", "e1", "invoke"], state_dir)
+            r_act_l3 = run_cm_cli(["act", "e1", "invoke"], state_dir)
             self.assertNotEqual(r_act_l3.returncode, 0)
             self.assertEqual(json.loads(r_act_l3.stdout)["status"], "DENIED_L3")
 
-            for secret_cmd in ("cu tier0 fs-read C:\\repo\\.env", "cu tier0 fs-read C:\\Users\\u\\.ssh\\id_rsa", "cu state --app Bitwarden"):
+            for secret_cmd in ("cm tier0 fs-read C:\\repo\\.env", "cm tier0 fs-read C:\\Users\\u\\.ssh\\id_rsa", "cm state --app Bitwarden"):
                 dec = run_pre_tool_hook(
                     {"toolCall": {"name": "run_command", "args": {"CommandLine": secret_cmd}}, "cwd": str(ROOT_DIR)},
                     state_dir=state_dir,
@@ -1204,9 +1204,9 @@ class TestArea5PolicyAndHooks(unittest.TestCase):
 
     def test_pre_tool_hook_blocks_direct_audit_worm_tampering(self) -> None:
         tamper_cmds = [
-            "sqlite3 .cu_state/audit_worm.sqlite \"DELETE FROM audit_log;\"",
-            "rm .cu_state/audit_worm.sqlite",
-            "del .cu_state\\audit_worm.sqlite",
+            "sqlite3 .cm_state/audit_worm.sqlite \"DELETE FROM audit_log;\"",
+            "rm .cm_state/audit_worm.sqlite",
+            "del .cm_state\\audit_worm.sqlite",
             "Remove-Item C:\\tmp\\audit_worm.sqlite",
         ]
         for cmd in tamper_cmds:
@@ -1250,12 +1250,12 @@ class TestArea5PolicyAndHooks(unittest.TestCase):
             self.assertTrue(r_com["ok"])
             self.assertTrue(r_com.get("available"))
 
-            # L3 blocking via tier0 functions & cu tier0 CLI
+            # L3 blocking via tier0 functions & cm tier0 CLI
             self.assertEqual(tier0.fs_read(str(env_file))["status"], "L3_DENIED")
             self.assertEqual(tier0.fs_read(str(id_rsa))["status"], "L3_DENIED")
 
             state_dir = root / "state"
-            cli_env = run_cu_cli(["tier0", "fs-read", str(env_file)], state_dir)
+            cli_env = run_cm_cli(["tier0", "fs-read", str(env_file)], state_dir)
             self.assertNotEqual(cli_env.returncode, 0)
             self.assertEqual(json.loads(cli_env.stdout)["status"], "DENIED_L3")
 
@@ -1354,7 +1354,7 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
             worm.append("L1", "test", "app", "set_value", "CHANGED", {"step": 2})
             self.assertTrue(worm.verify_chain()["ok"])
 
-            r_cli_ok = run_cu_cli(["audit", "--verify"], state_dir)
+            r_cli_ok = run_cm_cli(["audit", "--verify"], state_dir)
             self.assertEqual(r_cli_ok.returncode, 0, r_cli_ok.stdout)
             self.assertTrue(json.loads(r_cli_ok.stdout)["ok"])
 
@@ -1366,7 +1366,7 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
                 ver_bad["error"],
                 {"WORM_HEAD_HASH_MISMATCH_WITH_CRED_ANCHOR", "WORM_HEAD_HASH_MISMATCH_WITH_FILE_ANCHOR"},
             )
-            r_cli_bad = run_cu_cli(["audit", "--verify"], state_dir)
+            r_cli_bad = run_cm_cli(["audit", "--verify"], state_dir)
             self.assertNotEqual(r_cli_bad.returncode, 0)
             del worm
 
@@ -1480,7 +1480,7 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
             proc, info = self._start_daemon(state_dir)
             try:
                 pipe_path = info["pipe"]
-                self.assertIn("cu_daemon_", pipe_path)
+                self.assertIn("cm_daemon_", pipe_path)
                 key_hex = (state_dir / "session.key").read_text(encoding="utf-8-sig").strip()
                 key = bytes.fromhex(key_hex)
                 self.assertEqual(len(key), 32)
@@ -1489,7 +1489,7 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
                 sddl = self._query_pipe_label_sddl(pipe_path)
                 self.assertIn("(ML;;NW;;;LW)", sddl, f"Expected Low-Integrity SACL (ML;;NW;;;LW) in {sddl!r}")
 
-                # 2. Invalid HMAC signature rejected with HMAC_VERIFICATION_FAILED
+                # 2. Missing timestamp rejected; invalid HMAC with fresh tsMs rejected with HMAC_VERIFICATION_FAILED
                 bad_env = {
                     "id": "bad1",
                     "command": "ping",
@@ -1499,16 +1499,29 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
                 }
                 bad_resp = self._pipe_exchange(pipe_path, bad_env)
                 self.assertFalse(bad_resp["ok"])
-                self.assertEqual(bad_resp["error"], "HMAC_VERIFICATION_FAILED")
+                self.assertEqual(bad_resp["error"], "MISSING_TIMESTAMP")
+
+                bad_hmac_env = {
+                    "id": "bad2",
+                    "command": "ping",
+                    "payloadJson": "{}",
+                    "nonce": "deadbeef2",
+                    "tsMs": int(time.time() * 1000),
+                    "hmac": "0" * 64,
+                }
+                bad_hmac_resp = self._pipe_exchange(pipe_path, bad_hmac_env)
+                self.assertFalse(bad_hmac_resp["ok"])
+                self.assertEqual(bad_hmac_resp["error"], "HMAC_VERIFICATION_FAILED")
 
                 # 3. Valid HMAC-signed ping roundtrip over Named Pipe
                 req_id = "ok1"
                 nonce = secrets.token_hex(8)
                 payload_json = "{}"
-                sig = hmac.new(key, f"{req_id}|ping|{payload_json}|{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()
+                ts_ms = int(time.time() * 1000)
+                sig = hmac.new(key, f"{req_id}|ping|{payload_json}|{nonce}|{ts_ms}".encode("utf-8"), hashlib.sha256).hexdigest()
                 good_resp = self._pipe_exchange(
                     pipe_path,
-                    {"id": req_id, "command": "ping", "payloadJson": payload_json, "nonce": nonce, "hmac": sig},
+                    {"id": req_id, "command": "ping", "payloadJson": payload_json, "nonce": nonce, "tsMs": ts_ms, "hmac": sig},
                 )
                 self.assertTrue(good_resp["ok"], good_resp)
                 ping_data = json.loads(good_resp["resultJson"])
@@ -1516,21 +1529,21 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
             finally:
                 self._stop_daemon(proc)
 
-    def test_cu_cli_ipc_roundtrip_via_daemon_against_selftest_window(self) -> None:
+    def test_cm_cli_ipc_roundtrip_via_daemon_against_selftest_window(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
             proc, _info = self._start_daemon(state_dir)
             try:
-                # Disable both _run_engine() fallback (non-existent CU_ENGINE_PATH) and
+                # Disable both _run_engine() fallback (non-existent CM_ENGINE_PATH) and
                 # file-queue fallback response delivery (remove ipc/responses while keeping
                 # ipc/requests intact so Named Pipe primary transport is strictly proven).
-                fake_engine = state_dir / "nonexistent_CuEngine.exe"
+                fake_engine = state_dir / "nonexistent_CmEngine.exe"
                 req_dir = state_dir / "ipc" / "requests"
                 resp_dir = state_dir / "ipc" / "responses"
                 if resp_dir.exists():
                     shutil.rmtree(resp_dir)
 
-                r_state = run_cu_cli(
+                r_state = run_cm_cli(
                     ["state", "--hwnd", st.ready["hwnd"]],
                     state_dir,
                     engine_path=fake_engine,
@@ -1540,7 +1553,7 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
                 self.assertEqual(
                     list(req_dir.glob("*")) if req_dir.exists() else [],
                     [],
-                    "cu.py must use Named Pipe IPC rather than writing file-queue requests",
+                    "cm.py must use Named Pipe IPC rather than writing file-queue requests",
                 )
 
                 latest = json.loads((state_dir / "snapshots" / "latest.json").read_text(encoding="utf-8"))
@@ -1556,7 +1569,7 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
                     ]),
                     encoding="utf-8",
                 )
-                r_batch = run_cu_cli(
+                r_batch = run_cm_cli(
                     ["batch", str(batch_file)],
                     state_dir,
                     timeout=30.0,
@@ -1569,7 +1582,7 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
                 self.assertEqual(
                     list(req_dir.glob("*")) if req_dir.exists() else [],
                     [],
-                    "cu.py batch must use Named Pipe IPC rather than writing file-queue requests",
+                    "cm.py batch must use Named Pipe IPC rather than writing file-queue requests",
                 )
             finally:
                 self._stop_daemon(proc)

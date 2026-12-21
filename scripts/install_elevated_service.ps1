@@ -1,9 +1,9 @@
 param(
     [ValidateSet("strict", "unrestricted")]
     [string]$Profile = "unrestricted",
-    [string]$InstallDir = "C:\Program Files\LocalComputerUse",
+    [string]$InstallDir = "C:\Program Files\CompMaster",
     [string]$StateDir = "",
-    [string]$TaskName = "LocalComputerUse-Watchdog",
+    [string]$TaskName = "CompMaster-Guard",
     [switch]$SkipBuild,
     [switch]$DryRun
 )
@@ -13,14 +13,14 @@ $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $rootDir = Split-Path -Parent $scriptDir
 if (-not $StateDir) {
-    $StateDir = Join-Path $rootDir ".cu_state"
+    $StateDir = Join-Path $rootDir ".cm_state"
 }
-$programDataDir = Join-Path $env:ProgramData "LocalComputerUse"
+$programDataDir = Join-Path $env:ProgramData "CompMaster"
 $profilePath = Join-Path $programDataDir "policy_profile.json"
-$engineProj = Join-Path $rootDir "engine\CuEngine\CuEngine.csproj"
-$watchdogProj = Join-Path $rootDir "engine\CuWatchdog\CuWatchdog.csproj"
-$engineBinDir = Join-Path $rootDir "engine\CuEngine\bin\Release\net9.0-windows"
-$watchdogBinDir = Join-Path $rootDir "engine\CuWatchdog\bin\Release\net9.0-windows"
+$engineProj = Join-Path $rootDir "engine\CmEngine\CmEngine.csproj"
+$guardProj = Join-Path $rootDir "engine\CmGuard\CmGuard.csproj"
+$engineBinDir = Join-Path $rootDir "engine\CmEngine\bin\Release\net9.0-windows"
+$guardBinDir = Join-Path $rootDir "engine\CmGuard\bin\Release\net9.0-windows"
 
 $profileObj = [ordered]@{
     mode = $Profile
@@ -28,7 +28,7 @@ $profileObj = [ordered]@{
     allowL3Targets = ($Profile -eq "unrestricted")
     allowUnrestrictedTier0 = ($Profile -eq "unrestricted")
     allowAllBrowserTabs = $false
-    watchdog = [ordered]@{
+    guard = [ordered]@{
         hotkeys = @("Win+Alt+K", "Ctrl+Alt+Pause")
         cornerPanicEnabled = $true
         cornerHoldMs = 350
@@ -47,8 +47,8 @@ if ($DryRun) {
         programDataProfile = $profilePath
         stateDir = $StateDir
         taskName = $TaskName
-        uiAccessManifest = (Test-Path (Join-Path $rootDir "engine\CuEngine\CuEngine.uiaccess.manifest"))
-        watchdogProjectExists = (Test-Path $watchdogProj)
+        uiAccessManifest = (Test-Path (Join-Path $rootDir "engine\CmEngine\CmEngine.uiaccess.manifest"))
+        guardProjectExists = (Test-Path $guardProj)
         policyConfig = $profileObj
     } | ConvertTo-Json -Depth 5
     exit 0
@@ -62,41 +62,41 @@ if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Adm
 }
 
 if (-not $SkipBuild) {
-    Write-Host "[1/6] Building CuEngine (Release + uiAccess=true manifest) and CuWatchdog (Release)..."
-    $uiAccessOut = Join-Path $env:TEMP "cu_uiaccess_build"
+    Write-Host "[1/6] Building CmEngine (Release + uiAccess=true manifest) and CmGuard (Release)..."
+    $uiAccessOut = Join-Path $env:TEMP "cm_uiaccess_build"
     if (Test-Path $uiAccessOut) { Remove-Item -Recurse -Force $uiAccessOut }
     dotnet build $engineProj -c Release -p:EnableUiAccessManifest=true --no-incremental -o $uiAccessOut --nologo
-    if ($LASTEXITCODE -ne 0) { throw "CuEngine build failed." }
+    if ($LASTEXITCODE -ne 0) { throw "CmEngine build failed." }
     $engineBinDir = $uiAccessOut
-    dotnet build $watchdogProj -c Release --nologo
-    if ($LASTEXITCODE -ne 0) { throw "CuWatchdog build failed." }
+    dotnet build $guardProj -c Release --nologo
+    if ($LASTEXITCODE -ne 0) { throw "CmGuard build failed." }
 }
 
 Write-Host "[2/6] Copying binaries to secure location: $InstallDir"
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 Copy-Item -Path (Join-Path $engineBinDir "*") -Destination $InstallDir -Recurse -Force
-Copy-Item -Path (Join-Path $watchdogBinDir "*") -Destination $InstallDir -Recurse -Force
+Copy-Item -Path (Join-Path $guardBinDir "*") -Destination $InstallDir -Recurse -Force
 
-$installedEngine = Join-Path $InstallDir "CuEngine.exe"
-$installedWatchdog = Join-Path $InstallDir "CuWatchdog.exe"
+$installedEngine = Join-Path $InstallDir "CmEngine.exe"
+$installedGuard = Join-Path $InstallDir "CmGuard.exe"
 
 Write-Host "[3/6] Creating/Reusing local Authenticode Code Signing certificate..."
-$certSubject = "CN=LocalComputerUse-LocalRoot"
+$certSubject = "CN=CompMaster-LocalRoot"
 $cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq $certSubject -and $_.HasPrivateKey } | Select-Object -First 1
 if (-not $cert) {
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $certSubject -CertStoreLocation "Cert:\LocalMachine\My" -NotAfter (Get-Date).AddYears(5)
 }
-$tmpCer = Join-Path $env:TEMP "LocalComputerUse_LocalRoot.cer"
+$tmpCer = Join-Path $env:TEMP "CompMaster_LocalRoot.cer"
 Export-Certificate -Cert $cert -FilePath $tmpCer -Force | Out-Null
 Import-Certificate -FilePath $tmpCer -CertStoreLocation "Cert:\LocalMachine\Root" | Out-Null
 Import-Certificate -FilePath $tmpCer -CertStoreLocation "Cert:\LocalMachine\TrustedPublisher" | Out-Null
 Remove-Item -Path $tmpCer -Force -ErrorAction SilentlyContinue
 
-Write-Host "[4/6] Signing CuEngine.exe and CuWatchdog.exe..."
+Write-Host "[4/6] Signing CmEngine.exe and CmGuard.exe..."
 $sig1 = Set-AuthenticodeSignature -FilePath $installedEngine -Certificate $cert
-$sig2 = Set-AuthenticodeSignature -FilePath $installedWatchdog -Certificate $cert
+$sig2 = Set-AuthenticodeSignature -FilePath $installedGuard -Certificate $cert
 if ($sig1.Status -ne "Valid" -or $sig2.Status -ne "Valid") {
-    throw "Authenticode signing failed: CuEngine=$($sig1.Status), CuWatchdog=$($sig2.Status)"
+    throw "Authenticode signing failed: CmEngine=$($sig1.Status), CmGuard=$($sig2.Status)"
 }
 
 Write-Host "[5/6] Writing Admin-protected policy profile to $profilePath"
@@ -114,7 +114,7 @@ Set-Acl -Path $profilePath -AclObject $acl
 Write-Host "[6/6] Registering Elevated Scheduled Task '$TaskName' (RunLevel=Highest)..."
 $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $taskArgs = "--engine `"$installedEngine`" --state-dir `"$StateDir`""
-$action = New-ScheduledTaskAction -Execute $installedWatchdog -Argument $taskArgs -WorkingDirectory $InstallDir
+$action = New-ScheduledTaskAction -Execute $installedGuard -Argument $taskArgs -WorkingDirectory $InstallDir
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
 $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Days 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
@@ -130,5 +130,5 @@ Start-ScheduledTask -TaskName $TaskName
     programDataProfile = $profilePath
     taskName = $TaskName
     engineSigned = $sig1.Status.ToString()
-    watchdogSigned = $sig2.Status.ToString()
+    guardSigned = $sig2.Status.ToString()
 } | ConvertTo-Json -Depth 4

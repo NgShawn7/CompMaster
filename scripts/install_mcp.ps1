@@ -1,5 +1,5 @@
 param(
-    [string]$TargetDir = "$env:LOCALAPPDATA\LocalComputerUse\runtime",
+    [string]$TargetDir = "$env:LOCALAPPDATA\CompMaster\runtime",
     [string]$Clients = "auto",
     [switch]$UnifiedState,
     [switch]$DryRun,
@@ -11,21 +11,21 @@ $ErrorActionPreference = "Stop"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $rootDir = Split-Path -Parent $scriptDir
-$engineExe = Join-Path $rootDir "engine\CuEngine\bin\Release\net9.0-windows\CuEngine.exe"
-$watchdogExe = Join-Path $rootDir "engine\CuWatchdog\bin\Release\net9.0-windows\CuWatchdog.exe"
+$engineExe = Join-Path $rootDir "engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe"
+$guardExe = Join-Path $rootDir "engine\CmGuard\bin\Release\net9.0-windows\CmGuard.exe"
 
-if (-not $SkipBuild -and ((-not (Test-Path $engineExe)) -or (-not (Test-Path $watchdogExe)))) {
+if (-not $SkipBuild -and ((-not (Test-Path $engineExe)) -or (-not (Test-Path $guardExe)))) {
     if ($DryRun) {
-        Write-Host "[DryRun] Would build CuEngine & CuWatchdog Release binaries"
+        Write-Host "[DryRun] Would build CmEngine & CmGuard Release binaries"
     } else {
-        dotnet build (Join-Path $rootDir "engine\CuEngine\CuEngine.csproj") -c Release --nologo | Out-Null
-        dotnet build (Join-Path $rootDir "engine\CuWatchdog\CuWatchdog.csproj") -c Release --nologo | Out-Null
+        dotnet build (Join-Path $rootDir "engine\CmEngine\CmEngine.csproj") -c Release --nologo | Out-Null
+        dotnet build (Join-Path $rootDir "engine\CmGuard\CmGuard.csproj") -c Release --nologo | Out-Null
     }
 }
 
 if ($DryRun) {
     $env:PYTHONPATH = $rootDir
-    python -m cu_mcp install --clients $Clients --dry-run
+    python -m cm_mcp install --clients $Clients --dry-run
     exit $LASTEXITCODE
 }
 
@@ -52,12 +52,12 @@ Get-ChildItem -Path $stageDir -Recurse -File | ForEach-Object {
 }
 
 $env:PYTHONPATH = $TargetDir
-$instArgs = @("-m", "cu_mcp", "install", "--clients", $Clients)
+$instArgs = @("-m", "cm_mcp", "install", "--clients", $Clients)
 if ($UnifiedState) { $instArgs += "--unified-state" }
 $instOut = & python @instArgs | ConvertFrom-Json
 
 if ($ExtensionId) {
-    $stateDir = Join-Path $env:LOCALAPPDATA "LocalComputerUse\state"
+    $stateDir = Join-Path $env:LOCALAPPDATA "CompMaster\state"
     & (Join-Path $TargetDir "scripts\register_chrome_host.ps1") -ExtensionId $ExtensionId -StateDir $stateDir
 }
 

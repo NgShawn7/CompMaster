@@ -1,4 +1,4 @@
-"""Backward-compatible Antigravity stdio MCP entrypoint shim delegating to `cu_mcp`."""
+"""Backward-compatible Antigravity stdio MCP entrypoint shim delegating to `cm_mcp`."""
 
 from __future__ import annotations
 
@@ -15,24 +15,25 @@ for p in (str(CLI_DIR), str(ROOT_DIR), str(MCP_DIR)):
         sys.path.insert(0, p)
 
 import bootstrap  # noqa: E402
-import cu  # noqa: E402
-from cu_mcp import SERVER_INFO, SUPPORTED_PROTOCOL_VERSIONS  # noqa: E402
-from cu_mcp.backends import WindowsDesktopBackend  # noqa: E402
-from cu_mcp.protocol import McpServer, build_default_registry  # noqa: E402
-from cu_mcp.transports.stdio import serve_stdio  # noqa: E402
+from cli import cm  # noqa: E402
+from cm_mcp import SERVER_INFO, SUPPORTED_PROTOCOL_VERSIONS  # noqa: E402
+from cm_mcp.backends import WindowsDesktopBackend  # noqa: E402
+from cm_mcp.paths import get_state_dir  # noqa: E402
+from cm_mcp.protocol import McpServer, build_default_registry  # noqa: E402
+from cm_mcp.transports.stdio import serve_stdio  # noqa: E402
 
 
 def _ensure_ready(auto_start: bool = True) -> Tuple[Path, Optional[Dict[str, Any]]]:
-    base_state = cu.get_state_dir()
+    base_state = get_state_dir()
     eff_state = bootstrap.resolve_active_state_dir(base_state, ROOT_DIR)
-    os.environ["CU_STATE_DIR"] = str(eff_state)
+    os.environ["CM_STATE_DIR"] = str(eff_state)
     if not auto_start:
         return eff_state, None
     boot = bootstrap.ensure_desktop_daemon(eff_state, ROOT_DIR)
     if not boot.get("ok"):
         return eff_state, boot
     resolved = Path(boot.get("stateDir") or str(eff_state))
-    os.environ["CU_STATE_DIR"] = str(resolved)
+    os.environ["CM_STATE_DIR"] = str(resolved)
     return resolved, None
 
 

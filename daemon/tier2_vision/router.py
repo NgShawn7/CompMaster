@@ -140,20 +140,20 @@ def analyze_uia_blindspot(
     suggestions: list[str] = []
     if not snapshot.get("somImagePath"):
         if target_arg:
-            suggestions.append(f"cu_state({target_arg}, vision=true, som=true)")
+            suggestions.append(f"cm_state({target_arg}, vision=true, som=true)")
         else:
-            suggestions.append("cu_state(vision=true, som=true)")
+            suggestions.append("cm_state(vision=true, som=true)")
     if focus_rect is not None:
         rect_s = f"{focus_rect['x']},{focus_rect['y']},{focus_rect['w']},{focus_rect['h']}"
         if target_arg:
-            suggestions.append(f'cu_crop({target_arg}, rect="{rect_s}")')
+            suggestions.append(f'cm_crop({target_arg}, rect="{rect_s}")')
         else:
-            suggestions.append(f'cu_crop(rect="{rect_s}")')
+            suggestions.append(f'cm_crop(rect="{rect_s}")')
     if grounding_configured:
         if target_arg:
-            suggestions.append(f'cu_state({target_arg}, ground="<visual target>")')
+            suggestions.append(f'cm_state({target_arg}, ground="<visual target>")')
         else:
-            suggestions.append('cu_state(ground="<visual target>")')
+            suggestions.append('cm_state(ground="<visual target>")')
 
     return {
         "needed": True,

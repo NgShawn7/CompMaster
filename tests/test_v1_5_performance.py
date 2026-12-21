@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "cli"))
 sys.path.insert(0, str(ROOT / "mcp"))
 sys.path.insert(0, str(ROOT))
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 import server as mcp_server  # noqa: E402
 from daemon.tier1_browser import native_host  # noqa: E402
 
@@ -25,17 +25,17 @@ from daemon.tier1_browser import native_host  # noqa: E402
 class TestV15Performance(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.state_dir = Path(self._tmp.name) / "cu_state"
+        self.state_dir = Path(self._tmp.name) / "cm_state"
         self.state_dir.mkdir(parents=True, exist_ok=True)
         (self.state_dir / "snapshots").mkdir(parents=True, exist_ok=True)
-        self.old_env = os.environ.get("CU_STATE_DIR")
-        os.environ["CU_STATE_DIR"] = str(self.state_dir)
+        self.old_env = os.environ.get("CM_STATE_DIR")
+        os.environ["CM_STATE_DIR"] = str(self.state_dir)
 
     def tearDown(self) -> None:
         if self.old_env is None:
-            os.environ.pop("CU_STATE_DIR", None)
+            os.environ.pop("CM_STATE_DIR", None)
         else:
-            os.environ["CU_STATE_DIR"] = self.old_env
+            os.environ["CM_STATE_DIR"] = self.old_env
         self._tmp.cleanup()
 
     def test_compact_snapshot_strips_scroll_item_renders_80_inline_and_filters(self) -> None:
@@ -69,18 +69,18 @@ class TestV15Performance(unittest.TestCase):
             "elements": elements,
         }
         snap_file = self.state_dir / "snapshots" / "s0001.yml"
-        rendered = cu.format_compact_snapshot(snap, snap_file)
+        rendered = cm.format_compact_snapshot(snap, snap_file)
         self.assertIn('url="https://online.hcmue.edu.vn/student"', rendered)
         self.assertNotIn("scroll_item", rendered)
         # All 60 elements fit inline without "... more elements" truncation
         self.assertIn("e60: Text", rendered)
         self.assertNotIn("more elements", rendered)
 
-        filtered = cu.format_compact_snapshot(snap, snap_file, query="Lịch học")
+        filtered = cm.format_compact_snapshot(snap, snap_file, query="Lịch học")
         self.assertIn("e42: Text", filtered)
         self.assertNotIn("e1: Button", filtered)
 
-        interactive = cu.format_compact_snapshot(snap, snap_file, interactive_only=True)
+        interactive = cm.format_compact_snapshot(snap, snap_file, interactive_only=True)
         self.assertIn("e1: Button", interactive)
         self.assertNotIn("e2: Text", interactive)
 
@@ -97,8 +97,8 @@ class TestV15Performance(unittest.TestCase):
 
         with (
             mock.patch.object(mcp_server, "_ensure_ready", return_value=(self.state_dir, None)),
-            mock.patch.object(cu, "_execute_single_action", return_value=fake_act_res),
-            mock.patch.object(cu, "capture_post_action_state", return_value=fake_snap_text) as mock_cap,
+            mock.patch.object(cm, "_execute_single_action", return_value=fake_act_res),
+            mock.patch.object(cm, "capture_post_action_state", return_value=fake_snap_text) as mock_cap,
         ):
             rpc_resp = mcp_server.handle_rpc_request(
                 {
@@ -106,7 +106,7 @@ class TestV15Performance(unittest.TestCase):
                     "id": 7,
                     "method": "tools/call",
                     "params": {
-                        "name": "cu_act",
+                        "name": "cm_act",
                         "arguments": {"ref": "e1", "action": "invoke", "return_state": True},
                     },
                 }

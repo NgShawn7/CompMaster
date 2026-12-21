@@ -1,4 +1,4 @@
-"""End-to-end verification tests for v2.1.0 Live Control Center, 3-Tier Safety & CuTray."""
+"""End-to-end verification tests for v2.1.0 Live Control Center, 3-Tier Safety & CmTray."""
 
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ if str(ROOT / "cli") not in sys.path:
     sys.path.insert(0, str(ROOT / "cli"))
 
 from audit_worm import WormAuditLog  # noqa: E402
-import cu_mcp  # noqa: E402
-from cu_mcp import lifecycle  # noqa: E402
-from cu_mcp.control_center import create_control_center_server  # noqa: E402
-from cu_mcp.tools.core import register as register_core_tools  # noqa: E402
-from cu_mcp.registry import McpRegistry  # noqa: E402
+import cm_mcp  # noqa: E402
+from cm_mcp import lifecycle  # noqa: E402
+from cm_mcp.control_center import create_control_center_server  # noqa: E402
+from cm_mcp.tools.core import register as register_core_tools  # noqa: E402
+from cm_mcp.registry import McpRegistry  # noqa: E402
 from policy import classify_action  # noqa: E402
 from policy_profile import (  # noqa: E402
     _get_boot_session_ms,
@@ -118,7 +118,7 @@ class TestV21PolicyProfile(unittest.TestCase):
         self.assertEqual(lvl_ssh, "L3")
 
         lvl_wd, _ = classify_action(
-            {"processName": "CuWatchdog.exe", "title": "CuWatchdog"},
+            {"processName": "CmGuard.exe", "title": "CmGuard"},
             {"name": "Close", "controlType": "Button"},
             "click",
             state_dir=self.sd,
@@ -141,7 +141,7 @@ class TestV21PolicyProfile(unittest.TestCase):
         self.assertGreater(prof_unr["remainingSeconds"], 1700)
 
         lvl_wd_unr, _ = classify_action(
-            {"processName": "CuWatchdog.exe", "title": "CuWatchdog"},
+            {"processName": "CmGuard.exe", "title": "CmGuard"},
             {"name": "Close", "controlType": "Button"},
             "click",
             state_dir=self.sd,
@@ -237,9 +237,10 @@ class TestV21ControlCenterServer(unittest.TestCase):
         self.assertEqual(code, 200)
         html = body.decode("utf-8")
         self.assertIn("CompMaster", html)
-        self.assertIn("Chế độ Nhanh đang bật", html)
+        self.assertIn("Local Control Center", html)
+        self.assertIn("Fast mode enabled", html)
         self.assertIn(self.csrf, html)
-        self.assertTrue(any(c.name == "cu_cc_session" for c in cj))
+        self.assertTrue(any(c.name == "cm_cc_session" for c in cj))
 
         # Replaying consumed one-time bootstrap URL is rejected
         code_replay, _ = _http_request(self.meta["authUrl"])
@@ -250,13 +251,13 @@ class TestV21ControlCenterServer(unittest.TestCase):
         self.assertEqual(code, 200)
         health = json.loads(body.decode("utf-8"))
         self.assertTrue(health["ok"])
-        self.assertEqual(health["version"], cu_mcp.__version__)
+        self.assertEqual(health["version"], cm_mcp.__version__)
 
         # 3. Seed metric + WORM audit record and inspect /api/state unified feed
         record_token_event(
             self.sd,
             source="mcp",
-            tool="cu_state",
+            tool="cm_state",
             args_obj={"scope": "content"},
             response_text='{"ok": true, "elements": [{"id": "e1"}]}',
             ok=True,
@@ -270,7 +271,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code_unauth_state, _ = _http_request(f"{self.url}/api/state")
         self.assertEqual(code_unauth_state, 401)
 
-        # Authenticated GET /api/state succeeds with session cookie or X-CU-TRAY-AUTH
+        # Authenticated GET /api/state succeeds with session cookie or X-CM-TRAY-AUTH
         code, body = _http_request(f"{self.url}/api/state", opener=opener)
         self.assertEqual(code, 200)
         state = json.loads(body.decode("utf-8"))
@@ -284,7 +285,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
 
         code_tray_state, _ = _http_request(
             f"{self.url}/api/state",
-            headers={"X-CU-TRAY-AUTH": self.csrf},
+            headers={"X-CM-TRAY-AUTH": self.csrf},
         )
         self.assertEqual(code_tray_state, 200)
 
@@ -299,7 +300,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code_no_cookie, _ = _http_request(
             f"{self.url}/api/mode",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            headers={"X-CM-CSRF": self.csrf, "Origin": self.url},
             payload={"mode": "turbo"},
         )
         self.assertEqual(code_no_cookie, 403)
@@ -307,17 +308,17 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code_bad_origin, _ = _http_request(
             f"{self.url}/api/mode",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": "https://evil.example"},
+            headers={"X-CM-CSRF": self.csrf, "Origin": "https://evil.example"},
             payload={"mode": "turbo"},
             opener=opener,
         )
         self.assertEqual(code_bad_origin, 403)
 
-        # 5. Valid POST /api/mode (with session cookie + CSRF, or X-CU-TRAY-AUTH) -> turbo -> unrestricted
+        # 5. Valid POST /api/mode (with session cookie + CSRF, or X-CM-TRAY-AUTH) -> turbo -> unrestricted
         code_turbo, body_turbo = _http_request(
             f"{self.url}/api/mode",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            headers={"X-CM-CSRF": self.csrf, "Origin": self.url},
             payload={"mode": "turbo"},
             opener=opener,
         )
@@ -330,7 +331,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code_unr, body_unr = _http_request(
             f"{self.url}/api/mode",
             method="POST",
-            headers={"X-CU-TRAY-AUTH": self.csrf, "Origin": self.url},
+            headers={"X-CM-TRAY-AUTH": self.csrf, "Origin": self.url},
             payload={"mode": "unrestricted", "autoRevertMinutes": 30, "revertOnReboot": True},
         )
         self.assertEqual(code_unr, 200)
@@ -342,7 +343,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code_kill, _ = _http_request(
             f"{self.url}/api/kill",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            headers={"X-CM-CSRF": self.csrf, "Origin": self.url},
             payload={},
             opener=opener,
         )
@@ -352,33 +353,34 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code_resume, _ = _http_request(
             f"{self.url}/api/resume",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            headers={"X-CM-CSRF": self.csrf, "Origin": self.url},
             payload={},
             opener=opener,
         )
         self.assertEqual(code_resume, 200)
         self.assertFalse((self.sd / "KILL_SWITCH").exists())
 
-        # Watchdog-sourced KILL_SWITCH refuses resume without explicit confirmWatchdogReset=true
+        # Guard-sourced KILL_SWITCH refuses resume without explicit confirmation
         (self.sd / "KILL_SWITCH").write_text(
-            json.dumps({"source": "watchdog", "reason": "WIN_ALT_K"}),
+            json.dumps({"source": "guard", "reason": "WIN_ALT_K"}),
             encoding="utf-8",
         )
         code_wd_locked, body_wd_locked = _http_request(
             f"{self.url}/api/resume",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            headers={"X-CM-CSRF": self.csrf, "Origin": self.url},
             payload={},
             opener=opener,
         )
         self.assertEqual(code_wd_locked, 409)
-        self.assertEqual(json.loads(body_wd_locked.decode("utf-8"))["status"], "WATCHDOG_LATCH_LOCKED")
+        self.assertEqual(json.loads(body_wd_locked.decode("utf-8"))["status"], "GUARD_LATCH_LOCKED")
         self.assertTrue((self.sd / "KILL_SWITCH").exists())
 
+        # Legacy confirmWatchdogReset alias remains accepted for compatibility
         code_wd_ok, _ = _http_request(
             f"{self.url}/api/resume",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            headers={"X-CM-CSRF": self.csrf, "Origin": self.url},
             payload={"confirmWatchdogReset": True},
             opener=opener,
         )
@@ -389,7 +391,7 @@ class TestV21ControlCenterServer(unittest.TestCase):
         code_reset, body_reset = _http_request(
             f"{self.url}/api/metrics/reset",
             method="POST",
-            headers={"X-CU-CSRF": self.csrf, "Origin": self.url},
+            headers={"X-CM-CSRF": self.csrf, "Origin": self.url},
             payload={},
             opener=opener,
         )
@@ -400,28 +402,28 @@ class TestV21ControlCenterServer(unittest.TestCase):
 class TestV21TrayAndSchema(unittest.TestCase):
     def test_cutray_self_check(self) -> None:
         tray_exe = lifecycle.get_tray_path(ROOT)
-        self.assertTrue(tray_exe.exists(), f"Missing built CuTray.exe at {tray_exe}")
+        self.assertTrue(tray_exe.exists(), f"Missing built CmTray.exe at {tray_exe}")
         proc = subprocess.run(
             [str(tray_exe), "--self-check"],
             capture_output=True,
             text=True,
             timeout=10,
         )
-        self.assertEqual(proc.returncode, 0, f"CuTray --self-check failed: stderr={proc.stderr}")
+        self.assertEqual(proc.returncode, 0, f"CmTray --self-check failed: stderr={proc.stderr}")
         payload = json.loads(proc.stdout.strip())
         self.assertTrue(payload["ok"])
-        self.assertEqual(payload["component"], "CuTray")
+        self.assertEqual(payload["component"], "CmTray")
         self.assertTrue(payload["winForms"])
 
     def test_tray_auto_disabled_inside_unittest(self) -> None:
         self.assertTrue(lifecycle.is_tray_disabled())
 
-    def test_cu_control_schema_includes_turbo_and_auto_revert(self) -> None:
+    def test_cm_control_schema_includes_turbo_and_auto_revert(self) -> None:
         reg = McpRegistry()
         register_core_tools(reg)
         tools = {t["name"]: t for t in reg.list_tools()}
-        self.assertIn("cu_control", tools)
-        props = tools["cu_control"]["inputSchema"]["properties"]
+        self.assertIn("cm_control", tools)
+        props = tools["cm_control"]["inputSchema"]["properties"]
         self.assertEqual(props["mode"]["enum"], ["strict", "turbo", "unrestricted"])
         self.assertIn("auto_revert_minutes", props)
         self.assertIn("revert_on_reboot", props)

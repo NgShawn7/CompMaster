@@ -28,18 +28,18 @@ $rootDir = Split-Path -Parent $scriptDir
 $nativeHostPy = Join-Path $rootDir "daemon\tier1_browser\native_host.py"
 
 # Ensure state directory exists
-$cuStateDir = if ($StateDir) { $StateDir } else { Join-Path $rootDir ".cu_state" }
-if (-not (Test-Path $cuStateDir)) {
-    New-Item -ItemType Directory -Path $cuStateDir -Force | Out-Null
+$cmStateDir = if ($StateDir) { $StateDir } else { Join-Path $rootDir ".cm_state" }
+if (-not (Test-Path $cmStateDir)) {
+    New-Item -ItemType Directory -Path $cmStateDir -Force | Out-Null
 }
 
-$cmdLauncher = Join-Path $cuStateDir "cu_native_host.cmd"
-$cmdContent = "@echo off`r`nset `"CU_STATE_DIR=$cuStateDir`"`r`n`"$pythonExe`" `"$nativeHostPy`" %*"
+$cmdLauncher = Join-Path $cmStateDir "cm_native_host.cmd"
+$cmdContent = "@echo off`r`nset `"CM_STATE_DIR=$cmStateDir`"`r`n`"$pythonExe`" `"$nativeHostPy`" %*"
 Set-Content -Path $cmdLauncher -Value $cmdContent -Encoding ASCII
 
 # Determine output manifest path
 if (-not $OutputManifest) {
-    $OutputManifest = Join-Path $cuStateDir "com.cu.bridge.json"
+    $OutputManifest = Join-Path $cmStateDir "com.compmaster.bridge.json"
 }
 
 $manifestDir = Split-Path -Parent $OutputManifest
@@ -48,8 +48,8 @@ if (-not (Test-Path $manifestDir)) {
 }
 
 $jsonObj = [ordered]@{
-    name = "com.cu.bridge"
-    description = "Local-First Computer Use Native Messaging Bridge"
+    name = "com.compmaster.bridge"
+    description = "CompMaster Native Messaging Bridge"
     path = $cmdLauncher
     type = "stdio"
     allowed_origins = @(
@@ -67,7 +67,7 @@ if ($DryRun) {
 }
 
 # Write to HKCU Native Messaging Hosts
-$regPath = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.cu.bridge"
+$regPath = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.compmaster.bridge"
 if (-not (Test-Path $regPath)) {
     New-Item -Path $regPath -Force | Out-Null
 }

@@ -135,7 +135,7 @@ def _dispatch_uia_replay_step(
         "matchedStrategy": "none",
         "postconditionPassed": False,
         "elapsedMs": 0.0,
-        "detail": "CuEngine IPC and binary unavailable.",
+        "detail": "CmEngine IPC and binary unavailable.",
     }
 
 
@@ -183,7 +183,7 @@ def run_compiled_skill(
             "ok": False,
             "status": "PAUSED_FOR_HUMAN",
             "reason_code": paused.get("reason_code", "HUMAN_REQUIRED"),
-            "detail": paused.get("detail", "Complete human step and run 'cu resume'."),
+            "detail": paused.get("detail", "Complete human step and run 'cm resume'."),
             "llmTokens": 0,
         }
 

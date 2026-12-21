@@ -1,7 +1,7 @@
 const AGENT_GROUP_TITLE = "Agent Workspace";
-const BLESSED_GROUPS_STORAGE_KEY = "cu_blessed_group_ids";
-const ALLOW_ALL_TABS_STORAGE_KEY = "cu_allow_all_tabs";
-const ATTACHED_TABS_STORAGE_KEY = "cu_attached_tab_ids";
+const BLESSED_GROUPS_STORAGE_KEY = "cm_blessed_group_ids";
+const ALLOW_ALL_TABS_STORAGE_KEY = "cm_allow_all_tabs";
+const ATTACHED_TABS_STORAGE_KEY = "cm_attached_tab_ids";
 const L3_URL_PATTERNS = [
   "chrome://",
   "chrome-extension://",
@@ -75,7 +75,7 @@ function connectNative() {
   }
 
   try {
-    nativePort = chrome.runtime.connectNative("com.cu.bridge");
+    nativePort = chrome.runtime.connectNative("com.compmaster.bridge");
     nativePort.onMessage.addListener(onNativeMessage);
     nativePort.onDisconnect.addListener(() => {
       console.warn("Native host disconnected:", chrome.runtime.lastError);
@@ -87,9 +87,9 @@ function connectNative() {
 }
 
 // Keepalive and Reconnect Alarm (Chrome MV3 minimum >= 0.5 minutes)
-chrome.alarms.create("cu_keepalive", { periodInMinutes: 0.5 });
+chrome.alarms.create("cm_keepalive", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "cu_keepalive") {
+  if (alarm.name === "cm_keepalive") {
     if (!nativePort) {
       connectNative();
     } else {

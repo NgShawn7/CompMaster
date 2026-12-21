@@ -19,9 +19,9 @@ if str(CLI_DIR) not in sys.path:
 from audit_worm import WormAuditLog
 from policy import (
     classify_action,
+    is_guard_target,
     is_l3_sensitive_text,
     is_l3_window,
-    is_watchdog_target,
     normalize_key_combo,
 )
 import tier0
@@ -181,8 +181,8 @@ def _check_text_l3(label: str, text: Optional[str]) -> Optional[str]:
     if not text:
         return None
     s = str(text)
-    if is_watchdog_target(s):
-        return f"Watchdog target blocked in {label}."
+    if is_guard_target(s):
+        return f"CmGuard target blocked in {label}."
     if is_l3_sensitive_text(s):
         return f"L3 sensitive secret/pattern detected in {label}."
     return None

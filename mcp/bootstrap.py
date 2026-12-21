@@ -1,4 +1,4 @@
-"""Backward-compatible shim re-exporting `cu_mcp.lifecycle` helpers."""
+"""Backward-compatible shim re-exporting `cm_mcp.lifecycle` helpers."""
 
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ for p in (str(CLI_DIR), str(ROOT_DIR), str(MCP_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from cu_mcp.lifecycle import (  # noqa: E402,F401
+from cm_mcp.lifecycle import (  # noqa: E402,F401
     CREATE_NO_WINDOW,
     _ping_daemon,
     ensure_desktop_daemon,
+    get_guard_path,
     get_watchdog_path,
     list_live_client_leases,
     register_client_lease,

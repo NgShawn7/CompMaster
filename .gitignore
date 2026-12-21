@@ -1,4 +1,5 @@
 # Runtime state, secrets, telemetry & WORM audit databases
+.cm_state/
 .cu_state/
 .env
 .env.*
@@ -8,6 +9,12 @@ worm_anchor.sha256
 daemon_audit.jsonl
 pip_session.json
 policy_profile.json
+app_consent.json
+ui_settings.json
+update_state.json
+status_overlay.json
+aura_state.json
+guard.pid
 watchdog.pid
 daemon.pid
 daemon.heartbeat

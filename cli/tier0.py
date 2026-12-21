@@ -7,14 +7,14 @@ import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from policy import is_l3_sensitive_text
-from policy_profile import load_policy_profile
+from policy_profile import get_env, load_policy_profile
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
 def _get_allowed_roots() -> List[Path]:
     roots = [ROOT_DIR.resolve(), Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
-    extra = os.environ.get("CU_ALLOWED_ROOTS", "")
+    extra = get_env("CM_ALLOWED_ROOTS", "CU_ALLOWED_ROOTS", "") or ""
     for item in extra.split(os.pathsep):
         item = item.strip()
         if item:
@@ -35,7 +35,7 @@ def _validate_tier0_path(target: str, state_dir: Optional[Path] = None) -> Tuple
         return (None, {"ok": False, "status": "L3_DENIED", "error": f"Invalid path: {exc}"})
 
     if not unrestricted:
-        if is_l3_sensitive_text(str(p)) or ".cu_state" in [part.lower() for part in p.parts]:
+        if is_l3_sensitive_text(str(p)) or ".cm_state" in [part.lower() for part in p.parts]:
             return (None, {"ok": False, "status": "L3_DENIED", "error": "Sensitive path blocked by L3 policy."})
 
         allowed_roots = _get_allowed_roots()
@@ -54,7 +54,7 @@ def fs_list(target_dir: str, limit: int = 50, state_dir: Optional[Path] = None) 
 
     items: List[Dict[str, Any]] = []
     for child in sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))[:limit]:
-        if not unrestricted and (is_l3_sensitive_text(str(child)) or child.name.lower() == ".cu_state"):
+        if not unrestricted and (is_l3_sensitive_text(str(child)) or child.name.lower() == ".cm_state"):
             continue
         items.append({
             "name": child.name,

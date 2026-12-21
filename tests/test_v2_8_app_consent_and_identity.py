@@ -27,14 +27,14 @@ for _p in (str(ROOT_DIR), str(CLI_DIR)):
         sys.path.insert(0, _p)
 
 import app_consent  # noqa: E402
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 import policy_profile as pp  # noqa: E402
 from audit_worm import WormAuditLog  # noqa: E402
-from cu_mcp.backends import windows as win_backend  # noqa: E402
+from cm_mcp.backends import windows as win_backend  # noqa: E402
 from daemon.pip_isolation import pip_command  # noqa: E402
 
 ENGINE_EXE = (
-    ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+    ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 )
 
 
@@ -44,12 +44,12 @@ def _clean_env(extra: dict | None = None) -> dict:
         for k, v in os.environ.items()
         if k
         not in {
-            "CU_DEFAULT_APP_ACCESS",
-            "CU_POLICY_PROFILE",
-            "CU_INPUT_GAP_ENABLED",
-            "CU_INPUT_GAP_QUIET_MS",
-            "CU_INPUT_GAP_MAX_WAIT_MS",
-            "CU_IPC_PERSISTENT",
+            "CM_DEFAULT_APP_ACCESS",
+            "CM_POLICY_PROFILE",
+            "CM_INPUT_GAP_ENABLED",
+            "CM_INPUT_GAP_QUIET_MS",
+            "CM_INPUT_GAP_MAX_WAIT_MS",
+            "CM_IPC_PERSISTENT",
         }
     }
     if extra:
@@ -99,7 +99,7 @@ def _parse_payload(payload):
 
 
 def _ipc_cmd(state_dir: Path, command: str, payload: dict, timeout_s: float = 5.0) -> tuple[dict, dict]:
-    env = cu._try_ipc(state_dir, command, payload, timeout_s=timeout_s)
+    env = cm._try_ipc(state_dir, command, payload, timeout_s=timeout_s)
     if env is None:
         raise AssertionError(f"IPC command '{command}' returned no response")
     raw = env.get("resultJson") or "{}"
@@ -152,7 +152,7 @@ def _http_request(
 # Live-test helpers (v2.7 WPF bench + isolated daemon)
 # ---------------------------------------------------------------------------
 def _stop_bench_v27_and_daemon(bench, daemon) -> None:
-    cu._close_cached_pipe()
+    cm._close_cached_pipe()
     if bench is not None:
         try:
             if bench.stdin:
@@ -219,7 +219,7 @@ def _start_daemon_only(state_dir: Path, daemon_env: dict | None = None):
                     stream.close()
                 except Exception:
                     pass
-        raise RuntimeError(f"CuEngine daemon failed to start: {daemon_line!r}")
+        raise RuntimeError(f"CmEngine daemon failed to start: {daemon_line!r}")
     return daemon, daemon_info
 
 
@@ -252,11 +252,11 @@ def _start_bench_v27_and_daemon(state_dir: Path, daemon_env: dict | None = None)
 
 
 def _refresh_snapshot(state_dir: Path, hwnd: str) -> dict:
-    env = cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
+    env = cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
     if not env or not env.get("ok"):
         raise AssertionError(f"snapshot failed: {env}")
     snap = json.loads(env["resultJson"])
-    cu.save_snapshot_and_render(state_dir, snap)
+    cm.save_snapshot_and_render(state_dir, snap)
     return snap
 
 
@@ -290,7 +290,7 @@ def _find_element(
 # ---------------------------------------------------------------------------
 class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
     def test_selftest_app_identity_passes(self) -> None:
-        self.assertTrue(ENGINE_EXE.exists(), "CuEngine.exe must be built before running tests.")
+        self.assertTrue(ENGINE_EXE.exists(), "CmEngine.exe must be built before running tests.")
         proc = subprocess.run(
             [str(ENGINE_EXE), "selftest-app-identity"],
             capture_output=True,
@@ -352,21 +352,21 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                 env_sd = root / "env_state"
                 env_sd.mkdir()
                 with mock.patch.dict(
-                    os.environ, _clean_env({"CU_DEFAULT_APP_ACCESS": "prompt"}), clear=True
+                    os.environ, _clean_env({"CM_DEFAULT_APP_ACCESS": "prompt"}), clear=True
                 ):
                     self.assertEqual(
                         pp.load_policy_profile(env_sd)["appRules"]["defaultAppAccess"],
                         "prompt",
                     )
                 with mock.patch.dict(
-                    os.environ, _clean_env({"CU_DEFAULT_APP_ACCESS": "deny"}), clear=True
+                    os.environ, _clean_env({"CM_DEFAULT_APP_ACCESS": "deny"}), clear=True
                 ):
                     self.assertEqual(
                         pp.load_policy_profile(env_sd)["appRules"]["defaultAppAccess"],
                         "deny",
                     )
 
-                # write_local_policy_profile preserves existing watchdog/inputGap/appRules.
+                # write_local_policy_profile preserves existing legacy watchdog block as guard/inputGap/appRules.
                 wd = {
                     "hotkeys": ["Win+Alt+K"],
                     "cornerPanicEnabled": False,
@@ -411,7 +411,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                 self.assertIs(res.get("ok"), True, res)
                 loaded = pp.load_policy_profile(sd)
                 self.assertEqual(loaded["mode"], "turbo")
-                self.assertEqual(loaded["watchdog"], wd)
+                self.assertEqual(loaded["guard"], wd)
                 self.assertEqual(loaded["inputGap"], ig)
                 loaded_ar = loaded["appRules"]
                 self.assertEqual(loaded_ar["defaultAppAccess"], "prompt")
@@ -423,7 +423,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                     loaded_ar["rules"][0]["match"]["exe"], r"C:\Windows\System32\notepad.exe"
                 )
                 on_disk = json.loads((sd / "policy_profile.json").read_text(encoding="utf-8-sig"))
-                self.assertEqual(on_disk.get("watchdog"), wd)
+                self.assertEqual(on_disk.get("guard"), wd)
                 self.assertEqual(on_disk.get("inputGap"), ig)
                 self.assertEqual(on_disk.get("appRules"), ar)
 
@@ -484,7 +484,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
             )
             with mock.patch.object(pp, "get_system_profile_path", return_value=sys_prof):
                 with mock.patch.dict(
-                    os.environ, _clean_env({"CU_DEFAULT_APP_ACCESS": "deny"}), clear=True
+                    os.environ, _clean_env({"CM_DEFAULT_APP_ACCESS": "deny"}), clear=True
                 ):
                     prof = pp.load_policy_profile(env_sd)
                     self.assertEqual(prof["appRules"]["defaultAppAccess"], "allow")
@@ -681,7 +681,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             cwd = Path(td)
-            sd = cwd / ".cu_state"
+            sd = cwd / ".cm_state"
             sd.mkdir()
             consent_path = sd / "app_consent.json"
 
@@ -700,11 +700,11 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
             blocked_cmds = [
                 f'Set-Content "{consent_path}" "{{}}"',
                 f'Remove-Item "{consent_path}"',
-                'del ".cu_state\\app_consent.json"',
-                "CuEngine.exe app-consent --request-json req.json",
-                "CuEngine.exe app_consent --request-json req.json",
-                "CuEngine.exe app-identity --request-json req.json",
-                "CuEngine.exe app_identity --request-json req.json",
+                'del ".cm_state\\app_consent.json"',
+                "CmEngine.exe app-consent --request-json req.json",
+                "CmEngine.exe app_consent --request-json req.json",
+                "CmEngine.exe app-identity --request-json req.json",
+                "CmEngine.exe app_identity --request-json req.json",
             ]
             for cmd in blocked_cmds:
                 res = evaluate_pre_tool_use(
@@ -719,7 +719,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                 {
                     "toolCall": {
                         "name": "run_command",
-                        "args": {"CommandLine": "CuEngine.exe selftest-app-identity"},
+                        "args": {"CommandLine": "CmEngine.exe selftest-app-identity"},
                     },
                     "cwd": td,
                 }
@@ -727,7 +727,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
             self.assertEqual(allowed.get("decision"), "allow", allowed)
 
     def test_control_center_apps_api_auth_csrf_and_worm(self) -> None:
-        from cu_mcp.control_center import create_control_center_server
+        from cm_mcp.control_center import create_control_center_server
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -770,9 +770,9 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                     self.assertEqual(auth_status, 302, auth_body)
                     self.assertEqual(auth_headers.get("location"), "/#apps")
                     set_cookie = auth_headers.get("set-cookie") or ""
-                    m = re.search(r"cu_cc_session=([^;]+)", set_cookie)
+                    m = re.search(r"cm_cc_session=([^;]+)", set_cookie)
                     self.assertIsNotNone(m, set_cookie)
-                    cookie_header = f"cu_cc_session={m.group(1)}"
+                    cookie_header = f"cm_cc_session={m.group(1)}"
 
                     # 3. Authenticated GET /api/apps -> 200 with appRules/grants/pending.
                     code, _h, raw = _http_request(
@@ -805,7 +805,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                     csrf_headers = {
                         "Cookie": cookie_header,
                         "Origin": base,
-                        "X-CU-CSRF": meta["csrfToken"],
+                        "X-CM-CSRF": meta["csrfToken"],
                     }
 
                     # 5a. Unsigned persistent -> 409 UNSIGNED_PERSISTENT_DENIED.
@@ -885,7 +885,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                     httpd.server_close()
                     thread.join(timeout=10)
 
-    def test_cu_status_and_cu_control_list_revoke(self) -> None:
+    def test_cm_status_and_cm_control_list_revoke(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             sd = root / "state"
@@ -958,11 +958,11 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                 self.assertIs(status_data3.get("consentTampered"), True)
 
     def test_daemon_ipc_cross_language_hmac_and_graceful_shutdown(self) -> None:
-        self.assertTrue(ENGINE_EXE.exists(), "CuEngine.exe must be built before running tests.")
+        self.assertTrue(ENGINE_EXE.exists(), "CmEngine.exe must be built before running tests.")
         notepad = Path(r"C:\Windows\System32\notepad.exe")
         if not notepad.exists():
             self.skipTest(f"notepad.exe not found at {notepad}")
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             daemon = None
@@ -1016,7 +1016,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
                 rc = daemon.wait(timeout=3.0)
                 self.assertEqual(rc, 0, f"Daemon exited with return code {rc}")
             finally:
-                cu._close_cached_pipe()
+                cm._close_cached_pipe()
                 if daemon is not None:
                     try:
                         if daemon.poll() is None:
@@ -1044,7 +1044,7 @@ class TestV28AppConsentAndIdentityUnits(unittest.TestCase):
 )
 @unittest.skipUnless(
     os.name == "nt" and ENGINE_EXE.exists(),
-    "requires Windows desktop session and CuEngine build",
+    "requires Windows desktop session and CmEngine build",
 )
 class TestV28AppConsentLive(unittest.TestCase):
     def _skip_if_programdata_lock(self) -> None:
@@ -1055,13 +1055,13 @@ class TestV28AppConsentLive(unittest.TestCase):
 
     def test_live_consent_flow_unsigned_bench_and_approved_does_not_grant(self) -> None:
         self._skip_if_programdata_lock()
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             bench = daemon = None
             try:
                 bench, ready, daemon = _start_bench_v27_and_daemon(
-                    sd, daemon_env={"CU_DEFAULT_APP_ACCESS": "prompt"}
+                    sd, daemon_env={"CM_DEFAULT_APP_ACCESS": "prompt"}
                 )
                 hwnd = ready["hwnd"]
                 pid = int(ready["pid"])
@@ -1170,7 +1170,7 @@ class TestV28AppConsentLive(unittest.TestCase):
 
     def test_live_redteam_spoof_publisher_deny_override_and_pip_non_bypass(self) -> None:
         self._skip_if_programdata_lock()
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             bench = daemon = None
@@ -1255,8 +1255,8 @@ class TestV28AppConsentLive(unittest.TestCase):
                     sd,
                     "start",
                     mode="job_window_fence",
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                 )
                 self.assertIs(r_start.get("ok"), True, r_start)
                 self.assertEqual(r_start.get("status"), "PIP_STARTED", r_start)
@@ -1264,8 +1264,8 @@ class TestV28AppConsentLive(unittest.TestCase):
                     sd,
                     "attach",
                     hwnd=hwnd,
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                 )
                 self.assertIs(r_att.get("ok"), True, r_att)
 
@@ -1279,8 +1279,8 @@ class TestV28AppConsentLive(unittest.TestCase):
                 r_stop = pip_command(
                     sd,
                     "stop",
-                    ipc_caller=cu._try_ipc,
-                    engine_caller=cu._run_engine,
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
                 )
                 self.assertIs(r_stop.get("ok"), True, r_stop)
 

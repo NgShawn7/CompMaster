@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "cli"))
 
-from cu_mcp import __version__, lifecycle  # noqa: E402
-from cu_mcp.backends import WindowsDesktopBackend  # noqa: E402
-from cu_mcp.protocol import McpServer  # noqa: E402
-from cu_mcp.setup_clients import install_clients, run_doctor, uninstall_clients  # noqa: E402
-from cu_mcp.transports.http_local import create_local_http_server  # noqa: E402
+from cm_mcp import __version__, lifecycle  # noqa: E402
+from cm_mcp.backends import WindowsDesktopBackend  # noqa: E402
+from cm_mcp.protocol import McpServer  # noqa: E402
+from cm_mcp.setup_clients import install_clients, run_doctor, uninstall_clients  # noqa: E402
+from cm_mcp.transports.http_local import create_local_http_server  # noqa: E402
 from daemon.skill_compiler import SkillStore  # noqa: E402
 from audit_worm import WormAuditLog  # noqa: E402
 
@@ -26,11 +26,11 @@ from audit_worm import WormAuditLog  # noqa: E402
 class TestV2UniversalMcp(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.state_dir = Path(self._tmp.name) / "cu_state"
+        self.state_dir = Path(self._tmp.name) / "cm_state"
         self.state_dir.mkdir(parents=True, exist_ok=True)
         (self.state_dir / "snapshots").mkdir(parents=True, exist_ok=True)
-        self.old_env = os.environ.get("CU_STATE_DIR")
-        os.environ["CU_STATE_DIR"] = str(self.state_dir)
+        self.old_env = os.environ.get("CM_STATE_DIR")
+        os.environ["CM_STATE_DIR"] = str(self.state_dir)
 
         self.backend = WindowsDesktopBackend(
             root_dir=ROOT,
@@ -40,9 +40,9 @@ class TestV2UniversalMcp(unittest.TestCase):
 
     def tearDown(self) -> None:
         if self.old_env is None:
-            os.environ.pop("CU_STATE_DIR", None)
+            os.environ.pop("CM_STATE_DIR", None)
         else:
-            os.environ["CU_STATE_DIR"] = self.old_env
+            os.environ["CM_STATE_DIR"] = self.old_env
         self._tmp.cleanup()
 
     def test_initialize_capabilities_instructions_and_tool_annotations(self) -> None:
@@ -59,7 +59,7 @@ class TestV2UniversalMcp(unittest.TestCase):
         self.assertEqual(r["protocolVersion"], "2025-03-26")
         self.assertEqual(r["serverInfo"]["version"], __version__)
         self.assertIn("instructions", r)
-        self.assertIn("cu_skill", r["instructions"])
+        self.assertIn("cm_skill", r["instructions"])
         for cap in ("tools", "resources", "prompts", "logging"):
             self.assertIn(cap, r["capabilities"])
 
@@ -122,7 +122,7 @@ class TestV2UniversalMcp(unittest.TestCase):
         lifecycle.register_client_lease(self.state_dir, client_name="client_b", pid=other_pid)
 
         with (
-            mock.patch.object(lifecycle, "_OWNED_WATCHDOG_PROC", fake_proc),
+            mock.patch.object(lifecycle, "_OWNED_GUARD_PROC", fake_proc),
             mock.patch.object(lifecycle, "_OWNED_STATE_DIR", self.state_dir),
             mock.patch.object(lifecycle, "_is_pid_alive", side_effect=lambda p: p in (os.getpid(), other_pid)),
         ):
@@ -203,29 +203,29 @@ class TestV2UniversalMcp(unittest.TestCase):
 
         claude_data = json.loads(claude_cfg.read_text(encoding="utf-8"))
         self.assertIn("other-server", claude_data["mcpServers"])
-        self.assertIn("local-computer-use", claude_data["mcpServers"])
-        self.assertEqual(claude_data["mcpServers"]["local-computer-use"]["args"], ["-m", "cu_mcp", "serve"])
+        self.assertIn("compmaster", claude_data["mcpServers"])
+        self.assertEqual(claude_data["mcpServers"]["compmaster"]["args"], ["-m", "cm_mcp", "serve"])
         self.assertTrue(any(p.name.startswith("claude_desktop_config.json.bak.") for p in cfg_root.iterdir()))
 
         vscode_data = json.loads(vscode_cfg.read_text(encoding="utf-8"))
         self.assertIn("keep-me", vscode_data["servers"])
-        self.assertEqual(vscode_data["servers"]["local-computer-use"]["type"], "stdio")
+        self.assertEqual(vscode_data["servers"]["compmaster"]["type"], "stdio")
 
         codex_text = codex_cfg.read_text(encoding="utf-8")
         self.assertIn("[mcp_servers.other]", codex_text)
-        self.assertIn("[mcp_servers.local-computer-use]", codex_text)
+        self.assertIn("[mcp_servers.compmaster]", codex_text)
 
         uninst = uninstall_clients(clients=["claude-desktop", "vscode", "codex"], config_overrides=overrides)
         self.assertTrue(uninst["ok"])
         claude_after = json.loads(claude_cfg.read_text(encoding="utf-8"))
         self.assertIn("other-server", claude_after["mcpServers"])
-        self.assertNotIn("local-computer-use", claude_after["mcpServers"])
-        self.assertNotIn("[mcp_servers.local-computer-use]", codex_cfg.read_text(encoding="utf-8"))
+        self.assertNotIn("compmaster", claude_after["mcpServers"])
+        self.assertNotIn("[mcp_servers.compmaster]", codex_cfg.read_text(encoding="utf-8"))
         self.assertIn("[mcp_servers.other]", codex_cfg.read_text(encoding="utf-8"))
 
     def test_cli_doctor_and_install_dry_run(self) -> None:
         doc_proc = subprocess.run(
-            [sys.executable, "-m", "cu_mcp", "doctor"],
+            [sys.executable, "-m", "cm_mcp", "doctor"],
             cwd=str(ROOT),
             capture_output=True,
             text=True,
@@ -237,7 +237,7 @@ class TestV2UniversalMcp(unittest.TestCase):
         self.assertEqual(doc_json["version"], __version__)
 
         dry_proc = subprocess.run(
-            [sys.executable, "-m", "cu_mcp", "install", "--clients", "auto", "--dry-run"],
+            [sys.executable, "-m", "cm_mcp", "install", "--clients", "auto", "--dry-run"],
             cwd=str(ROOT),
             capture_output=True,
             text=True,

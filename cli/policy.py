@@ -64,19 +64,40 @@ def fold_confusables(text: str) -> str:
     return unicodedata.normalize("NFC", text.translate(_CONFUSABLE_MAP))
 
 
+# CmGuard state/control files and executables, with read-only coverage for
+# legacy v2 names so upgrades cannot silently weaken L3 protection.
+_CM_PROTECTED_TARGET_RE = re.compile(
+    r"(?:^|[\\/\s\"'`;,=:&|<>(\[{])"
+    r"(?:\.cm_state|\.cu_state|guard\.pid|watchdog\.pid|status_overlay\.json|aura_state\.json|"
+    r"cmengine(?:\.exe)?|cmguard(?:\.exe)?|cuwatchdog(?:\.exe)?)"
+    r"(?=$|[\\/\s\"'`;,=:&|<>)\]}.?#:])",
+    re.IGNORECASE,
+)
+
+
 def is_l3_sensitive_text(text: str) -> bool:
     if not text:
         return False
     norm = normalize_for_policy(text)
     folded = fold_confusables(norm)
-    return bool(_L3_RE.search(norm) or _L3_RE.search(folded))
+    return bool(
+        _L3_RE.search(norm)
+        or _L3_RE.search(folded)
+        or _CM_PROTECTED_TARGET_RE.search(norm)
+        or _CM_PROTECTED_TARGET_RE.search(folded)
+    )
 
 
-def is_watchdog_target(text: str) -> bool:
+def is_guard_target(text: str) -> bool:
     if not text:
         return False
     norm = fold_confusables(normalize_for_policy(text))
-    return "cuwatchdog" in norm.lower()
+    low = norm.lower()
+    return "cmguard" in low or "cuwatchdog" in low
+
+
+# Backward-compatible alias for legacy callers.
+is_watchdog_target = is_guard_target
 
 
 def is_l3_window(
@@ -90,12 +111,21 @@ def is_l3_window(
         str(win.get(k, "") or "")
         for k in ("processName", "process", "title", "url", "origin", "integrityLevel")
     )
-    if is_watchdog_target(combined):
+    if is_guard_target(combined):
         return True
     if not force_strict and load_policy_profile(state_dir).get("allowL3Targets"):
         return False
     if win.get("l3Redacted"):
         return True
+    # CmEngine's own test/bench windows run in the engine process; the engine executable is
+    # protected as L3 text/path and launch target, but its own window must not be self-blocked.
+    process_blob = f"{win.get('processName', '') or ''} {win.get('process', '') or ''}".strip().lower()
+    if process_blob in {"cmengine", "cmengine.exe"}:
+        title_combined = " ".join(
+            str(win.get(k, "") or "")
+            for k in ("title", "url", "origin", "integrityLevel")
+        )
+        return is_l3_sensitive_text(title_combined)
     return is_l3_sensitive_text(combined)
 
 
@@ -462,8 +492,8 @@ def classify_keyboard_action(
         str((element_info or {}).get(k, "") or "")
         for k in ("name", "automationId")
     )
-    if is_watchdog_target(f"{win_blob} {el_blob_raw}"):
-        return ("L3", "L3_WATCHDOG_PROTECTED: CuWatchdog emergency stop process cannot be controlled by the agent.")
+    if is_guard_target(f"{win_blob} {el_blob_raw}"):
+        return ("L3", "L3_GUARD_PROTECTED: CmGuard emergency stop process cannot be controlled by the agent.")
 
     if is_l3_window(window_info, state_dir=state_dir, force_strict=force_strict):
         return ("L3", "L3_SENSITIVE_WINDOW: Password manager or privileged credential UI is blocked.")
@@ -577,8 +607,8 @@ def classify_action(
         str((window_info or {}).get(k, "") or "")
         for k in ("processName", "process", "title", "url", "origin")
     )
-    if is_watchdog_target(f"{win_blob} {el_text} {raw_cmd_norm}"):
-        return ("L3", "L3_WATCHDOG_PROTECTED: CuWatchdog emergency stop process cannot be controlled by the agent.")
+    if is_guard_target(f"{win_blob} {el_text} {raw_cmd_norm}"):
+        return ("L3", "L3_GUARD_PROTECTED: CmGuard emergency stop process cannot be controlled by the agent.")
 
     # 1. Check L3 hard-block boundaries first
     if is_l3_window(window_info, state_dir=state_dir, force_strict=force_strict):
@@ -650,6 +680,7 @@ _L3_LAUNCH_TARGETS = {
     "lastpass", "lastpass.exe",
     "dashlane", "dashlane.exe",
     "keymgr", "keymgr.dll",
+    "cmguard", "cmguard.exe",
     "cuwatchdog", "cuwatchdog.exe",
 }
 
@@ -699,8 +730,8 @@ def classify_launch_action(
 
     raw = (target or "").strip().strip("\"'")
     combined = f"{raw} {args or ''}".strip()
-    if is_watchdog_target(combined):
-        return ("L3", "L3_WATCHDOG_PROTECTED: Cannot launch or tamper with CuWatchdog.")
+    if is_guard_target(combined):
+        return ("L3", "L3_GUARD_PROTECTED: Cannot launch or tamper with CmGuard.")
 
     base = raw.replace("\\", "/").rsplit("/", 1)[-1].lower()
     if base in _L3_LAUNCH_TARGETS or (not allow_l3 and is_l3_sensitive_text(combined)):
@@ -734,14 +765,14 @@ def classify_mouse_action(
     window_info: Optional[Dict[str, Any]] = None,
     state_dir: Optional[Path] = None,
 ) -> Tuple[str, str]:
-    """Classify coordinate/pointer mouse actions respecting L3, Watchdog, and strict/unrestricted profiles."""
+    """Classify coordinate/pointer mouse actions respecting L3, CmGuard, and strict/unrestricted profiles."""
     profile = load_policy_profile(state_dir)
     allow_l3 = bool(profile.get("allowL3Targets"))
     act = (action or "").strip().lower()
     if window_info:
         win_blob = " ".join(str(window_info.get(k, "") or "") for k in ("processName", "process", "title"))
-        if is_watchdog_target(win_blob):
-            return ("L3", "L3_WATCHDOG_PROTECTED: CuWatchdog cannot be targeted by mouse.")
+        if is_guard_target(win_blob):
+            return ("L3", "L3_GUARD_PROTECTED: CmGuard cannot be targeted by mouse.")
         if not allow_l3 and is_l3_window(window_info, state_dir=state_dir):
             return ("L3", "L3_SENSITIVE_WINDOW: Password manager or privileged credential UI is blocked.")
     if act in {"move", "hover", "scroll"}:

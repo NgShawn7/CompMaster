@@ -20,16 +20,16 @@ for _p in (str(ROOT_DIR), str(CLI_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 from audit_worm import WormAuditLog  # noqa: E402
-from cu_mcp.backends import windows as win_backend  # noqa: E402
+from cm_mcp.backends import windows as win_backend  # noqa: E402
 from daemon.skill_compiler.trace_recorder import TraceRecorder  # noqa: E402
 from daemon.tier1_browser.aria_normalizer import normalize_cdp_snapshot  # noqa: E402
 from daemon.tier1_browser.human_takeover import detect_human_takeover  # noqa: E402
 from policy import classify_action, strip_password_values  # noqa: E402
 from policy_profile import write_local_policy_profile  # noqa: E402
 
-ENGINE_EXE = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 SECRET = "SuperSecret#2026!"
 
 
@@ -125,8 +125,8 @@ class TestPasswordPrivacyUnits(unittest.TestCase):
             sd = Path(td)
             snap = _write_latest(sd, [_element("e1", "Access Code", "BenchSecretInput", control_type="Edit", patterns=["value"], is_password=True, value_preview=SECRET)])
             snap["elements"][0]["value"] = SECRET
-            with mock.patch.object(cu, "load_policy_profile", return_value={"allowL3Targets": True}):
-                rendered = cu.save_snapshot_and_render(sd, snap)
+            with mock.patch.object(cm, "load_policy_profile", return_value={"allowL3Targets": True}):
+                rendered = cm.save_snapshot_and_render(sd, snap)
             latest_path = sd / "snapshots" / "latest.json"
             latest_text = latest_path.read_text(encoding="utf-8")
             latest = json.loads(latest_text)
@@ -191,8 +191,8 @@ class TestActDryRunAndBackgroundUnits(unittest.TestCase):
             # L1 set_value + submit: dry_run must not execute Enter or IPC.
             _write_latest(sd, [_element("e1", "Name", "NameInput", control_type="Edit", patterns=["value"])])
             before = latest.read_text(encoding="utf-8")
-            with mock.patch.object(cu, "_try_ipc", side_effect=AssertionError("dry_run must not send IPC")), mock.patch.object(
-                cu, "_execute_key_action", side_effect=AssertionError("dry_run must not press Enter")
+            with mock.patch.object(cm, "_try_ipc", side_effect=AssertionError("dry_run must not send IPC")), mock.patch.object(
+                cm, "_execute_key_action", side_effect=AssertionError("dry_run must not press Enter")
             ):
                 out, err = backend.act(
                     {"ref": "e1", "action": "set_value", "val": "Hello", "submit": True, "dry_run": True}
@@ -210,7 +210,7 @@ class TestActDryRunAndBackgroundUnits(unittest.TestCase):
             # L2 dry_run reports approval requirement without executing.
             _write_latest(sd, [_element("e1", "Delete Account", "DeleteBtn", control_type="Button", patterns=["invoke"])])
             before = latest.read_text(encoding="utf-8")
-            with mock.patch.object(cu, "_try_ipc", side_effect=AssertionError("dry_run must not send IPC")):
+            with mock.patch.object(cm, "_try_ipc", side_effect=AssertionError("dry_run must not send IPC")):
                 out, err = backend.act({"ref": "e1", "action": "invoke", "dry_run": True})
             self.assertFalse(err)
             self.assertEqual(out.get("status"), "DRY_RUN")
@@ -224,7 +224,7 @@ class TestActDryRunAndBackgroundUnits(unittest.TestCase):
                 [_element("e1", "Button", "Btn", control_type="Button", patterns=["invoke"])],
                 window=_desktop_window("1Password Vault"),
             )
-            with mock.patch.object(cu, "_try_ipc", side_effect=AssertionError("dry_run must not send IPC")):
+            with mock.patch.object(cm, "_try_ipc", side_effect=AssertionError("dry_run must not send IPC")):
                 out, err = backend.act({"ref": "e1", "action": "click", "dry_run": True})
             self.assertTrue(err)
             self.assertEqual(out.get("status"), "DENIED_L3")
@@ -235,14 +235,14 @@ class TestActDryRunAndBackgroundUnits(unittest.TestCase):
             backend = _backend(sd)
 
             _write_latest(sd, [_element("v1", "OK", control_type="VisionButton", patterns=["invoke"], source="vision")])
-            with mock.patch.object(cu, "_try_ipc", side_effect=AssertionError("vision background_only must not send IPC")):
+            with mock.patch.object(cm, "_try_ipc", side_effect=AssertionError("vision background_only must not send IPC")):
                 out, err = backend.act({"ref": "v1", "action": "click", "background_only": True})
             self.assertTrue(err)
             self.assertEqual(out.get("status"), "NEEDS_FOREGROUND")
 
             _write_latest(sd, [_element("e1", "Name", "NameInput", control_type="Edit", patterns=["value"])])
             with mock.patch.object(
-                cu, "_execute_single_action", side_effect=AssertionError("background_only submit must be rejected before execution")
+                cm, "_execute_single_action", side_effect=AssertionError("background_only submit must be rejected before execution")
             ):
                 out, err = backend.act(
                     {"ref": "e1", "action": "set_value", "val": "Hello", "submit": True, "background_only": True}
@@ -256,7 +256,7 @@ class TestActDryRunAndBackgroundUnits(unittest.TestCase):
             backend = _backend(sd)
 
             _write_latest(sd, [_element("v1", "OK", control_type="VisionButton", patterns=["invoke"], source="vision")])
-            with mock.patch.object(cu, "_try_ipc", side_effect=AssertionError("vision scroll must not send IPC")):
+            with mock.patch.object(cm, "_try_ipc", side_effect=AssertionError("vision scroll must not send IPC")):
                 out, err = backend.act({"ref": "v1", "action": "scroll", "val": "down"})
             self.assertTrue(err)
             self.assertEqual(out.get("status"), "UNSUPPORTED_ACTION")
@@ -264,14 +264,14 @@ class TestActDryRunAndBackgroundUnits(unittest.TestCase):
             browser_win = _desktop_window("Browser")
             browser_win.update({"source": "browser", "hwnd": "tab:1", "pid": 0, "processName": "chrome.exe"})
             _write_latest(sd, [_element("e1", "Link", "L1", patterns=["invoke"])], window=browser_win)
-            with mock.patch.object(cu, "_try_browser_ipc", side_effect=AssertionError("browser scroll must not send IPC")):
+            with mock.patch.object(cm, "_try_browser_ipc", side_effect=AssertionError("browser scroll must not send IPC")):
                 out, err = backend.act({"ref": "e1", "action": "scroll", "val": "down"})
             self.assertTrue(err)
             self.assertEqual(out.get("status"), "UNSUPPORTED_ACTION")
 
             level, _reason = classify_action(_desktop_window(), _element("e1", "List", "List", control_type="List", patterns=["scroll"]), "scroll", "down")
             self.assertIn(level, {"L0", "L1"})
-            guard_src = (ROOT_DIR / "engine" / "CuEngine" / "PolicyGuard.cs").read_text(encoding="utf-8")
+            guard_src = (ROOT_DIR / "engine" / "CmEngine" / "PolicyGuard.cs").read_text(encoding="utf-8")
             self.assertRegex(
                 guard_src,
                 r'if \(act is [^\)]*"scroll"[^\)]*\)\s*\{\s*return \("L0", "L0_READ_ONLY"\);',
@@ -309,7 +309,7 @@ def _start_bench_and_daemon(state_dir: Path):
         daemon.wait(timeout=5)
         bench.kill()
         bench.wait(timeout=5)
-        raise RuntimeError(f"CuEngine daemon failed to start: {daemon_line}")
+        raise RuntimeError(f"CmEngine daemon failed to start: {daemon_line}")
     return bench, ready, daemon
 
 
@@ -353,11 +353,11 @@ def _stop_bench_and_daemon(bench, daemon) -> None:
 
 
 def _refresh_snapshot(state_dir: Path, hwnd: str) -> dict:
-    env = cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
+    env = cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd})
     if not env or not env.get("ok"):
         raise AssertionError(f"snapshot failed: {env}")
     snap = json.loads(env["resultJson"])
-    cu.save_snapshot_and_render(state_dir, snap)
+    cm.save_snapshot_and_render(state_dir, snap)
     return snap
 
 
@@ -380,11 +380,11 @@ def _foreground_hwnd() -> int:
 
 @unittest.skipUnless(
     os.name == "nt" and ENGINE_EXE.exists() and os.environ.get("GITHUB_ACTIONS", "").lower() != "true",
-    "requires Windows desktop session and CuEngine build",
+    "requires Windows desktop session and CmEngine build",
 )
 class TestBackgroundPrivacyLive(unittest.TestCase):
     def test_live_bench_password_redaction_cached_and_uncached(self) -> None:
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             bench = daemon = None
@@ -398,7 +398,7 @@ class TestBackgroundPrivacyLive(unittest.TestCase):
                         payload = {"hwnd": hwnd}
                         if uncached:
                             payload["uncached"] = True
-                        env = cu._try_ipc(sd, "snapshot", payload)
+                        env = cm._try_ipc(sd, "snapshot", payload)
                         self.assertTrue(env and env.get("ok"), env)
                         result_text = env.get("resultJson") or ""
                         self.assertNotIn(SECRET, result_text)
@@ -408,7 +408,7 @@ class TestBackgroundPrivacyLive(unittest.TestCase):
                         self.assertEqual(secret_el.get("valuePreview", ""), "")
                         self.assertEqual(secret_el.get("value", ""), "")
 
-                        rendered = cu.save_snapshot_and_render(sd, snap)
+                        rendered = cm.save_snapshot_and_render(sd, snap)
                         self.assertNotIn(SECRET, rendered)
                         latest_text = (sd / "snapshots" / "latest.json").read_text(encoding="utf-8")
                         self.assertNotIn(SECRET, latest_text)
@@ -420,11 +420,11 @@ class TestBackgroundPrivacyLive(unittest.TestCase):
                         for yml in (sd / "snapshots").glob("s*.yml"):
                             self.assertNotIn(SECRET, yml.read_text(encoding="utf-8"))
             finally:
-                cu._close_cached_pipe()
+                cm._close_cached_pipe()
                 _stop_bench_and_daemon(bench, daemon)
 
     def test_live_scroll_directions_boundary_and_zero_cursor_movement(self) -> None:
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             bench = daemon = None
@@ -466,11 +466,11 @@ class TestBackgroundPrivacyLive(unittest.TestCase):
                 self.assertIn("boundary", str(final_out.get("detail") or "").lower())
                 self.assertEqual(_cursor_pos(), cursor_before)
             finally:
-                cu._close_cached_pipe()
+                cm._close_cached_pipe()
                 _stop_bench_and_daemon(bench, daemon)
 
     def test_live_background_only_click_and_right_click(self) -> None:
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)
             bench = daemon = None
@@ -513,7 +513,7 @@ class TestBackgroundPrivacyLive(unittest.TestCase):
                 self.assertEqual(out.get("status"), "NEEDS_FOREGROUND")
                 self.assertEqual(_foreground_hwnd(), fg_before)
             finally:
-                cu._close_cached_pipe()
+                cm._close_cached_pipe()
                 _stop_bench_and_daemon(bench, daemon)
 
 

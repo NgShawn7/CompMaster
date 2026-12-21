@@ -23,10 +23,10 @@ if str(ROOT_DIR) not in sys.path:
 if str(CLI_DIR) not in sys.path:
     sys.path.insert(0, str(CLI_DIR))
 
-import cu  # noqa: E402
-from cu_mcp.backends import windows as win_backend  # noqa: E402
+from cli import cm  # noqa: E402
+from cm_mcp.backends import windows as win_backend  # noqa: E402
 
-ENGINE_EXE = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
 
 def _make_snapshot(hwnd: str, elements: list) -> dict:
@@ -81,12 +81,12 @@ class TestPostStateReuseAndDiff(unittest.TestCase):
             )
             # Simulate the post snapshot already having been written to latest.json.
             (snap_dir / "latest.json").write_text(json.dumps(cur), encoding="utf-8")
-            rendered = cu.save_snapshot_and_render(state_dir, cur, diff_only=True, prev_snapshot=prev)
+            rendered = cm.save_snapshot_and_render(state_dir, cur, diff_only=True, prev_snapshot=prev)
             self.assertIn("Cancel", rendered)
             self.assertNotIn("no structural element changes", rendered)
 
             # Without the explicit baseline, latest == cur and diff is empty.
-            rendered_same = cu.save_snapshot_and_render(state_dir, cur, diff_only=True)
+            rendered_same = cm.save_snapshot_and_render(state_dir, cur, diff_only=True)
             self.assertIn("no structural element changes", rendered_same)
 
     def test_attach_post_state_reuse_guards(self) -> None:
@@ -105,8 +105,8 @@ class TestPostStateReuseAndDiff(unittest.TestCase):
             }
             post = {"window": dict(win), "elements": []}
             prev = {"window": {}}
-            with mock.patch.object(cu, "finalize_post_action_snapshot", return_value="REUSED") as fin, mock.patch.object(
-                cu, "capture_post_action_state", return_value="CAPTURED"
+            with mock.patch.object(cm, "finalize_post_action_snapshot", return_value="REUSED") as fin, mock.patch.object(
+                cm, "capture_post_action_state", return_value="CAPTURED"
             ) as cap:
                 # Normal reuse
                 out = win_backend.WindowsDesktopBackend._attach_post_state(
@@ -195,18 +195,18 @@ class TestPostStateReuseAndDiff(unittest.TestCase):
             state_dir = Path(td)
             res = {"ok": True, "status": "CHANGED"}
             post = {"window": {"hwnd": "0x001", "pid": 1, "processName": "notepad.exe", "source": "desktop"}, "elements": []}
-            with mock.patch.object(cu, "finalize_post_action_snapshot", return_value=None), mock.patch.object(
-                cu, "validate_pip_window_py", return_value=(False, "PIP_ISOLATION_VIOLATION", "outside fence")
-            ), mock.patch.object(cu, "save_snapshot_and_render") as save_mock:
+            with mock.patch.object(cm, "finalize_post_action_snapshot", return_value=None), mock.patch.object(
+                cm, "validate_pip_window_py", return_value=(False, "PIP_ISOLATION_VIOLATION", "outside fence")
+            ), mock.patch.object(cm, "save_snapshot_and_render") as save_mock:
                 out = win_backend.WindowsDesktopBackend._attach_post_state(
                     res, state_dir, post_snapshot=post
                 )
                 self.assertIs(out, res)
                 save_mock.assert_not_called()
 
-            with mock.patch.object(cu, "finalize_post_action_snapshot", return_value=None), mock.patch.object(
-                cu, "validate_pip_window_py", return_value=(True, "OK", "")
-            ), mock.patch.object(cu, "save_snapshot_and_render", return_value="SAVED") as save_mock:
+            with mock.patch.object(cm, "finalize_post_action_snapshot", return_value=None), mock.patch.object(
+                cm, "validate_pip_window_py", return_value=(True, "OK", "")
+            ), mock.patch.object(cm, "save_snapshot_and_render", return_value="SAVED") as save_mock:
                 out = win_backend.WindowsDesktopBackend._attach_post_state(
                     res, state_dir, post_snapshot=post
                 )
@@ -227,8 +227,8 @@ class TestPersistentPipeCache(unittest.TestCase):
             state_dir = Path(td)
             fake = _FakeKernel()
             state_key = str(state_dir.resolve()).lower()
-            pipe_name = cu._pipe_name_for_state_dir(state_dir)
-            cu._PIPE_CACHE = {
+            pipe_name = cm._pipe_name_for_state_dir(state_dir)
+            cm._PIPE_CACHE = {
                 "kernel32": fake,
                 "handle": 111,
                 "state_key": state_key,
@@ -237,28 +237,28 @@ class TestPersistentPipeCache(unittest.TestCase):
                 "buffer": b"",
             }
             try:
-                with mock.patch.object(cu, "_get_pipe_kernel32", return_value=fake), mock.patch.object(
-                    cu, "_pipe_exchange", return_value=({"ok": True}, b"", True)
-                ) as exchange, mock.patch.object(cu, "_open_pipe_handle") as open_handle, mock.patch.dict(
-                    os.environ, {"CU_IPC_PERSISTENT": "1"}
+                with mock.patch.object(cm, "_get_pipe_kernel32", return_value=fake), mock.patch.object(
+                    cm, "_pipe_exchange", return_value=({"ok": True}, b"", True)
+                ) as exchange, mock.patch.object(cm, "_open_pipe_handle") as open_handle, mock.patch.dict(
+                    os.environ, {"CM_IPC_PERSISTENT": "1"}
                 ):
-                    resp = cu._try_named_pipe_ipc({"id": "1"}, expected_pid=42, state_dir=state_dir)
+                    resp = cm._try_named_pipe_ipc({"id": "1"}, expected_pid=42, state_dir=state_dir)
                     self.assertEqual(resp, {"ok": True})
                     exchange.assert_called_once()
                     self.assertEqual(exchange.call_args.args[1], 111)
                     open_handle.assert_not_called()
-                    self.assertIsNotNone(cu._PIPE_CACHE)
-                    self.assertEqual(cu._PIPE_CACHE["handle"], 111)
+                    self.assertIsNotNone(cm._PIPE_CACHE)
+                    self.assertEqual(cm._PIPE_CACHE["handle"], 111)
 
                     # A different expected PID invalidates the cache. With no fresh
                     # pipe available the old handle is closed and None is returned.
-                    open_handle.return_value = cu._INVALID_HANDLE_VALUE
-                    resp2 = cu._try_named_pipe_ipc({"id": "2"}, expected_pid=43, state_dir=state_dir)
+                    open_handle.return_value = cm._INVALID_HANDLE_VALUE
+                    resp2 = cm._try_named_pipe_ipc({"id": "2"}, expected_pid=43, state_dir=state_dir)
                     self.assertIsNone(resp2)
                     self.assertIn(111, fake.closed)
-                    self.assertIsNone(cu._PIPE_CACHE)
+                    self.assertIsNone(cm._PIPE_CACHE)
             finally:
-                cu._PIPE_CACHE = None
+                cm._PIPE_CACHE = None
 
 
 class TestWaitForIdleBatchStep(unittest.TestCase):
@@ -284,11 +284,11 @@ class TestWaitForIdleBatchStep(unittest.TestCase):
 
             args = argparse.Namespace(file=str(steps_file), approved=False)
             buf = io.StringIO()
-            with mock.patch.dict(os.environ, {"CU_STATE_DIR": str(state_dir)}), mock.patch.object(
-                cu, "_try_ipc", side_effect=fake_try_ipc
+            with mock.patch.dict(os.environ, {"CM_STATE_DIR": str(state_dir)}), mock.patch.object(
+                cm, "_try_ipc", side_effect=fake_try_ipc
             ):
                 with contextlib.redirect_stdout(buf):
-                    rc = cu.cmd_batch(args)
+                    rc = cm.cmd_batch(args)
             self.assertEqual(rc, 0)
             self.assertTrue(captured)
             command, payload = captured[0]
@@ -329,7 +329,7 @@ def _start_wpf_and_daemon(state_dir: Path):
         daemon_proc.wait(timeout=5)
         app_proc.kill()
         app_proc.wait(timeout=5)
-        raise RuntimeError(f"CuEngine daemon failed to start: {daemon_line}")
+        raise RuntimeError(f"CmEngine daemon failed to start: {daemon_line}")
     return app_proc, ready, daemon_proc, daemon_info
 
 
@@ -374,13 +374,13 @@ def _stop_wpf_and_daemon(app_proc, daemon_proc) -> None:
 
 @unittest.skipUnless(
     os.name == "nt" and ENGINE_EXE.exists() and os.environ.get("GITHUB_ACTIONS", "").lower() != "true",
-    "requires Windows desktop session and CuEngine build",
+    "requires Windows desktop session and CmEngine build",
 )
 class TestLivePersistentPipe(unittest.TestCase):
     def test_persistent_pipe_reuse_profile_and_wait_for_idle(self) -> None:
-        cu._close_cached_pipe()
-        old_persist = os.environ.get("CU_IPC_PERSISTENT")
-        os.environ["CU_IPC_PERSISTENT"] = "1"
+        cm._close_cached_pipe()
+        old_persist = os.environ.get("CM_IPC_PERSISTENT")
+        os.environ["CM_IPC_PERSISTENT"] = "1"
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
             app_proc = daemon_proc = None
@@ -388,23 +388,23 @@ class TestLivePersistentPipe(unittest.TestCase):
                 app_proc, ready, daemon_proc, _info = _start_wpf_and_daemon(state_dir)
                 hwnd = ready["hwnd"]
 
-                r1 = cu._try_ipc(state_dir, "ping", {})
+                r1 = cm._try_ipc(state_dir, "ping", {})
                 self.assertTrue(r1 and r1.get("ok"), r1)
-                conn = cu._PIPE_CACHE
+                conn = cm._PIPE_CACHE
                 self.assertIsNotNone(conn)
                 handle = conn["handle"]
 
-                r2 = cu._try_ipc(state_dir, "ping", {})
+                r2 = cm._try_ipc(state_dir, "ping", {})
                 self.assertTrue(r2 and r2.get("ok"), r2)
-                self.assertIs(cu._PIPE_CACHE, conn)
-                self.assertEqual(cu._PIPE_CACHE["handle"], handle)
+                self.assertIs(cm._PIPE_CACHE, conn)
+                self.assertEqual(cm._PIPE_CACHE["handle"], handle)
 
                 # Request line larger than a 64 KiB pipe buffer.
-                big = cu._try_ipc(state_dir, "ping", {"blob": "x" * 100_000})
+                big = cm._try_ipc(state_dir, "ping", {"blob": "x" * 100_000})
                 self.assertTrue(big and big.get("ok"), big)
-                self.assertIs(cu._PIPE_CACHE, conn)
+                self.assertIs(cm._PIPE_CACHE, conn)
 
-                snap_env = cu._try_ipc(state_dir, "snapshot", {"hwnd": hwnd, "profile": True})
+                snap_env = cm._try_ipc(state_dir, "snapshot", {"hwnd": hwnd, "profile": True})
                 self.assertTrue(snap_env and snap_env.get("ok"), snap_env)
                 snap = json.loads(snap_env["resultJson"])
                 self.assertIn("profile", snap)
@@ -412,13 +412,13 @@ class TestLivePersistentPipe(unittest.TestCase):
                     self.assertIn(key, snap["profile"])
 
                 # app-filter resolution should still find the WPF test window
-                app_env = cu._try_ipc(state_dir, "snapshot", {"app": "CuEngine"})
+                app_env = cm._try_ipc(state_dir, "snapshot", {"app": "CmEngine"})
                 self.assertTrue(app_env and app_env.get("ok"), app_env)
                 app_snap = json.loads(app_env["resultJson"])
-                self.assertEqual(app_snap["window"]["processName"], "CuEngine.exe")
+                self.assertEqual(app_snap["window"]["processName"], "CmEngine.exe")
                 self.assertEqual(app_snap["window"]["title"], "CuTransferWorkflowApp")
 
-                w_env = cu._try_ipc(
+                w_env = cm._try_ipc(
                     state_dir,
                     "wait_for",
                     {"hwnd": hwnd, "predicate": {"stableMs": 80, "timeoutMs": 1500}},
@@ -427,31 +427,31 @@ class TestLivePersistentPipe(unittest.TestCase):
                 w = json.loads(w_env["resultJson"])
                 self.assertEqual(w.get("status"), "WAIT_SATISFIED", w)
             finally:
-                cu._close_cached_pipe()
+                cm._close_cached_pipe()
                 _stop_wpf_and_daemon(app_proc, daemon_proc)
                 if old_persist is None:
-                    os.environ.pop("CU_IPC_PERSISTENT", None)
+                    os.environ.pop("CM_IPC_PERSISTENT", None)
                 else:
-                    os.environ["CU_IPC_PERSISTENT"] = old_persist
+                    os.environ["CM_IPC_PERSISTENT"] = old_persist
 
     def test_idle_persistent_connection_is_closed_and_cache_released(self) -> None:
-        cu._close_cached_pipe()
+        cm._close_cached_pipe()
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
             app_proc = daemon_proc = None
             try:
                 with mock.patch.dict(
                     os.environ,
-                    {"CU_IPC_PERSISTENT": "1", "CU_PIPE_IDLE_TIMEOUT_MS": "300"},
+                    {"CM_IPC_PERSISTENT": "1", "CM_PIPE_IDLE_TIMEOUT_MS": "300"},
                 ):
                     app_proc, _ready, daemon_proc, _info = _start_wpf_and_daemon(state_dir)
-                    r1 = cu._try_ipc(state_dir, "ping", {})
+                    r1 = cm._try_ipc(state_dir, "ping", {})
                     self.assertTrue(r1 and r1.get("ok"), r1)
-                    self.assertIsNotNone(cu._PIPE_CACHE)
+                    self.assertIsNotNone(cm._PIPE_CACHE)
 
                     # A command that runs longer than the idle timeout must not be
                     # cancelled mid-processing; the timer is disarmed while busy.
-                    w = cu._try_ipc(
+                    w = cm._try_ipc(
                         state_dir,
                         "wait_for",
                         {
@@ -465,16 +465,16 @@ class TestLivePersistentPipe(unittest.TestCase):
                     self.assertIsNotNone(w)
                     self.assertFalse(w.get("ok"))
                     self.assertEqual(json.loads(w["resultJson"]).get("status"), "WAIT_TIMEOUT")
-                    self.assertIsNotNone(cu._PIPE_CACHE)
+                    self.assertIsNotNone(cm._PIPE_CACHE)
 
                     # Let the daemon's idle timer cancel the blocked read and
                     # close the server end of the persistent connection.
                     time.sleep(1.0)
-                    r2 = cu._try_ipc(state_dir, "ping", {})
+                    r2 = cm._try_ipc(state_dir, "ping", {})
                     self.assertTrue(r2 and r2.get("ok"), r2)
-                    self.assertIsNone(cu._PIPE_CACHE)
+                    self.assertIsNone(cm._PIPE_CACHE)
             finally:
-                cu._close_cached_pipe()
+                cm._close_cached_pipe()
                 _stop_wpf_and_daemon(app_proc, daemon_proc)
 
 

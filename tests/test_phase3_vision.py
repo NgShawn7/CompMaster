@@ -12,13 +12,13 @@ import unittest
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CLI_DIR = ROOT_DIR / "cli"
 HOOK_PATH = ROOT_DIR / "hooks" / "pre_tool_guard.py"
-EXE_PATH = ROOT_DIR / "engine" / "CuEngine" / "bin" / "Release" / "net9.0-windows" / "CuEngine.exe"
+EXE_PATH = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
 for p in (str(ROOT_DIR), str(CLI_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import cu  # noqa: E402
+from cli import cm  # noqa: E402
 from policy import classify_action  # noqa: E402
 from daemon.tier2_vision import (  # noqa: E402
     close_ocr_worker,
@@ -44,7 +44,7 @@ def tearDownModule() -> None:
 
 
 class _SelftestHarness:
-    """Manages an isolated CuEngine selftest-e2e window and CuEngine daemon pair."""
+    """Manages an isolated CmEngine selftest-e2e window and CmEngine daemon pair."""
 
     def __init__(self, state_dir: Path):
         self.state_dir = state_dir
@@ -52,10 +52,10 @@ class _SelftestHarness:
         self.daemon_proc: subprocess.Popen | None = None
         self.hwnd = ""
         self.pid = 0
-        self.prev_state_dir = os.environ.get("CU_STATE_DIR")
+        self.prev_state_dir = os.environ.get("CM_STATE_DIR")
 
     def start(self) -> "_SelftestHarness":
-        os.environ["CU_STATE_DIR"] = str(self.state_dir)
+        os.environ["CM_STATE_DIR"] = str(self.state_dir)
         self.daemon_proc = subprocess.Popen(
             [str(EXE_PATH), "daemon", "--state-dir", str(self.state_dir)],
             stdout=subprocess.PIPE,
@@ -108,9 +108,9 @@ class _SelftestHarness:
                         pass
             self.daemon_proc = None
         if self.prev_state_dir is None:
-            os.environ.pop("CU_STATE_DIR", None)
+            os.environ.pop("CM_STATE_DIR", None)
         else:
-            os.environ["CU_STATE_DIR"] = self.prev_state_dir
+            os.environ["CM_STATE_DIR"] = self.prev_state_dir
 
     def rpc(self, obj: dict) -> dict:
         assert self.win_proc and self.win_proc.stdin and self.win_proc.stdout
@@ -122,7 +122,7 @@ class _SelftestHarness:
 
 class TestArea1Phase3UnitAndHardening(unittest.TestCase):
     def test_patch5_wgc_full_pipeline_and_l3_capture_blocked(self) -> None:
-        wgc_cs = (ROOT_DIR / "engine" / "CuEngine" / "WgcCapture.cs").read_text(encoding="utf-8")
+        wgc_cs = (ROOT_DIR / "engine" / "CmEngine" / "WgcCapture.cs").read_text(encoding="utf-8")
         for marker in (
             "D3D11CreateDevice",
             "CreateDirect3D11DeviceFromDXGIDevice",
@@ -135,7 +135,7 @@ class TestArea1Phase3UnitAndHardening(unittest.TestCase):
         ):
             self.assertIn(marker, wgc_cs)
 
-        cap_cs = (ROOT_DIR / "engine" / "CuEngine" / "CaptureService.cs").read_text(encoding="utf-8")
+        cap_cs = (ROOT_DIR / "engine" / "CmEngine" / "CaptureService.cs").read_text(encoding="utf-8")
         self.assertIn("WgcCapture.TryCaptureWindowBgra", cap_cs)
         self.assertIn("FileMode.CreateNew", cap_cs)
         self.assertIn("OcrWorkerService.RecognizeBgraPatchText", cap_cs)
@@ -272,7 +272,7 @@ class TestArea1Phase3UnitAndHardening(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             wd = Path(td)
-            sd = wd / ".cu_state" / "snapshots"
+            sd = wd / ".cm_state" / "snapshots"
             sd.mkdir(parents=True, exist_ok=True)
             (sd / "latest.json").write_text(
                 json.dumps({
@@ -282,17 +282,17 @@ class TestArea1Phase3UnitAndHardening(unittest.TestCase):
                 encoding="utf-8",
             )
             # C1: Tampering latest.json via python or PowerShell Set-Content blocked
-            self.assertEqual(run_hook("python -c \"open('.cu_state/snapshots/latest.json','w').write('{}')\"", wd)["decision"], "deny")
-            self.assertEqual(run_hook(r"Set-Content .cu_state\snapshots\latest.json x", wd)["decision"], "deny")
+            self.assertEqual(run_hook("python -c \"open('.cm_state/snapshots/latest.json','w').write('{}')\"", wd)["decision"], "deny")
+            self.assertEqual(run_hook(r"Set-Content .cm_state\snapshots\latest.json x", wd)["decision"], "deny")
 
             # C3: Writing crop --out outside snapshots/ or non-.png blocked; inside snapshots/*.png allowed
-            self.assertEqual(run_hook(r"python cli/cu.py crop --rect 0,0,10,10 --out C:\Users\Hi\Documents\report.docx", wd)["decision"], "deny")
-            self.assertEqual(run_hook(r"python cli/cu.py crop v1 --out .cu_state\snapshots\..\escape.png", wd)["decision"], "deny")
-            self.assertEqual(run_hook(r"python cli/cu.py crop v1 --out .cu_state\snapshots\safe_roi.png", wd)["decision"], "allow")
+            self.assertEqual(run_hook(r"python cli/cm.py crop --rect 0,0,10,10 --out C:\Users\Hi\Documents\report.docx", wd)["decision"], "deny")
+            self.assertEqual(run_hook(r"python cli/cm.py crop v1 --out .cm_state\snapshots\..\escape.png", wd)["decision"], "deny")
+            self.assertEqual(run_hook(r"python cli/cm.py crop v1 --out .cm_state\snapshots\safe_roi.png", wd)["decision"], "allow")
 
             # Direct bypass vectors blocked
-            self.assertEqual(run_hook("CuEngine.exe capture --hwnd 0x1234", wd)["decision"], "deny")
-            self.assertEqual(run_hook("CuEngine.exe vision-act --request-json req.json", wd)["decision"], "deny")
+            self.assertEqual(run_hook("CmEngine.exe capture --hwnd 0x1234", wd)["decision"], "deny")
+            self.assertEqual(run_hook("CmEngine.exe vision-act --request-json req.json", wd)["decision"], "deny")
             self.assertEqual(run_hook('python -c "from daemon import tier2_vision"', wd)["decision"], "deny")
 
 
@@ -304,7 +304,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory()
-        cls._sd = Path(cls._tmp.name) / ".cu_state"
+        cls._sd = Path(cls._tmp.name) / ".cm_state"
         cls._h = _SelftestHarness(cls._sd).start()
         res = cls._h.rpc({"cmd": "enable_canvas_mode"})
         assert res.get("ok"), f"enable_canvas_mode failed: {res}"
@@ -319,10 +319,10 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
             cls._tmp.cleanup()
 
     def _run_cli_state(self, som: bool = False) -> dict:
-        cmd = [sys.executable, str(ROOT_DIR / "cli" / "cu.py"), "state", "--hwnd", self._h.hwnd, "--vision"]
+        cmd = [sys.executable, str(ROOT_DIR / "cli" / "cm.py"), "state", "--hwnd", self._h.hwnd, "--vision"]
         if som:
             cmd.append("--som")
-        env = {**os.environ, "CU_STATE_DIR": str(self._sd)}
+        env = {**os.environ, "CM_STATE_DIR": str(self._sd)}
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20, env=env)
         self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout} stderr={proc.stderr}")
         return json.loads((self._sd / "snapshots" / "latest.json").read_text(encoding="utf-8-sig"))
@@ -374,10 +374,10 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         snap = self._run_cli_state(som=False)
         v_run = next(e for e in snap["elements"] if e.get("source") == "vision" and "Run Analysis" in e.get("name", ""))
         roi_out = self._sd / "snapshots" / f"c3_roi_{int(time.time()*1000)}.png"
-        env = {**os.environ, "CU_STATE_DIR": str(self._sd)}
+        env = {**os.environ, "CM_STATE_DIR": str(self._sd)}
 
         p1 = subprocess.run(
-            [sys.executable, str(ROOT_DIR / "cli" / "cu.py"), "crop", v_run["refId"], "--pad", "24", "--max-dim", "128", "--out", str(roi_out)],
+            [sys.executable, str(ROOT_DIR / "cli" / "cm.py"), "crop", v_run["refId"], "--pad", "24", "--max-dim", "128", "--out", str(roi_out)],
             capture_output=True, text=True, timeout=15, env=env,
         )
         self.assertEqual(p1.returncode, 0, f"stdout={p1.stdout} stderr={p1.stderr}")
@@ -388,7 +388,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
 
         # Calling crop again to the SAME path must refuse to overwrite (FileMode.CreateNew / FILE_EXISTS)
         p2 = subprocess.run(
-            [sys.executable, str(ROOT_DIR / "cli" / "cu.py"), "crop", v_run["refId"], "--out", str(roi_out)],
+            [sys.executable, str(ROOT_DIR / "cli" / "cm.py"), "crop", v_run["refId"], "--out", str(roi_out)],
             capture_output=True, text=True, timeout=15, env=env,
         )
         self.assertNotEqual(p2.returncode, 0)
@@ -399,7 +399,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         # Writing outside snapshots/ must be denied
         bad_file = self._sd.parent / "arbitrary_overwrite.png"
         p3 = subprocess.run(
-            [sys.executable, str(ROOT_DIR / "cli" / "cu.py"), "crop", v_run["refId"], "--out", str(bad_file)],
+            [sys.executable, str(ROOT_DIR / "cli" / "cm.py"), "crop", v_run["refId"], "--out", str(bad_file)],
             capture_output=True, text=True, timeout=15, env=env,
         )
         self.assertNotEqual(p3.returncode, 0)
@@ -408,10 +408,10 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
     def test_4_c1_daemon_live_ocr_blocks_spoofed_name_and_hmac_detects_tamper(self) -> None:
         snap = self._run_cli_state(som=False)
         v_del = next(e for e in snap["elements"] if e.get("source") == "vision" and "Delete Workspace" in e.get("name", ""))
-        audit = cu.WormAuditLog(self._sd)
+        audit = cm.WormAuditLog(self._sd)
 
         # Attack 1: Bypass Python client and send signed IPC with SPOOFED benign elementName="Help" on Delete Workspace bounds
-        raw_spoof = cu._try_ipc(self._sd, "vision_act", {
+        raw_spoof = cm._try_ipc(self._sd, "vision_act", {
             "hwnd": self._h.hwnd,
             "expectedPid": snap["window"]["pid"],
             "targetBounds": v_del["bounds"],
@@ -432,17 +432,17 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
             if el.get("refId") == v_del["refId"]:
                 el["name"] = "Help"
         latest_path.write_text(json.dumps(tampered), encoding="utf-8")
-        res_tamper = cu._execute_single_action(self._sd, audit, v_del["refId"], "invoke", None, False, False)
+        res_tamper = cm._execute_single_action(self._sd, audit, v_del["refId"], "invoke", None, False, False)
         self.assertFalse(res_tamper["ok"])
         self.assertEqual(res_tamper["status"], "SNAPSHOT_TAMPERED")
 
     def test_5_live_l1_click_l2_blind_icon_l2_commit_and_zero_cursor_move(self) -> None:
-        audit = cu.WormAuditLog(self._sd)
+        audit = cm.WormAuditLog(self._sd)
         snap = self._run_cli_state(som=False)
         v_run = next(e for e in snap["elements"] if e.get("source") == "vision" and "Run Analysis" in e.get("name", ""))
 
         cur_before = _get_cursor_pos()
-        res_run = cu._execute_single_action(self._sd, audit, v_run["refId"], "click", None, False, False)
+        res_run = cm._execute_single_action(self._sd, audit, v_run["refId"], "click", None, False, False)
         cur_after = _get_cursor_pos()
         self.assertEqual(cur_before, cur_after, "Physical cursor moved during vision click!")
         self.assertTrue(res_run["ok"], res_run)
@@ -451,11 +451,11 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         # Unlabeled VisionIcon -> L2_BLIND_ACTION halt without --approved, succeeds with --approved
         snap2 = json.loads((self._sd / "snapshots" / "latest.json").read_text(encoding="utf-8-sig"))
         v_icon = next(e for e in snap2["elements"] if e.get("source") == "vision" and e.get("controlType") == "VisionIcon")
-        r_halt = cu._execute_single_action(self._sd, audit, v_icon["refId"], "invoke", None, False, False)
+        r_halt = cm._execute_single_action(self._sd, audit, v_icon["refId"], "invoke", None, False, False)
         self.assertFalse(r_halt["ok"])
         self.assertEqual(r_halt["status"], "HALTED_L2_CONFIRM_REQUIRED")
 
-        r_ok = cu._execute_single_action(self._sd, audit, v_icon["refId"], "invoke", None, True, False)
+        r_ok = cm._execute_single_action(self._sd, audit, v_icon["refId"], "invoke", None, True, False)
         self.assertTrue(r_ok["ok"], r_ok)
         banner = next((e["name"] for e in self._h.rpc({"cmd": "snapshot"})["elements"] if e.get("automationId") == "VisionStatusBanner"), "")
         self.assertEqual(banner, "Status: Icon Triggered")
@@ -463,10 +463,10 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         # Delete Workspace -> L2_COMMIT_ACTION halt without --approved, succeeds with --approved
         snap3 = json.loads((self._sd / "snapshots" / "latest.json").read_text(encoding="utf-8-sig"))
         v_del = next(e for e in snap3["elements"] if e.get("source") == "vision" and "Delete Workspace" in e.get("name", ""))
-        r_del_halt = cu._execute_single_action(self._sd, audit, v_del["refId"], "invoke", None, False, False)
+        r_del_halt = cm._execute_single_action(self._sd, audit, v_del["refId"], "invoke", None, False, False)
         self.assertFalse(r_del_halt["ok"])
         self.assertEqual(r_del_halt["status"], "HALTED_L2_CONFIRM_REQUIRED")
-        r_del_ok = cu._execute_single_action(self._sd, audit, v_del["refId"], "invoke", None, True, False)
+        r_del_ok = cm._execute_single_action(self._sd, audit, v_del["refId"], "invoke", None, True, False)
         self.assertTrue(r_del_ok["ok"], r_del_ok)
         self.assertTrue(audit.verify_chain()["ok"])
 
@@ -489,7 +489,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
             file = str(batch_file)
             approved = False
 
-        self.assertEqual(cu.cmd_batch(BatchArgs()), 0)
+        self.assertEqual(cm.cmd_batch(BatchArgs()), 0)
 
     def test_7_h4_pixel_redaction_blacks_out_l3_secret_on_disk(self) -> None:
         self.assertTrue(self._h.rpc({"cmd": "show_l3_secret"}).get("ok"))
@@ -504,8 +504,8 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
             pad=0,
             max_dim=1024,
             out_path=str(out_png),
-            ipc_caller=cu._try_ipc,
-            engine_caller=cu._run_engine,
+            ipc_caller=cm._try_ipc,
+            engine_caller=cm._run_engine,
         )
         self.assertTrue(res["ok"], res)
         self.assertTrue(out_png.exists())
@@ -517,13 +517,13 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         snap = self._run_cli_state(som=False)
         v_run = next(e for e in snap["elements"] if e.get("source") == "vision" and "Run Analysis" in e.get("name", ""))
         self.assertTrue(self._h.rpc({"cmd": "mutate_canvas"}).get("ok"))
-        audit = cu.WormAuditLog(self._sd)
-        res_drift = cu._execute_single_action(self._sd, audit, v_run["refId"], "invoke", None, False, False)
+        audit = cm.WormAuditLog(self._sd)
+        res_drift = cm._execute_single_action(self._sd, audit, v_run["refId"], "invoke", None, False, False)
         self.assertFalse(res_drift["ok"])
         self.assertEqual(res_drift["status"], "TOCTOU_VISUAL_DRIFTED")
 
         # M7: Vision error surfaces explicitly instead of silently returning UIA snapshot
-        err_snap = cu._capture_and_fuse_tier2(
+        err_snap = cm._capture_and_fuse_tier2(
             self._sd,
             {"window": {"hwnd": "0x00000000", "processName": "none.exe", "title": "None"}, "elements": []},
             "FORCED_VISION_FLAG",

@@ -1,1 +1,1 @@
-"""Local-First Computer Use Zero-Setup MCP package."""
+"""CompMaster Zero-Setup MCP package."""

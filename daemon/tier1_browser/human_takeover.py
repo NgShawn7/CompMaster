@@ -130,7 +130,7 @@ def detect_human_takeover(
 
 
 def set_paused_for_human(state_dir: Path, info: Dict[str, Any]) -> None:
-    """Write human takeover pause info to state_dir/.cu_state/PAUSED_FOR_HUMAN."""
+    """Write human takeover pause info to state_dir/.cm_state/PAUSED_FOR_HUMAN."""
     pause_file = state_dir / "PAUSED_FOR_HUMAN"
     pause_file.parent.mkdir(parents=True, exist_ok=True)
     try:
