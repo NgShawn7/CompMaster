@@ -158,6 +158,18 @@ def is_client_detected(name: str, path: Path) -> bool:
             return True
     except OSError:
         pass
+    if name == "antigravity":
+        h = Path.home()
+        for cand in (
+            p.parent.parent,
+            h / ".gemini" / "antigravity",
+            h / ".gemini" / "config" / "mcp_config.json",
+        ):
+            try:
+                if cand.exists():
+                    return True
+            except OSError:
+                pass
     if name == "dsh":
         env_home = os.environ.get("DSH_HOME")
         if env_home and str(env_home).strip():
