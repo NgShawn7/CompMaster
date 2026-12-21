@@ -580,6 +580,22 @@ class TestV281MinimalistHTML(unittest.TestCase):
         self.assertNotIn("aura", auth_html)
         self.assertNotIn("Aura", locked_html)
 
+    def test_serve_control_center_survives_pythonw_none_stderr(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="cm_pythonw_stderr_") as tmp:
+            sd = Path(tmp)
+            fake_httpd = mock.MagicMock()
+            fake_httpd.serve_forever.side_effect = KeyboardInterrupt()
+            fake_meta = {"url": "http://127.0.0.1:0", "port": 0, "pid": os.getpid()}
+            with mock.patch.object(
+                control_center,
+                "create_control_center_server",
+                return_value=(fake_httpd, fake_meta),
+            ), mock.patch.object(sys, "stderr", None):
+                rc = control_center.serve_control_center(sd, port=0, start_tray=False)
+            self.assertEqual(rc, 0)
+            fake_httpd.serve_forever.assert_called_once()
+            fake_httpd.server_close.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

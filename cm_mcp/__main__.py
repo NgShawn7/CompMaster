@@ -19,6 +19,13 @@ sys.path = [
 if _ROOT_DIR not in sys.path:
     sys.path.insert(0, _ROOT_DIR)
 
+# Under Windows pythonw.exe (logon autostart), sys.stdout/sys.stderr are None.
+# Bind missing streams to os.devnull so startup banners or print() never crash.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 from cm_mcp.cli import main
 
 if __name__ == "__main__":

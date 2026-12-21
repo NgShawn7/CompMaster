@@ -6090,8 +6090,12 @@ def serve_control_center(
     sd = Path(state_dir)
     httpd, meta = create_control_center_server(sd, port=port)
     _start_update_check_thread(sd)
-    sys.stderr.write(f"[cm_mcp] Control Center listening on {meta['url']}\n")
-    sys.stderr.flush()
+    if sys.stderr is not None:
+        try:
+            sys.stderr.write(f"[cm_mcp] Control Center listening on {meta['url']}\n")
+            sys.stderr.flush()
+        except Exception:
+            pass
     if start_tray and not lifecycle.is_tray_disabled():
         tray_exe = lifecycle.get_tray_path(ROOT_DIR)
         if tray_exe.exists():
