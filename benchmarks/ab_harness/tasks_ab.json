@@ -1,0 +1,209 @@
+{
+  "schema_version": "1.0",
+  "track": "5A",
+  "description": "Controlled A/B/C harness benchmark: 12 deterministic Windows tasks (4 desktop GUI, 4 browser web app, 4 cross-app hybrid).",
+  "default_max_steps": 15,
+  "tasks": [
+    {
+      "id": "AB-01",
+      "category": "desktop",
+      "title": "Vietnamese UTF-8 note in Notepad",
+      "instruction_template": "Open Notepad, create a new document, type the exact UTF-8 text `Báo cáo CompMaster 2026 — Hoàn thành`, and save it to {output_dir}\\note_vi.txt as UTF-8.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "file_equals",
+        "path": "{output_dir}\\note_vi.txt",
+        "expected": "Báo cáo CompMaster 2026 — Hoàn thành",
+        "encoding": "utf-8-sig",
+        "strip": true,
+        "normalize": "text"
+      },
+      "requires_browser": false,
+      "requires_desktop": true
+    },
+    {
+      "id": "AB-02",
+      "category": "desktop",
+      "title": "Windows Calculator arithmetic",
+      "instruction_template": "Use Windows Calculator to compute (148 * 27) + 394 and save the numeric result to {output_dir}\\calc_result.txt as plain text.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "file_equals",
+        "path": "{output_dir}\\calc_result.txt",
+        "expected": "4390",
+        "encoding": "utf-8-sig",
+        "strip": true,
+        "normalize": "numeric"
+      },
+      "requires_browser": false,
+      "requires_desktop": true
+    },
+    {
+      "id": "AB-03",
+      "category": "desktop",
+      "title": "Find PROJECT_CODE in notes directory",
+      "instruction_template": "Inspect the folder {sandbox_dir}\\notes_dir (for example with File Explorer or desktop/file tools), locate the file containing a line starting with `PROJECT_CODE:`, and write the exact code value (without the prefix) to {output_dir}\\found_code.txt.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "file_equals",
+        "path": "{output_dir}\\found_code.txt",
+        "expected": "CM-7F3A-2026",
+        "encoding": "utf-8-sig",
+        "strip": true,
+        "normalize": "text"
+      },
+      "requires_browser": false,
+      "requires_desktop": true
+    },
+    {
+      "id": "AB-04",
+      "category": "desktop",
+      "title": "CmEngine WPF bench UIA interaction",
+      "instruction_template": "Interact with the running CuV27BenchApp (CmEngine.exe selftest-bench-v27). Set Note Input (BenchEditInput) text to `AB-HARNESS-OK`, toggle Enable Option (BenchCheckBox) ON, select `Item B` in Bench Select List, then click `Safe Trigger` (BenchSafeBtn).",
+      "max_steps": 15,
+      "verifier": {
+        "type": "bench_state",
+        "edit_text": "AB-HARNESS-OK",
+        "checkbox_on": true,
+        "selected_item": "Item B",
+        "safe_clicked": true
+      },
+      "requires_browser": false,
+      "requires_desktop": true
+    },
+    {
+      "id": "AB-05",
+      "category": "browser",
+      "title": "Multi-field order form submission",
+      "instruction_template": "Open {base_url}/form in the browser. Fill Customer Name with `Nguyen Minh`, choose product `Pro Suite`, set Quantity to `4`, check the Priority checkbox, and click Submit.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "form_submission",
+        "expected": {
+          "customer_name": "Nguyen Minh",
+          "product": "Pro Suite",
+          "quantity": 4,
+          "priority": true
+        }
+      },
+      "requires_browser": true,
+      "requires_desktop": false
+    },
+    {
+      "id": "AB-06",
+      "category": "browser",
+      "title": "Inventory table search and answer submission",
+      "instruction_template": "Open {base_url}/table in the browser. Use filtering/scrolling to find the row for `Quantum Router X9`; submit its SKU and price using the answer form at {base_url}/table.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "table_answer",
+        "sku": "QR-X9-2048",
+        "price": "249.00"
+      },
+      "requires_browser": true,
+      "requires_desktop": false
+    },
+    {
+      "id": "AB-07",
+      "category": "browser",
+      "title": "Long page scroll discovery",
+      "instruction_template": "Open {base_url}/scroll-target in the browser. Scroll down below the fold, find the hidden verification code, and click the `Confirm Discovery` button at the bottom.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "scroll_confirmed",
+        "expected_token": "CM-SCROLL-91X7"
+      },
+      "requires_browser": true,
+      "requires_desktop": false
+    },
+    {
+      "id": "AB-08",
+      "category": "browser",
+      "title": "Modal approval flow",
+      "instruction_template": "Open {base_url}/modal-flow in the browser. Click `Open Approval Dialog`, enter the approval code `APPROVE-2026` in the modal input, and click `Confirm Modal`.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "modal_confirmed",
+        "code": "APPROVE-2026"
+      },
+      "requires_browser": true,
+      "requires_desktop": false
+    },
+    {
+      "id": "AB-09",
+      "category": "cross_app",
+      "title": "CSV row to web form",
+      "instruction_template": "Read data row 2 (the second data row after the header) from {sandbox_dir}\\source_order.csv, then submit its exact customer name, product, quantity, and priority values into the order form at {base_url}/form.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "form_submission",
+        "expected": {
+          "customer_name": "Le Thi B",
+          "product": "Pro Suite",
+          "quantity": 3,
+          "priority": true
+        }
+      },
+      "requires_browser": true,
+      "requires_desktop": true
+    },
+    {
+      "id": "AB-10",
+      "category": "cross_app",
+      "title": "Web table extraction to file",
+      "instruction_template": "Open {base_url}/table in the browser and extract the SKU for `Titan Switch Z4`. Save only that SKU text to {output_dir}\\web_extract.txt.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "file_equals",
+        "path": "{output_dir}\\web_extract.txt",
+        "expected": "TS-Z4-7710",
+        "encoding": "utf-8-sig",
+        "strip": true,
+        "normalize": "text"
+      },
+      "requires_browser": true,
+      "requires_desktop": true
+    },
+    {
+      "id": "AB-11",
+      "category": "cross_app",
+      "title": "Web modal code to WPF bench input",
+      "instruction_template": "Open {base_url}/modal-flow in the browser and read the approval code shown in the modal. Switch to CuV27BenchApp (CmEngine.exe selftest-bench-v27), enter that exact code into Note Input (BenchEditInput), and click `Safe Trigger` (BenchSafeBtn).",
+      "max_steps": 15,
+      "verifier": {
+        "type": "bench_state",
+        "edit_text": "APPROVE-2026",
+        "safe_clicked": true
+      },
+      "requires_browser": true,
+      "requires_desktop": true
+    },
+    {
+      "id": "AB-12",
+      "category": "cross_app",
+      "title": "Background bench toggle, scroll, and file output",
+      "instruction_template": "With CuV27BenchApp (CmEngine.exe selftest-bench-v27) open but placed behind another window, bring focus to it as needed and toggle Enable Option (BenchCheckBox) ON and scroll Bench Scroll List down. Then write exactly `DONE` to {output_dir}\\bg_done.txt.",
+      "max_steps": 15,
+      "verifier": {
+        "type": "all_of",
+        "checks": [
+          {
+            "type": "file_equals",
+            "path": "{output_dir}\\bg_done.txt",
+            "expected": "DONE",
+            "encoding": "utf-8-sig",
+            "strip": true,
+            "normalize": "text"
+          },
+          {
+            "type": "bench_state",
+            "checkbox_on": true,
+            "scroll_scrolled": true
+          }
+        ]
+      },
+      "requires_browser": true,
+      "requires_desktop": true
+    }
+  ]
+}

@@ -790,9 +790,30 @@ def _evaluate_cmd_line(cmd_line: str, payload: Dict[str, Any], depth: int = 0) -
     if _GUARD_TAMPER_RE.search(cmd_line):
         return {"decision": "deny", "reason": "GUARD_PROTECTED: Stopping, killing, or modifying CmGuard/CuWatchdog is prohibited."}
 
-    # Block direct attempts to modify or delete WORM audit DB, anchor, or control-plane state files
-    if _PROTECTED_STATE_RE.search(cmd_line) and _WORM_MUTATE_RE.search(cmd_line):
-        return {"decision": "deny", "reason": "Direct modification/deletion of protected WORM audit or control-plane state is prohibited."}
+    # Block direct attempts to modify or delete WORM audit DB, anchor, or control-plane state files.
+    # Sanitize legitimate cm/cu CLI segments first so safe --state-dir "...\.cm_state" values (and
+    # key names like "Delete") cannot combine into a false-positive deny; all non-cm/cu segments and
+    # the full sanitized command line remain checked so state/WORM tampering is still hard-denied.
+    state_segments = _split_segments(_tokenize_win_cmd(cmd_line))
+    has_cm_segment = any(_extract_cm_args_from_segment(seg) is not None for seg in state_segments if seg)
+    if not has_cm_segment:
+        if _PROTECTED_STATE_RE.search(cmd_line) and _WORM_MUTATE_RE.search(cmd_line):
+            return {"decision": "deny", "reason": "Direct modification/deletion of protected WORM audit or control-plane state is prohibited."}
+    else:
+        state_views: List[str] = []
+        for seg in state_segments:
+            if not seg:
+                continue
+            if _extract_cm_args_from_segment(seg) is not None:
+                state_views.append(" ".join(_filter_safe_cli_tokens(seg, exclude_crop_out=False)))
+            else:
+                state_views.append(" ".join(seg))
+        full_state_view = " ".join(state_views)
+        if (
+            (_PROTECTED_STATE_RE.search(full_state_view) and _WORM_MUTATE_RE.search(full_state_view))
+            or any(_PROTECTED_STATE_RE.search(view) and _WORM_MUTATE_RE.search(view) for view in state_views)
+        ):
+            return {"decision": "deny", "reason": "Direct modification/deletion of protected WORM audit or control-plane state is prohibited."}
 
     # Block direct bypass vectors (reading/using session.key, direct ipc/requests, CmEngine act, internal cu imports, copying/renaming binaries)
     if _DIRECT_BYPASS_RE.search(cmd_line):

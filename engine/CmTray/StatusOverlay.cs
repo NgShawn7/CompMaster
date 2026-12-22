@@ -171,6 +171,18 @@ internal sealed class StatusOverlayForm : Form
         }
     }
 
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            _shown = false;
+            try { Hide(); } catch { }
+            return;
+        }
+        base.OnFormClosing(e);
+    }
+
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == StatusOverlayNative.WM_NCHITTEST)
@@ -312,8 +324,12 @@ internal sealed class StatusOverlayForm : Form
         }
     }
 
+    public Rectangle ScreenBounds => _screenBounds;
+
     public void RenderFrame(StatusOverlayVisualMode colorMode, byte constantAlpha)
     {
+        if (IsDisposed || Disposing)
+            return;
         if (constantAlpha == 0 || colorMode == StatusOverlayVisualMode.Hidden)
         {
             if (_shown)
@@ -410,8 +426,7 @@ internal sealed class StatusOverlayController : IDisposable
             {
                 _targetMode = StatusOverlayVisualMode.Hidden;
                 _currentAlpha = 0;
-                foreach (var ov in _overlays)
-                    ov.RenderFrame(StatusOverlayVisualMode.Hidden, 0);
+                RenderAll(StatusOverlayVisualMode.Hidden, 0);
             }
         }
     }
@@ -516,8 +531,7 @@ internal sealed class StatusOverlayController : IDisposable
             }
             _currentAlpha = Math.Max(0.0, _currentAlpha - (255.0 / 0.45) * dtSec);
             byte a = (byte)Math.Round(_currentAlpha);
-            foreach (var ov in _overlays)
-                ov.RenderFrame(a == 0 ? StatusOverlayVisualMode.Hidden : _displayMode, a);
+            RenderAll(a == 0 ? StatusOverlayVisualMode.Hidden : _displayMode, a);
             return;
         }
 
@@ -540,8 +554,32 @@ internal sealed class StatusOverlayController : IDisposable
         }
 
         byte alphaByte = (byte)Math.Clamp((int)Math.Round(_currentAlpha), 1, 255);
-        foreach (var ov in _overlays)
-            ov.RenderFrame(_displayMode, alphaByte);
+        RenderAll(_displayMode, alphaByte);
+    }
+
+    private void RenderAll(StatusOverlayVisualMode mode, byte alpha)
+    {
+        for (int i = 0; i < _overlays.Count; i++)
+        {
+            var ov = _overlays[i];
+            if (ov.IsDisposed || ov.Disposing)
+            {
+                if (_disposed) continue;
+                ov = new StatusOverlayForm(ov.ScreenBounds);
+                _overlays[i] = ov;
+            }
+            try
+            {
+                ov.RenderFrame(mode, alpha);
+            }
+            catch (ObjectDisposedException)
+            {
+                if (!_disposed)
+                {
+                    _overlays[i] = new StatusOverlayForm(ov.ScreenBounds);
+                }
+            }
+        }
     }
 
     public void Dispose()

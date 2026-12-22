@@ -837,6 +837,18 @@ internal static class DaemonServer
         }
     }
 
+    private static void TryRefreshHeartbeat(string heartbeatPath, ref long lastHeartbeatMs)
+    {
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (nowMs - lastHeartbeatMs >= 900)
+        {
+            string hbTmp = heartbeatPath + ".tmp";
+            File.WriteAllText(hbTmp, nowMs.ToString(), Utf8NoBom);
+            File.Move(hbTmp, heartbeatPath, overwrite: true);
+            lastHeartbeatMs = nowMs;
+        }
+    }
+
     public static int Run(string stateDir, bool supervisedByGuard = false)
     {
         s_supervisedByGuard = supervisedByGuard;
@@ -889,18 +901,14 @@ internal static class DaemonServer
             {
                 try
                 {
-                    long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    if (nowMs - lastHeartbeatMs >= 900)
-                    {
-                        string hbTmp = heartbeatPath + ".tmp";
-                        File.WriteAllText(hbTmp, nowMs.ToString(), Utf8NoBom);
-                        File.Move(hbTmp, heartbeatPath, overwrite: true);
-                        lastHeartbeatMs = nowMs;
-                    }
+                    TryRefreshHeartbeat(heartbeatPath, ref lastHeartbeatMs);
 
                     var files = Directory.GetFiles(reqDir, "*.json").OrderBy(f => f, StringComparer.Ordinal).ToArray();
                     foreach (var file in files)
                     {
+                        if (cts.IsCancellationRequested)
+                            break;
+                        TryRefreshHeartbeat(heartbeatPath, ref lastHeartbeatMs);
                         string raw;
                         try
                         {

@@ -421,17 +421,17 @@ class TestPhase25SecurityHardening(unittest.TestCase):
                 self.assertNotIn(";;;AU)", sddl, f"DACL must not grant AU access: {sddl!r}")
 
                 # 2. Second daemon on same pipe is rejected by FILE_FLAG_FIRST_PIPE_INSTANCE
-                with tempfile.TemporaryDirectory() as td2:
-                    p2 = subprocess.run(
-                        [str(ENGINE_EXE), "daemon", "--state-dir", td2],
-                        cwd=str(ROOT_DIR),
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                        timeout=10,
-                    )
-                    self.assertEqual(p2.returncode, 4, p2.stdout + p2.stderr)
-                    self.assertIn("PIPE_SQUATTING_DETECTED", p2.stderr)
+                # Pipe name is per-stateDir hashed, so reuse the running daemon's state_dir to collide.
+                p2 = subprocess.run(
+                    [str(ENGINE_EXE), "daemon", "--state-dir", str(state_dir)],
+                    cwd=str(ROOT_DIR),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=10,
+                )
+                self.assertEqual(p2.returncode, 4, p2.stdout + p2.stderr)
+                self.assertIn("PIPE_SQUATTING_DETECTED", p2.stderr)
 
                 # 3. Replay attack on Named Pipe
                 env_ok = _build_env5(key, "ping", {}, req_id="r_pipe_1", nonce="fixed_nonce_1")

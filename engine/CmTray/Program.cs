@@ -68,6 +68,8 @@ internal static class Program
             return 0;
 
         ApplicationConfiguration.Initialize();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, _) => { };
         using var ctx = new TrayAppContext(stateDir, explicitUrl, stayOpen);
         Application.Run(ctx);
         return 0;

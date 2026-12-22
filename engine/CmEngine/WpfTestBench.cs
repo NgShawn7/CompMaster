@@ -1023,6 +1023,369 @@ internal static class WpfTestBench
         return 0;
     }
 
+    public static int RunBenchDrift()
+    {
+        Win32Native.EnablePerMonitorDpiV2();
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+        IntPtr hwnd = IntPtr.Zero;
+        Window? win = null;
+        Window? modalWin = null;
+        Action? cleanUi = null;
+        Action<string, double, double, double, double, string>? mutateUi = null;
+        Action<ManualResetEventSlim>? showModalUi = null;
+        var ready = new ManualResetEventSlim(false);
+
+        var uiThread = new Thread(() =>
+        {
+            var window = new Window
+            {
+                Title = "CmDriftBenchApp",
+                Width = 600,
+                Height = 480,
+                Left = 70,
+                Top = 60,
+                ShowInTaskbar = false
+            };
+            win = window;
+            var root = new Canvas { Background = Brushes.WhiteSmoke };
+
+            const double PosA_X = 20, PosA_Y = 20;
+            const double PosB_X = 20, PosB_Y = 58;
+            const double PosFlag_X = 20, PosFlag_Y = 96;
+            const double PosStatus_X = 20, PosStatus_Y = 134;
+            const double PosSubmit_X = 20, PosSubmit_Y = 176;
+
+            var inputA = new TextBox
+            {
+                Width = 320,
+                Height = 30,
+                Text = ""
+            };
+            AutomationProperties.SetAutomationId(inputA, "DriftInputA");
+            AutomationProperties.SetName(inputA, "Note Title");
+            Canvas.SetLeft(inputA, PosA_X);
+            Canvas.SetTop(inputA, PosA_Y);
+            root.Children.Add(inputA);
+
+            var inputB = new TextBox
+            {
+                Width = 320,
+                Height = 30,
+                Text = ""
+            };
+            AutomationProperties.SetAutomationId(inputB, "DriftInputB");
+            AutomationProperties.SetName(inputB, "Note Body");
+            Canvas.SetLeft(inputB, PosB_X);
+            Canvas.SetTop(inputB, PosB_Y);
+            root.Children.Add(inputB);
+
+            var flag = new CheckBox
+            {
+                Content = "Mark Ready",
+                Width = 220,
+                Height = 26,
+                IsChecked = false
+            };
+            AutomationProperties.SetAutomationId(flag, "DriftFlag");
+            AutomationProperties.SetName(flag, "Mark Ready");
+            Canvas.SetLeft(flag, PosFlag_X);
+            Canvas.SetTop(flag, PosFlag_Y);
+            root.Children.Add(flag);
+
+            var statusText = new TextBlock
+            {
+                Text = "Status: Ready",
+                Width = 460,
+                Height = 24
+            };
+            AutomationProperties.SetAutomationId(statusText, "DriftStatusText");
+            AutomationProperties.SetName(statusText, "Status: Ready");
+            Canvas.SetLeft(statusText, PosStatus_X);
+            Canvas.SetTop(statusText, PosStatus_Y);
+            root.Children.Add(statusText);
+
+            var submitBtn = new Button
+            {
+                Content = "Save Note",
+                Width = 130,
+                Height = 34
+            };
+            AutomationProperties.SetAutomationId(submitBtn, "DriftSubmitBtn");
+            AutomationProperties.SetName(submitBtn, "Save Note");
+            submitBtn.Click += (_, _) =>
+            {
+                statusText.Text = $"Saved: {inputA.Text}";
+                AutomationProperties.SetName(statusText, statusText.Text);
+            };
+            Canvas.SetLeft(submitBtn, PosSubmit_X);
+            Canvas.SetTop(submitBtn, PosSubmit_Y);
+            root.Children.Add(submitBtn);
+
+            Button? twinBtn = null;
+
+            cleanUi = () =>
+            {
+                if (modalWin != null)
+                {
+                    try { modalWin.Close(); } catch { }
+                    modalWin = null;
+                }
+                if (twinBtn != null)
+                {
+                    root.Children.Remove(twinBtn);
+                    twinBtn = null;
+                }
+                window.Left = 70;
+                window.Top = 60;
+                window.Width = 600;
+                window.Height = 480;
+
+                inputA.Text = "";
+                inputB.Text = "";
+                flag.IsChecked = false;
+                statusText.Text = "Status: Ready";
+                AutomationProperties.SetName(statusText, "Status: Ready");
+
+                Canvas.SetLeft(inputA, PosA_X);
+                Canvas.SetTop(inputA, PosA_Y);
+                Canvas.SetLeft(inputB, PosB_X);
+                Canvas.SetTop(inputB, PosB_Y);
+                Canvas.SetLeft(flag, PosFlag_X);
+                Canvas.SetTop(flag, PosFlag_Y);
+                Canvas.SetLeft(statusText, PosStatus_X);
+                Canvas.SetTop(statusText, PosStatus_Y);
+                Canvas.SetLeft(submitBtn, PosSubmit_X);
+                Canvas.SetTop(submitBtn, PosSubmit_Y);
+
+                submitBtn.Content = "Save Note";
+                AutomationProperties.SetName(submitBtn, "Save Note");
+                AutomationProperties.SetAutomationId(submitBtn, "DriftSubmitBtn");
+            };
+
+            mutateUi = (mode, dx, dy, width, height, suffix) =>
+            {
+                cleanUi();
+                switch (mode)
+                {
+                    case "clean":
+                        break;
+
+                    case "resize_shift":
+                        window.Left += dx;
+                        window.Top += dy;
+                        window.Width = width;
+                        window.Height = height;
+                        Canvas.SetLeft(inputA, PosA_X + dx);
+                        Canvas.SetTop(inputA, PosA_Y + dy);
+                        Canvas.SetLeft(inputB, PosB_X + dx);
+                        Canvas.SetTop(inputB, PosB_Y + dy);
+                        Canvas.SetLeft(flag, PosFlag_X + dx);
+                        Canvas.SetTop(flag, PosFlag_Y + dy);
+                        Canvas.SetLeft(statusText, PosStatus_X + dx);
+                        Canvas.SetTop(statusText, PosStatus_Y + dy);
+                        Canvas.SetLeft(submitBtn, PosSubmit_X + dx);
+                        Canvas.SetTop(submitBtn, PosSubmit_Y + dy);
+                        break;
+
+                    case "label_drift":
+                    {
+                        string newLabel = "Save Note" + (string.IsNullOrEmpty(suffix) ? " Now" : suffix);
+                        submitBtn.Content = newLabel;
+                        AutomationProperties.SetName(submitBtn, newLabel);
+                        AutomationProperties.SetAutomationId(submitBtn, "");
+                        break;
+                    }
+
+                    case "ambiguous_drift":
+                    {
+                        AutomationProperties.SetAutomationId(submitBtn, "");
+                        var twin = new Button
+                        {
+                            Content = "Save Note Copy",
+                            Width = 150,
+                            Height = 34
+                        };
+                        AutomationProperties.SetAutomationId(twin, "DriftSubmitBtnCopy");
+                        AutomationProperties.SetName(twin, "Save Note Copy");
+                        twin.Click += (_, _) =>
+                        {
+                            statusText.Text = $"Saved copy: {inputA.Text}";
+                            AutomationProperties.SetName(statusText, statusText.Text);
+                        };
+                        Canvas.SetLeft(twin, PosSubmit_X);
+                        Canvas.SetTop(twin, PosSubmit_Y + 44);
+                        root.Children.Add(twin);
+                        twinBtn = twin;
+                        break;
+                    }
+
+                    case "l2_commit_drift":
+                    {
+                        submitBtn.Content = "Transfer Funds";
+                        AutomationProperties.SetName(submitBtn, "Transfer Funds");
+                        AutomationProperties.SetAutomationId(submitBtn, "");
+                        statusText.Text = "Status: Ready";
+                        AutomationProperties.SetName(statusText, "Status: Ready");
+                        break;
+                    }
+                }
+            };
+
+            showModalUi = (shown) =>
+            {
+                var modal = new Window
+                {
+                    Title = "Unexpected Notice",
+                    Width = 340,
+                    Height = 165,
+                    Left = window.Left + 120,
+                    Top = window.Top + 120,
+                    ShowInTaskbar = false,
+                    Owner = window,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    ResizeMode = ResizeMode.NoResize
+                };
+                var panel = new StackPanel { Margin = new Thickness(16) };
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "Unexpected Notice",
+                    FontSize = 15,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 10)
+                });
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "An unexpected dialog interrupted the workflow.",
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 12)
+                });
+                var okBtn = new Button { Content = "OK", Width = 80, Height = 28 };
+                okBtn.Click += (_, _) => modal.Close();
+                panel.Children.Add(okBtn);
+                modal.Content = panel;
+                modal.ContentRendered += (_, _) => shown.Set();
+                modalWin = modal;
+                try
+                {
+                    modal.ShowDialog();
+                }
+                catch
+                {
+                    shown.Set();
+                }
+                finally
+                {
+                    if (ReferenceEquals(modalWin, modal))
+                        modalWin = null;
+                }
+            };
+
+            window.Content = root;
+            window.ContentRendered += (_, _) =>
+            {
+                hwnd = new WindowInteropHelper(window).Handle;
+                ready.Set();
+            };
+            window.Show();
+            System.Windows.Threading.Dispatcher.Run();
+        });
+        uiThread.SetApartmentState(ApartmentState.STA);
+        uiThread.IsBackground = true;
+        uiThread.Start();
+
+        if (!ready.Wait(10000) || hwnd == IntPtr.Zero)
+        {
+            Console.WriteLine("{\"ready\":false}");
+            return 2;
+        }
+
+        Thread.Sleep(30);
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            ready = true,
+            hwnd = $"0x{hwnd.ToInt64():X8}",
+            pid = Environment.ProcessId
+        }, JsonOpts));
+        Console.Out.Flush();
+
+        string? line;
+        while ((line = Console.ReadLine()) != null)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                string cmd = doc.RootElement.GetProperty("cmd").GetString() ?? "";
+                if (cmd == "quit")
+                {
+                    Console.WriteLine("{\"ok\":true,\"status\":\"QUIT\"}");
+                    Console.Out.Flush();
+                    break;
+                }
+                else if (cmd == "snapshot")
+                {
+                    var el = AutomationElement.FromHandle(hwnd);
+                    var snap = UiaService.ScanWindowCached(el);
+                    Console.WriteLine(JsonSerializer.Serialize(snap, JsonOpts));
+                    Console.Out.Flush();
+                }
+                else if (cmd == "mutate")
+                {
+                    string mode = doc.RootElement.TryGetProperty("mode", out var modeEl)
+                        ? (modeEl.GetString() ?? "").Trim().ToLowerInvariant()
+                        : "";
+                    double dx = 140, dy = 85, width = 760, height = 520;
+                    if (doc.RootElement.TryGetProperty("dx", out var dxEl) && dxEl.ValueKind == JsonValueKind.Number)
+                        dx = dxEl.GetDouble();
+                    if (doc.RootElement.TryGetProperty("dy", out var dyEl) && dyEl.ValueKind == JsonValueKind.Number)
+                        dy = dyEl.GetDouble();
+                    if (doc.RootElement.TryGetProperty("width", out var wEl) && wEl.ValueKind == JsonValueKind.Number)
+                        width = wEl.GetDouble();
+                    if (doc.RootElement.TryGetProperty("height", out var hEl) && hEl.ValueKind == JsonValueKind.Number)
+                        height = hEl.GetDouble();
+                    string suffix = " Now";
+                    if (doc.RootElement.TryGetProperty("suffix", out var sufEl) && sufEl.ValueKind == JsonValueKind.String)
+                        suffix = sufEl.GetString() ?? " Now";
+
+                    if (mode == "inject_modal")
+                    {
+                        win!.Dispatcher.Invoke(() => cleanUi?.Invoke());
+                        var shown = new ManualResetEventSlim(false);
+                        win.Dispatcher.BeginInvoke(new Action(() => showModalUi?.Invoke(shown)));
+                        shown.Wait(2000);
+                        Thread.Sleep(60);
+                    }
+                    else
+                    {
+                        win!.Dispatcher.Invoke(() => mutateUi?.Invoke(mode, dx, dy, width, height, suffix));
+                        Thread.Sleep(60);
+                    }
+                    Console.WriteLine(JsonSerializer.Serialize(new { ok = true, mode = mode }, JsonOpts));
+                    Console.Out.Flush();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new { ok = false, error = ex.Message }, JsonOpts));
+                Console.Out.Flush();
+            }
+        }
+
+        try
+        {
+            if (win != null)
+            {
+                try { win.Dispatcher.Invoke(() => cleanUi?.Invoke()); } catch { }
+                Thread.Sleep(40);
+                try { win.Dispatcher.Invoke(() => win.Close()); } catch { }
+                try { win.Dispatcher.InvokeShutdown(); } catch { }
+                uiThread.Join(1500);
+            }
+        }
+        catch { }
+        return 0;
+    }
+
     private sealed class EmptyCanvasPanePeer : FrameworkElementAutomationPeer
     {
         public EmptyCanvasPanePeer(FrameworkElement owner) : base(owner) { }

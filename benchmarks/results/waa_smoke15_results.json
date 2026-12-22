@@ -1,0 +1,810 @@
+{
+  "total": 13,
+  "passed": 8,
+  "failed": 5,
+  "score": 0.615385,
+  "score_pct": 61.54,
+  "official_waa_score": {
+    "passed": 8,
+    "total": 13,
+    "pct": 61.54
+  },
+  "median_steps": 26.0,
+  "avg_wall_time_s": 172.753,
+  "avg_wall_time_ms": 172752.77,
+  "tasks_with_metrics": 13,
+  "total_tokens": {
+    "prompt_tokens": 3575426,
+    "completion_tokens": 70733,
+    "cached_tokens": 3278336,
+    "image_tokens": 0,
+    "total_tokens": 3646159
+  },
+  "avg_tokens": {
+    "prompt_tokens": 275032.77,
+    "completion_tokens": 5441.0,
+    "cached_tokens": 252179.69,
+    "image_tokens": 0.0,
+    "total_tokens": 280473.77
+  },
+  "avg_prompt_tokens": 275032.77,
+  "avg_completion_tokens": 5441.0,
+  "avg_cached_tokens": 252179.69,
+  "avg_image_tokens": 0.0,
+  "domains": [
+    {
+      "domain": "OS",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 10.0,
+      "avg_wall_time_s": 37.95,
+      "total_tokens": {
+        "prompt_tokens": 66626,
+        "completion_tokens": 1658,
+        "cached_tokens": 54016,
+        "image_tokens": 0,
+        "total_tokens": 68284
+      },
+      "avg_tokens": {
+        "prompt_tokens": 66626.0,
+        "completion_tokens": 1658.0,
+        "cached_tokens": 54016.0,
+        "image_tokens": 0.0,
+        "total_tokens": 68284.0
+      },
+      "avg_prompt_tokens": 66626.0,
+      "avg_completion_tokens": 1658.0,
+      "avg_cached_tokens": 54016.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "Windows Calc",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 90.701,
+      "total_tokens": {
+        "prompt_tokens": 345558,
+        "completion_tokens": 2966,
+        "cached_tokens": 318336,
+        "image_tokens": 0,
+        "total_tokens": 348524
+      },
+      "avg_tokens": {
+        "prompt_tokens": 345558.0,
+        "completion_tokens": 2966.0,
+        "cached_tokens": 318336.0,
+        "image_tokens": 0.0,
+        "total_tokens": 348524.0
+      },
+      "avg_prompt_tokens": 345558.0,
+      "avg_completion_tokens": 2966.0,
+      "avg_cached_tokens": 318336.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "Edge",
+      "total": 1,
+      "passed": 0,
+      "failed": 1,
+      "score_pct": 0.0,
+      "median_steps": 12.0,
+      "avg_wall_time_s": 43.393,
+      "total_tokens": {
+        "prompt_tokens": 76138,
+        "completion_tokens": 1921,
+        "cached_tokens": 64128,
+        "image_tokens": 0,
+        "total_tokens": 78059
+      },
+      "avg_tokens": {
+        "prompt_tokens": 76138.0,
+        "completion_tokens": 1921.0,
+        "cached_tokens": 64128.0,
+        "image_tokens": 0.0,
+        "total_tokens": 78059.0
+      },
+      "avg_prompt_tokens": 76138.0,
+      "avg_completion_tokens": 1921.0,
+      "avg_cached_tokens": 64128.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "VS Code",
+      "total": 1,
+      "passed": 0,
+      "failed": 1,
+      "score_pct": 0.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 141.901,
+      "total_tokens": {
+        "prompt_tokens": 396806,
+        "completion_tokens": 5424,
+        "cached_tokens": 368512,
+        "image_tokens": 0,
+        "total_tokens": 402230
+      },
+      "avg_tokens": {
+        "prompt_tokens": 396806.0,
+        "completion_tokens": 5424.0,
+        "cached_tokens": 368512.0,
+        "image_tokens": 0.0,
+        "total_tokens": 402230.0
+      },
+      "avg_prompt_tokens": 396806.0,
+      "avg_completion_tokens": 5424.0,
+      "avg_cached_tokens": 368512.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "LibreOffice Calc",
+      "total": 2,
+      "passed": 0,
+      "failed": 2,
+      "score_pct": 0.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 391.409,
+      "total_tokens": {
+        "prompt_tokens": 834161,
+        "completion_tokens": 30526,
+        "cached_tokens": 775552,
+        "image_tokens": 0,
+        "total_tokens": 864687
+      },
+      "avg_tokens": {
+        "prompt_tokens": 417080.5,
+        "completion_tokens": 15263.0,
+        "cached_tokens": 387776.0,
+        "image_tokens": 0.0,
+        "total_tokens": 432343.5
+      },
+      "avg_prompt_tokens": 417080.5,
+      "avg_completion_tokens": 15263.0,
+      "avg_cached_tokens": 387776.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "LibreOffice Writer",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 332.941,
+      "total_tokens": {
+        "prompt_tokens": 350014,
+        "completion_tokens": 8358,
+        "cached_tokens": 321152,
+        "image_tokens": 0,
+        "total_tokens": 358372
+      },
+      "avg_tokens": {
+        "prompt_tokens": 350014.0,
+        "completion_tokens": 8358.0,
+        "cached_tokens": 321152.0,
+        "image_tokens": 0.0,
+        "total_tokens": 358372.0
+      },
+      "avg_prompt_tokens": 350014.0,
+      "avg_completion_tokens": 8358.0,
+      "avg_cached_tokens": 321152.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "VLC",
+      "total": 1,
+      "passed": 0,
+      "failed": 1,
+      "score_pct": 0.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 229.718,
+      "total_tokens": {
+        "prompt_tokens": 471161,
+        "completion_tokens": 6623,
+        "cached_tokens": 434560,
+        "image_tokens": 0,
+        "total_tokens": 477784
+      },
+      "avg_tokens": {
+        "prompt_tokens": 471161.0,
+        "completion_tokens": 6623.0,
+        "cached_tokens": 434560.0,
+        "image_tokens": 0.0,
+        "total_tokens": 477784.0
+      },
+      "avg_prompt_tokens": 471161.0,
+      "avg_completion_tokens": 6623.0,
+      "avg_cached_tokens": 434560.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "File Explorer",
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 22.0,
+      "avg_wall_time_s": 87.468,
+      "total_tokens": {
+        "prompt_tokens": 537633,
+        "completion_tokens": 5425,
+        "cached_tokens": 495744,
+        "image_tokens": 0,
+        "total_tokens": 543058
+      },
+      "avg_tokens": {
+        "prompt_tokens": 268816.5,
+        "completion_tokens": 2712.5,
+        "cached_tokens": 247872.0,
+        "image_tokens": 0.0,
+        "total_tokens": 271529.0
+      },
+      "avg_prompt_tokens": 268816.5,
+      "avg_completion_tokens": 2712.5,
+      "avg_cached_tokens": 247872.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "Settings",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 13.0,
+      "avg_wall_time_s": 166.939,
+      "total_tokens": {
+        "prompt_tokens": 94154,
+        "completion_tokens": 2247,
+        "cached_tokens": 81536,
+        "image_tokens": 0,
+        "total_tokens": 96401
+      },
+      "avg_tokens": {
+        "prompt_tokens": 94154.0,
+        "completion_tokens": 2247.0,
+        "cached_tokens": 81536.0,
+        "image_tokens": 0.0,
+        "total_tokens": 96401.0
+      },
+      "avg_prompt_tokens": 94154.0,
+      "avg_completion_tokens": 2247.0,
+      "avg_cached_tokens": 81536.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "Clock",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 18.0,
+      "avg_wall_time_s": 71.326,
+      "total_tokens": {
+        "prompt_tokens": 143303,
+        "completion_tokens": 2299,
+        "cached_tokens": 131840,
+        "image_tokens": 0,
+        "total_tokens": 145602
+      },
+      "avg_tokens": {
+        "prompt_tokens": 143303.0,
+        "completion_tokens": 2299.0,
+        "cached_tokens": 131840.0,
+        "image_tokens": 0.0,
+        "total_tokens": 145602.0
+      },
+      "avg_prompt_tokens": 143303.0,
+      "avg_completion_tokens": 2299.0,
+      "avg_cached_tokens": 131840.0,
+      "avg_image_tokens": 0.0
+    },
+    {
+      "domain": "Paint",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 21.0,
+      "avg_wall_time_s": 173.165,
+      "total_tokens": {
+        "prompt_tokens": 259872,
+        "completion_tokens": 3286,
+        "cached_tokens": 232960,
+        "image_tokens": 0,
+        "total_tokens": 263158
+      },
+      "avg_tokens": {
+        "prompt_tokens": 259872.0,
+        "completion_tokens": 3286.0,
+        "cached_tokens": 232960.0,
+        "image_tokens": 0.0,
+        "total_tokens": 263158.0
+      },
+      "avg_prompt_tokens": 259872.0,
+      "avg_completion_tokens": 3286.0,
+      "avg_cached_tokens": 232960.0,
+      "avg_image_tokens": 0.0
+    }
+  ],
+  "breakdown": {
+    "OS": {
+      "domain": "OS",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 10.0,
+      "avg_wall_time_s": 37.95,
+      "total_tokens": {
+        "prompt_tokens": 66626,
+        "completion_tokens": 1658,
+        "cached_tokens": 54016,
+        "image_tokens": 0,
+        "total_tokens": 68284
+      },
+      "avg_tokens": {
+        "prompt_tokens": 66626.0,
+        "completion_tokens": 1658.0,
+        "cached_tokens": 54016.0,
+        "image_tokens": 0.0,
+        "total_tokens": 68284.0
+      },
+      "avg_prompt_tokens": 66626.0,
+      "avg_completion_tokens": 1658.0,
+      "avg_cached_tokens": 54016.0,
+      "avg_image_tokens": 0.0
+    },
+    "Windows Calc": {
+      "domain": "Windows Calc",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 90.701,
+      "total_tokens": {
+        "prompt_tokens": 345558,
+        "completion_tokens": 2966,
+        "cached_tokens": 318336,
+        "image_tokens": 0,
+        "total_tokens": 348524
+      },
+      "avg_tokens": {
+        "prompt_tokens": 345558.0,
+        "completion_tokens": 2966.0,
+        "cached_tokens": 318336.0,
+        "image_tokens": 0.0,
+        "total_tokens": 348524.0
+      },
+      "avg_prompt_tokens": 345558.0,
+      "avg_completion_tokens": 2966.0,
+      "avg_cached_tokens": 318336.0,
+      "avg_image_tokens": 0.0
+    },
+    "Edge": {
+      "domain": "Edge",
+      "total": 1,
+      "passed": 0,
+      "failed": 1,
+      "score_pct": 0.0,
+      "median_steps": 12.0,
+      "avg_wall_time_s": 43.393,
+      "total_tokens": {
+        "prompt_tokens": 76138,
+        "completion_tokens": 1921,
+        "cached_tokens": 64128,
+        "image_tokens": 0,
+        "total_tokens": 78059
+      },
+      "avg_tokens": {
+        "prompt_tokens": 76138.0,
+        "completion_tokens": 1921.0,
+        "cached_tokens": 64128.0,
+        "image_tokens": 0.0,
+        "total_tokens": 78059.0
+      },
+      "avg_prompt_tokens": 76138.0,
+      "avg_completion_tokens": 1921.0,
+      "avg_cached_tokens": 64128.0,
+      "avg_image_tokens": 0.0
+    },
+    "VS Code": {
+      "domain": "VS Code",
+      "total": 1,
+      "passed": 0,
+      "failed": 1,
+      "score_pct": 0.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 141.901,
+      "total_tokens": {
+        "prompt_tokens": 396806,
+        "completion_tokens": 5424,
+        "cached_tokens": 368512,
+        "image_tokens": 0,
+        "total_tokens": 402230
+      },
+      "avg_tokens": {
+        "prompt_tokens": 396806.0,
+        "completion_tokens": 5424.0,
+        "cached_tokens": 368512.0,
+        "image_tokens": 0.0,
+        "total_tokens": 402230.0
+      },
+      "avg_prompt_tokens": 396806.0,
+      "avg_completion_tokens": 5424.0,
+      "avg_cached_tokens": 368512.0,
+      "avg_image_tokens": 0.0
+    },
+    "LibreOffice Calc": {
+      "domain": "LibreOffice Calc",
+      "total": 2,
+      "passed": 0,
+      "failed": 2,
+      "score_pct": 0.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 391.409,
+      "total_tokens": {
+        "prompt_tokens": 834161,
+        "completion_tokens": 30526,
+        "cached_tokens": 775552,
+        "image_tokens": 0,
+        "total_tokens": 864687
+      },
+      "avg_tokens": {
+        "prompt_tokens": 417080.5,
+        "completion_tokens": 15263.0,
+        "cached_tokens": 387776.0,
+        "image_tokens": 0.0,
+        "total_tokens": 432343.5
+      },
+      "avg_prompt_tokens": 417080.5,
+      "avg_completion_tokens": 15263.0,
+      "avg_cached_tokens": 387776.0,
+      "avg_image_tokens": 0.0
+    },
+    "LibreOffice Writer": {
+      "domain": "LibreOffice Writer",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 332.941,
+      "total_tokens": {
+        "prompt_tokens": 350014,
+        "completion_tokens": 8358,
+        "cached_tokens": 321152,
+        "image_tokens": 0,
+        "total_tokens": 358372
+      },
+      "avg_tokens": {
+        "prompt_tokens": 350014.0,
+        "completion_tokens": 8358.0,
+        "cached_tokens": 321152.0,
+        "image_tokens": 0.0,
+        "total_tokens": 358372.0
+      },
+      "avg_prompt_tokens": 350014.0,
+      "avg_completion_tokens": 8358.0,
+      "avg_cached_tokens": 321152.0,
+      "avg_image_tokens": 0.0
+    },
+    "VLC": {
+      "domain": "VLC",
+      "total": 1,
+      "passed": 0,
+      "failed": 1,
+      "score_pct": 0.0,
+      "median_steps": 26.0,
+      "avg_wall_time_s": 229.718,
+      "total_tokens": {
+        "prompt_tokens": 471161,
+        "completion_tokens": 6623,
+        "cached_tokens": 434560,
+        "image_tokens": 0,
+        "total_tokens": 477784
+      },
+      "avg_tokens": {
+        "prompt_tokens": 471161.0,
+        "completion_tokens": 6623.0,
+        "cached_tokens": 434560.0,
+        "image_tokens": 0.0,
+        "total_tokens": 477784.0
+      },
+      "avg_prompt_tokens": 471161.0,
+      "avg_completion_tokens": 6623.0,
+      "avg_cached_tokens": 434560.0,
+      "avg_image_tokens": 0.0
+    },
+    "File Explorer": {
+      "domain": "File Explorer",
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 22.0,
+      "avg_wall_time_s": 87.468,
+      "total_tokens": {
+        "prompt_tokens": 537633,
+        "completion_tokens": 5425,
+        "cached_tokens": 495744,
+        "image_tokens": 0,
+        "total_tokens": 543058
+      },
+      "avg_tokens": {
+        "prompt_tokens": 268816.5,
+        "completion_tokens": 2712.5,
+        "cached_tokens": 247872.0,
+        "image_tokens": 0.0,
+        "total_tokens": 271529.0
+      },
+      "avg_prompt_tokens": 268816.5,
+      "avg_completion_tokens": 2712.5,
+      "avg_cached_tokens": 247872.0,
+      "avg_image_tokens": 0.0
+    },
+    "Settings": {
+      "domain": "Settings",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 13.0,
+      "avg_wall_time_s": 166.939,
+      "total_tokens": {
+        "prompt_tokens": 94154,
+        "completion_tokens": 2247,
+        "cached_tokens": 81536,
+        "image_tokens": 0,
+        "total_tokens": 96401
+      },
+      "avg_tokens": {
+        "prompt_tokens": 94154.0,
+        "completion_tokens": 2247.0,
+        "cached_tokens": 81536.0,
+        "image_tokens": 0.0,
+        "total_tokens": 96401.0
+      },
+      "avg_prompt_tokens": 94154.0,
+      "avg_completion_tokens": 2247.0,
+      "avg_cached_tokens": 81536.0,
+      "avg_image_tokens": 0.0
+    },
+    "Clock": {
+      "domain": "Clock",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 18.0,
+      "avg_wall_time_s": 71.326,
+      "total_tokens": {
+        "prompt_tokens": 143303,
+        "completion_tokens": 2299,
+        "cached_tokens": 131840,
+        "image_tokens": 0,
+        "total_tokens": 145602
+      },
+      "avg_tokens": {
+        "prompt_tokens": 143303.0,
+        "completion_tokens": 2299.0,
+        "cached_tokens": 131840.0,
+        "image_tokens": 0.0,
+        "total_tokens": 145602.0
+      },
+      "avg_prompt_tokens": 143303.0,
+      "avg_completion_tokens": 2299.0,
+      "avg_cached_tokens": 131840.0,
+      "avg_image_tokens": 0.0
+    },
+    "Paint": {
+      "domain": "Paint",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "score_pct": 100.0,
+      "median_steps": 21.0,
+      "avg_wall_time_s": 173.165,
+      "total_tokens": {
+        "prompt_tokens": 259872,
+        "completion_tokens": 3286,
+        "cached_tokens": 232960,
+        "image_tokens": 0,
+        "total_tokens": 263158
+      },
+      "avg_tokens": {
+        "prompt_tokens": 259872.0,
+        "completion_tokens": 3286.0,
+        "cached_tokens": 232960.0,
+        "image_tokens": 0.0,
+        "total_tokens": 263158.0
+      },
+      "avg_prompt_tokens": 259872.0,
+      "avg_completion_tokens": 3286.0,
+      "avg_cached_tokens": 232960.0,
+      "avg_image_tokens": 0.0
+    }
+  },
+  "baselines": {
+    "navi_pct": 19.5,
+    "human_pct": 74.5,
+    "source": "Microsoft WindowsAgentArena (WAA) paper"
+  },
+  "delta_vs_navi_pp": 42.04,
+  "gap_to_human_pp": 12.96,
+  "tasks": [
+    {
+      "task_id": "02F10F89-7171-4D37-8550-A00BA8930CDF-WOS",
+      "passed": true,
+      "domain": "Clock",
+      "steps": 18,
+      "wall_time_s": 71.326,
+      "prompt_tokens": 143303,
+      "completion_tokens": 2299,
+      "cached_tokens": 131840,
+      "image_tokens": 0,
+      "total_tokens": 145602,
+      "has_metrics": true
+    },
+    {
+      "task_id": "22e529ff-4199-4ffb-95b7-8e5be9b7a860-WOS",
+      "passed": true,
+      "domain": "File Explorer",
+      "steps": 26,
+      "wall_time_s": 109.204,
+      "prompt_tokens": 374174,
+      "completion_tokens": 3616,
+      "cached_tokens": 347904,
+      "image_tokens": 0,
+      "total_tokens": 377790,
+      "has_metrics": true
+    },
+    {
+      "task_id": "e27984c7-968c-48d7-b2c3-6e45cdcc5249-WOS",
+      "passed": true,
+      "domain": "File Explorer",
+      "steps": 18,
+      "wall_time_s": 65.731,
+      "prompt_tokens": 163459,
+      "completion_tokens": 1809,
+      "cached_tokens": 147840,
+      "image_tokens": 0,
+      "total_tokens": 165268,
+      "has_metrics": true
+    },
+    {
+      "task_id": "04d9aeaf-7bed-4024-bedb-e10e6f00eb7f-WOS",
+      "passed": false,
+      "domain": "LibreOffice Calc",
+      "steps": 26,
+      "wall_time_s": 408.252,
+      "prompt_tokens": 392672,
+      "completion_tokens": 16053,
+      "cached_tokens": 363392,
+      "image_tokens": 0,
+      "total_tokens": 408725,
+      "has_metrics": true
+    },
+    {
+      "task_id": "0bf05a7d-b28b-44d2-955a-50b41e24012a-WOS",
+      "passed": false,
+      "domain": "LibreOffice Calc",
+      "steps": 26,
+      "wall_time_s": 374.565,
+      "prompt_tokens": 441489,
+      "completion_tokens": 14473,
+      "cached_tokens": 412160,
+      "image_tokens": 0,
+      "total_tokens": 455962,
+      "has_metrics": true
+    },
+    {
+      "task_id": "0e763496-b6bb-4508-a427-fad0b6c3e195-WOS",
+      "passed": true,
+      "domain": "LibreOffice Writer",
+      "steps": 26,
+      "wall_time_s": 332.941,
+      "prompt_tokens": 350014,
+      "completion_tokens": 8358,
+      "cached_tokens": 321152,
+      "image_tokens": 0,
+      "total_tokens": 358372,
+      "has_metrics": true
+    },
+    {
+      "task_id": "3544ac9a-6aee-4a0b-a203-bc7b59b272b6-WOS",
+      "passed": true,
+      "domain": "Paint",
+      "steps": 21,
+      "wall_time_s": 173.165,
+      "prompt_tokens": 259872,
+      "completion_tokens": 3286,
+      "cached_tokens": 232960,
+      "image_tokens": 0,
+      "total_tokens": 263158,
+      "has_metrics": true
+    },
+    {
+      "task_id": "5b46f4a4-1a78-4860-ad92-76e051fa7efc-wos",
+      "passed": false,
+      "domain": "Edge",
+      "steps": 12,
+      "wall_time_s": 43.393,
+      "prompt_tokens": 76138,
+      "completion_tokens": 1921,
+      "cached_tokens": 64128,
+      "image_tokens": 0,
+      "total_tokens": 78059,
+      "has_metrics": true
+    },
+    {
+      "task_id": "366de66e-cbae-4d72-b042-26390db2b145-WOS",
+      "passed": true,
+      "domain": "OS",
+      "steps": 10,
+      "wall_time_s": 37.95,
+      "prompt_tokens": 66626,
+      "completion_tokens": 1658,
+      "cached_tokens": 54016,
+      "image_tokens": 0,
+      "total_tokens": 68284,
+      "has_metrics": true
+    },
+    {
+      "task_id": "9504989a-0d6e-4017-aefb-d359f6c752aa-wos",
+      "passed": true,
+      "domain": "Settings",
+      "steps": 13,
+      "wall_time_s": 166.939,
+      "prompt_tokens": 94154,
+      "completion_tokens": 2247,
+      "cached_tokens": 81536,
+      "image_tokens": 0,
+      "total_tokens": 96401,
+      "has_metrics": true
+    },
+    {
+      "task_id": "fba2c100-79e8-42df-ae74-b592418d54f4-WOS",
+      "passed": false,
+      "domain": "VLC",
+      "steps": 26,
+      "wall_time_s": 229.718,
+      "prompt_tokens": 471161,
+      "completion_tokens": 6623,
+      "cached_tokens": 434560,
+      "image_tokens": 0,
+      "total_tokens": 477784,
+      "has_metrics": true
+    },
+    {
+      "task_id": "70745df8-f2f5-42bd-8074-fbc10334fcc5-2-WOS",
+      "passed": false,
+      "domain": "VS Code",
+      "steps": 26,
+      "wall_time_s": 141.901,
+      "prompt_tokens": 396806,
+      "completion_tokens": 5424,
+      "cached_tokens": 368512,
+      "image_tokens": 0,
+      "total_tokens": 402230,
+      "has_metrics": true
+    },
+    {
+      "task_id": "28b91a24-5d97-4c2a-891c-dccbd3820c62-WOS-2",
+      "passed": true,
+      "domain": "Windows Calc",
+      "steps": 26,
+      "wall_time_s": 90.701,
+      "prompt_tokens": 345558,
+      "completion_tokens": 2966,
+      "cached_tokens": 318336,
+      "image_tokens": 0,
+      "total_tokens": 348524,
+      "has_metrics": true
+    }
+  ]
+}
