@@ -71,9 +71,7 @@ python -m cm_mcp serve --transport http --port 38451
 <summary>Build from Source (.NET 9 SDK) & Windows Autostart</summary>
 
 ```powershell
-dotnet build engine/CmEngine/CmEngine.csproj -c Release
-dotnet build engine/CmGuard/CmGuard.csproj -c Release
-dotnet build engine/CmTray/CmTray.csproj -c Release
+dotnet build engine/CompMaster.sln -c Release
 python -m cm_mcp doctor
 python -m cm_mcp autostart enable
 ```
@@ -112,8 +110,9 @@ Deeper documentation for benchmarks, security, architecture, and development liv
 - [Benchmarks & Reproduction](docs/benchmarks.md) — full WAA domains, safety v3, A/B/C harness, latency tables & raw JSON.
 - [Security Model, Guardrails & Per-App Consent](docs/security.md) — L0–L3 policy, IPC/hook hardening, kill switch & app identity.
 - [Architecture, 12 MCP Tools & Control Center](docs/architecture.md) — 4-tier execution flow, tools, 5-view UI & Skill Studio.
-- [Development, 25 Test Suites & Release Packaging](docs/development.md) — build, selftests, packaging & troubleshooting.
-- [Changelog](CHANGELOG.md) — release history from v2.6.0 through v3.2.0.
+- [Development, Testing & Release Packaging](docs/development.md) — build, lint/typecheck, 285 tests, packaging & troubleshooting.
+- [Release Checklist](docs/release.md) — mandatory version sync, Ed25519 signing, clean Release rebuild & verification gates.
+- [Changelog](CHANGELOG.md) — release history from v2.6.0 through v3.2.0 and unreleased hardening work.
 
 ## License
 

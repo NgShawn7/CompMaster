@@ -1,6 +1,6 @@
 # Development, Testing & Release Packaging
 
-Developer guide for building CompMaster from source, running the 25 test suites (212 tests), packaging release zips, and troubleshooting common Windows issues.
+Developer guide for building CompMaster from source, running lint/typecheck and the full test suite (285 tests via `unittest discover`), packaging release zips, and troubleshooting common Windows issues.
 
 ## Requirements
 
@@ -12,37 +12,44 @@ Developer guide for building CompMaster from source, running the 25 test suites 
 
 ```text
 CompMaster/
-├── cm_mcp/                  # Universal MCP Server (stdio & 127.0.0.1 HTTP, 12 cm_* tools), 16 client setup, updater
+├── cm_mcp/                  # Single Python namespace: Universal MCP Server (12 cm_* tools), 16 client setup, updater
 │   ├── control_center/      # 3-language Control Center package (routes, static assets, i18n, auth/CSRF)
+│   ├── _cli/                # Unified cm CLI, policy_rules.json (single source), L0-L3 policy, WORM audit, telemetry
+│   ├── _daemon/             # Chrome MV3 Native Host, ARIA normalizer, Local Vision/OCR, Skill Compiler, PiP
+│   ├── ed25519.py           # Pure-stdlib RFC 8032 Ed25519 signature verifier for self-updater
+│   ├── logging_utils.py     # Side-effect-free stdlib logging helpers
 │   ├── lifecycle.py         # Multi-client PID leases + lazy CmGuard / CmEngine / CmTray bootstrap
 │   ├── setup_clients.py     # 16 MCP harnesses, truthful 3-state detection, backups & 1-click install/uninstall
-│   ├── updater.py           # Opt-in GitHub Release checker + SHA-256 verified staged self-updater (never an MCP tool)
+│   ├── updater.py           # Opt-in GitHub Release checker + Ed25519 & SHA-256 verified self-updater (never an MCP tool)
 │   ├── backends/            # DesktopBackend abstraction & RLock-synchronized WindowsDesktopBackend
 │   ├── tools/               # Modular MCP cm_* tools with MCP 2025-03-26 annotations
-│   └── transports/          # stdio & stateful Streamable HTTP (Bearer + Origin + Mcp-Session-Id)
+│   └── transports/          # stdio & stateful Streamable HTTP (Host + Origin + Bearer + Mcp-Session-Id)
 ├── engine/
+│   ├── CompMaster.sln       # Unified .NET 9 solution (TreatWarningsAsErrors via Directory.Build.props)
+│   ├── Directory.Build.props
+│   ├── Shared/CmEnv.cs      # Shared environment helper linked into all 3 C# projects
 │   ├── CmEngine/            # .NET 9 UIA3/UIA2, SendInput, WGC/OCR, Skill Replay, embedded PolicyGuard
 │   ├── CmGuard/             # .NET 9 Out-of-process emergency kill guard
 │   └── CmTray/              # .NET 9 WinForms System Tray + 3-language UI + per-monitor StatusOverlay
-├── cm_mcp/_cli/             # Unified cm CLI, policy_rules.json (single source), L0-L3 policy, WORM audit, telemetry
-├── cm_mcp/_daemon/          # Chrome MV3 Native Host, ARIA normalizer, Local Vision/OCR, Skill Compiler, PiP
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
-├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 25 unit, integration, packaging & red-team test suites (212 tests)
+├── scripts/                 # Release packager, Ed25519 release signer (sign_release.py), installers, host registration
+└── tests/                   # Full unittest suite (285 tests, incl. 68 Python <-> C# policy golden vectors)
 ```
 
 ## Build from Source
 
 ```powershell
-# 1. Build .NET 9 Release binaries (zero NuGet dependencies)
-dotnet build engine/CmEngine/CmEngine.csproj -c Release
-dotnet build engine/CmGuard/CmGuard.csproj -c Release
-dotnet build engine/CmTray/CmTray.csproj -c Release
+# 1. Build clean .NET 9 Release binaries (zero NuGet deps; excludes WpfTestBench.cs)
+dotnet build engine/CompMaster.sln -c Release
+
+# (Optional) Build with WpfTestBench enabled when running live/benchmark selftest suites:
+# dotnet build engine/CompMaster.sln -c Release -p:IncludeTestBench=true
 
 # 2. Verify environment, binaries, policy parity, and native selftests
 python -m cm_mcp doctor
 .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-policy
+.\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-policy --vectors tests\fixtures\policy_golden_vectors.json
 .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-input-gap
 .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-app-identity
 .\engine\CmTray\bin\Release\net9.0-windows\CmTray.exe --self-check
@@ -60,10 +67,15 @@ python -m cm_mcp install --clients auto
 ## Testing & Packaging
 
 ```powershell
-# Run all 25 test suites (212 tests; Ran 212 tests ... OK (skipped=12) in headless CI)
-python -m unittest tests.test_v3_2_wave2_core tests.test_v3_1_wave1_reliability tests.test_waa_official_adapter tests.test_benchmarks_v3_safety_and_drift tests.test_ab_harness tests.test_v3_0_i18n_harnesses_updater tests.test_v2_8_1_control_center_ui_and_autostart tests.test_v2_8_app_consent_and_identity tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Lint & typecheck (dev-only tools; zero runtime pip deps)
+python -m ruff check cm_mcp hooks scripts
+python -m mypy cm_mcp
 
-# Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
+# Run the full test suite (285 tests; headless/hardware tests skip automatically under CI=true)
+python -m unittest discover -s tests -p "test_*.py" -v
+
+# Rebuild clean Release binaries (without WpfTestBench) & package release zips + SHA256SUMS.txt
+dotnet build engine/CompMaster.sln -c Release -t:Rebuild -p:IncludeTestBench=false
 python scripts/package_plugin.py --target all --out-dir dist
 
 # Verify downloaded release archive integrity on Windows
@@ -71,7 +83,7 @@ Get-FileHash .\compmaster-v3.2.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'compmaster.*\.zip$'
 ```
 
-Release artifacts are `compmaster-v3.2.0.zip` (Antigravity Plugin) and `compmaster-mcp-v3.2.0.zip` (Universal MCP for the 16 supported harnesses), published with `SHA256SUMS.txt`. Automated builds, full 25-suite Windows tests, native selftests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](../.github/workflows/windows-ci-release.yml).
+Release artifacts are `compmaster-v3.2.0.zip` (Antigravity Plugin) and `compmaster-mcp-v3.2.0.zip` (Universal MCP for the 16 supported harnesses), published with `SHA256SUMS.txt` and `SHA256SUMS.txt.sig` (Ed25519). Automated lint/typecheck, builds, full Windows `unittest discover`, native selftests, and release zip packaging run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](../.github/workflows/windows-ci-release.yml). See [release.md](release.md) for the mandatory pre-tag release checklist.
 
 ## Notes & Troubleshooting
 

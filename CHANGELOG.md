@@ -2,6 +2,16 @@
 
 Release history for CompMaster. Full artifacts and notes are published on [GitHub Releases](https://github.com/NgShawn7/CompMaster/releases).
 
+## [Unreleased]
+
+### Security, Architecture & CI Hardening (Phases 1–5)
+
+* **IPC, HTTP & supply-chain hardening:** Removed default-ACL Named Pipe fallback in `DaemonServer.cs` (fail-closed with exponential backoff, rate-limited logging, and circuit-breaker); enforced fail-closed loopback `Host` header validation (`403 FORBIDDEN_HOST`) across `http_local.py` (including `/health`) and Control Center; added pure-stdlib RFC 8032 Ed25519 detached signature verification (`cm_mcp/ed25519.py`, `scripts/sign_release.py`, embedded `UPDATER_SIGNING_PUBKEY_HEX`, `SHA256SUMS.txt.sig`) for the self-updater with no runtime bypass.
+* **.NET solution & Release hygiene:** Added unified `engine/CompMaster.sln` + `engine/Directory.Build.props` (`TreatWarningsAsErrors`, `AnalysisLevel=latest-recommended`), consolidated `engine/Shared/CmEnv.cs` across all 3 C# projects, and excluded `WpfTestBench.cs` (1,529 LOC) from clean Release binaries (`-p:IncludeTestBench=false`, verified in CI).
+* **CI, static analysis & structured error handling:** Switched CI to `python -m unittest discover -s tests -p "test_*.py" -v` (**285 tests**, integrating 6 previously skipped suites), added `lint-and-typecheck` job (`ruff` + `mypy`, zero runtime deps), added `cm_mcp/logging_utils.py`, and replaced silent `except ...: pass` blocks in core security/state modules.
+* **Control Center package & single `cm_mcp` namespace:** Split the 6,374-LOC `cm_mcp/control_center.py` into `cm_mcp/control_center/` (routes, static `index.html`/`styles.css`/`app.js`, JSON `en`/`vi`/`zh` i18n, auth); consolidated `cli/`, `daemon/`, and `mcp/` into `cm_mcp` (`pyproject.toml` exports only `cm_mcp*`, keeping root compatibility shims out of wheels/zips).
+* **Policy parity & release governance:** Added 68 shared Python ↔ `CmEngine.exe` golden policy vectors (`tests/fixtures/policy_golden_vectors.json`, `tests/test_policy_golden_vectors.py`), created `docs/release.md`, and updated `AGENTS.md`.
+
 ## [v3.2.0](https://github.com/NgShawn7/CompMaster/releases/tag/v3.2.0) — 2026-12-22
 
 ### Highlights

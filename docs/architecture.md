@@ -55,7 +55,7 @@ The MCP surface is exactly 12 `cm_*` tools, each with MCP `2025-03-26` annotatio
 * **`cm_control`**: Control safety latch, privileges, and per-app consent: `kill`, `resume`, `resume_kill` (requires `approved=true`), `set_profile`, 1-click UAC `elevate`, `list_apps`, `app_consent` (allow/deny requires `approved=true`), and `revoke_app`.
 * **`cm_metrics`**: Inspect token consumption & estimated savings telemetry across `cm_*` calls (`summary`, `dashboard`, or `reset` requiring approval).
 
-The **opt-in SHA-256 verified safe self-updater** is never exposed as an MCP tool (`cm-mcp update ...` CLI and authenticated Control Center `/api/updates/*` only); see [security.md](security.md) for its verification and protected-apply rules.
+The **opt-in Ed25519-signed & SHA-256 verified safe self-updater** is never exposed as an MCP tool (`cm-mcp update ...` CLI and authenticated Control Center `/api/updates/*` only); see [security.md](security.md) for its verification and protected-apply rules.
 
 ## Control Center (5 Views, 3 Languages)
 
@@ -90,4 +90,4 @@ cm skill import flow.cuskill.json --approved
 
 ## Runtime Lifecycle & Transports
 
-The `cm_mcp` package manages multi-client PID leases plus lazy `CmGuard` / `CmEngine` / `CmTray` bootstrap. The Streamable HTTP transport binds strictly to `127.0.0.1`, requires a Bearer token + `Origin` check, supports JSON-RPC batch arrays, and tracks stateful `Mcp-Session-Id` sessions (`DELETE /mcp` returns `204`). See [development.md](development.md) for project layout and [ADR-001](ADR-001-core-engine-and-ipc.md) for the core engine and IPC rationale.
+The `cm_mcp` package manages multi-client PID leases plus lazy `CmGuard` / `CmEngine` / `CmTray` bootstrap. The Streamable HTTP transport binds strictly to `127.0.0.1`, enforces fail-closed `Host` + `Origin` checks and a Bearer token, supports JSON-RPC batch arrays, and tracks stateful `Mcp-Session-Id` sessions (`DELETE /mcp` returns `204`). See [development.md](development.md) for project layout and [ADR-001](ADR-001-core-engine-and-ipc.md) for the core engine and IPC rationale.
