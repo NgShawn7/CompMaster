@@ -38,6 +38,50 @@ def is_allowed_origin(origin: Optional[str]) -> bool:
         return False
 
 
+def _valid_port_text(port_text: str) -> bool:
+    if not port_text or not port_text.isascii() or not port_text.isdigit():
+        return False
+    port = int(port_text)
+    return 1 <= port <= 65535
+
+
+def is_allowed_host(host_header: Optional[str]) -> bool:
+    """Validate the HTTP Host header against loopback hosts (DNS rebinding defense).
+
+    Missing/empty/malformed headers fail closed. Accepts only 127.0.0.1, localhost
+    and ::1, optionally with a port (IPv6 literals must be bracketed, e.g. [::1]:38451).
+    """
+    if host_header is None:
+        return False
+    raw = str(host_header).strip()
+    if not raw:
+        return False
+    if raw == "::1":
+        return True
+    if any(ch.isspace() for ch in raw) or any(ch in raw for ch in (",", "/", "\\", "@")):
+        return False
+    host = raw
+    if raw.startswith("["):
+        end = raw.find("]")
+        if end <= 1:
+            return False
+        host = raw[1:end]
+        rest = raw[end + 1 :]
+        if rest:
+            if not rest.startswith(":") or not _valid_port_text(rest[1:]):
+                return False
+        if ":" not in host:
+            return False
+    else:
+        if raw.count(":") > 1:
+            return False
+        if ":" in raw:
+            host, port_text = raw.rsplit(":", 1)
+            if not _valid_port_text(port_text):
+                return False
+    return host.lower() in _ALLOWED_LOOPBACK_HOSTS
+
+
 def create_local_http_server(
     server: McpServer,
     state_dir: Path,
@@ -102,7 +146,15 @@ def create_local_http_server(
             self.end_headers()
             self.wfile.write(raw)
 
+        def _check_host(self) -> bool:
+            if not is_allowed_host(self.headers.get("Host")):
+                self._send_json(403, {"ok": False, "error": "FORBIDDEN_HOST"})
+                return False
+            return True
+
         def _check_origin_and_auth(self, require_auth: bool = True) -> bool:
+            if not self._check_host():
+                return False
             origin = self.headers.get("Origin")
             if not is_allowed_origin(origin):
                 self._send_json(403, {"ok": False, "error": "FORBIDDEN_ORIGIN"})
@@ -116,6 +168,8 @@ def create_local_http_server(
             return True
 
         def do_GET(self) -> None:
+            if not self._check_host():
+                return
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
             if path == "/health":
                 if not self._check_origin_and_auth(require_auth=False):
@@ -132,6 +186,8 @@ def create_local_http_server(
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
 
         def do_DELETE(self) -> None:
+            if not self._check_host():
+                return
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
             if path != "/mcp":
                 self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
@@ -151,6 +207,8 @@ def create_local_http_server(
             self.end_headers()
 
         def do_POST(self) -> None:
+            if not self._check_host():
+                return
             if self.path.split("?", 1)[0].rstrip("/") != "/mcp":
                 self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
                 return

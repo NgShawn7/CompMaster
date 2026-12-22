@@ -31,7 +31,7 @@ for _p in (str(ROOT), str(CLI_DIR)):
 
 from audit_worm import WormAuditLog  # noqa: E402
 from cm_mcp import __version__ as CM_VERSION  # noqa: E402
-from cm_mcp import control_center, lifecycle, paths, setup_clients, skill_sync, updater  # noqa: E402
+from cm_mcp import control_center, ed25519, lifecycle, paths, setup_clients, skill_sync, updater  # noqa: E402
 from cm_mcp.protocol import McpServer, build_default_registry  # noqa: E402
 import policy_profile as pp  # noqa: E402
 
@@ -967,6 +967,125 @@ def _make_member_zip(path: Path, name: str, *, symlink: bool = False) -> None:
     assert path.exists()
 
 
+class TestEd25519ReleaseSigning(unittest.TestCase):
+    RFC8032_VECTORS = (
+        (
+            "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+            "",
+            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+        ),
+        (
+            "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+            "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+            "72",
+            "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+        ),
+        (
+            "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+            "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+            "af82",
+            "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a",
+        ),
+    )
+
+    def test_rfc8032_standard_vectors(self) -> None:
+        for idx, (seed_hex, pub_hex, msg_hex, sig_hex) in enumerate(self.RFC8032_VECTORS, 1):
+            with self.subTest(vector=idx):
+                seed = bytes.fromhex(seed_hex)
+                pub = bytes.fromhex(pub_hex)
+                msg = bytes.fromhex(msg_hex)
+                sig = bytes.fromhex(sig_hex)
+                self.assertEqual(ed25519.public_key_from_seed(seed), pub)
+                self.assertEqual(ed25519.sign(seed, msg), sig)
+                self.assertTrue(ed25519.verify(pub, msg, sig))
+                self.assertFalse(ed25519.verify(pub, msg + b"\x00", sig))
+                bad_sig = bytearray(sig)
+                bad_sig[0] ^= 0x01
+                self.assertFalse(ed25519.verify(pub, msg, bytes(bad_sig)))
+                self.assertFalse(ed25519.verify(b"\x00" * 32, msg, sig))
+
+    def test_sign_release_cli_keygen_sign_verify(self) -> None:
+        script = ROOT / "scripts" / "sign_release.py"
+        keygen = subprocess.run(
+            [sys.executable, str(script), "--keygen"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(keygen.returncode, 0, keygen.stderr)
+        values = {}
+        for line in keygen.stdout.splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+        self.assertIn("private_key_hex", values)
+        self.assertIn("public_key_hex", values)
+        seed_hex = values["private_key_hex"]
+        public_key_hex = values["public_key_hex"]
+        self.assertEqual(
+            ed25519.public_key_from_seed(bytes.fromhex(seed_hex)).hex(), public_key_hex
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            sums_path = Path(td) / "SHA256SUMS.txt"
+            sums_path.write_bytes(b"payload checksums\n")
+            env = dict(os.environ)
+            env["UPDATER_SIGNING_KEY"] = seed_hex
+            sign_proc = subprocess.run(
+                [sys.executable, str(script), "--sign", str(sums_path)],
+                cwd=str(ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(sign_proc.returncode, 0, sign_proc.stderr)
+            sig_path = Path(str(sums_path) + ".sig")
+            self.assertTrue(sig_path.exists())
+            self.assertTrue(
+                updater.verify_release_checksum_signature(
+                    sums_path.read_bytes(),
+                    sig_path.read_bytes(),
+                    public_key_hex=public_key_hex,
+                )
+            )
+            verify_proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(script),
+                    "--verify",
+                    str(sums_path),
+                    str(sig_path),
+                    "--key",
+                    public_key_hex,
+                ],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(verify_proc.returncode, 0, verify_proc.stderr)
+            sums_path.write_bytes(b"tampered payload checksums\n")
+            verify_bad = subprocess.run(
+                [
+                    sys.executable,
+                    str(script),
+                    "--verify",
+                    str(sums_path),
+                    str(sig_path),
+                    "--key",
+                    public_key_hex,
+                ],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertNotEqual(verify_bad.returncode, 0)
+
+
 class TestV300Updater(unittest.TestCase):
     def test_semver_parsing_and_comparison(self) -> None:
         p = updater.parse_semver
@@ -1034,13 +1153,18 @@ class TestV300Updater(unittest.TestCase):
             f"{digest}  compmaster-mcp-v3.0.0.zip\n"
             f"{'0' * 64}  other-file.zip\n"
         ).encode("utf-8")
+        seed = os.urandom(32)
+        public_key_hex = ed25519.public_key_from_seed(seed).hex()
+        sig_text = ed25519.encode_signature(ed25519.sign(seed, sums_text)).encode("ascii")
         zip_url = "https://github.com/NgShawn7/CompMaster/releases/download/v3.0.0/compmaster-mcp-v3.0.0.zip"
         sums_url = "https://github.com/NgShawn7/CompMaster/releases/download/v3.0.0/SHA256SUMS.txt"
+        sums_sig_url = sums_url + ".sig"
         info = {
             "latestVersion": "3.0.0",
             "zipAssetName": "compmaster-mcp-v3.0.0.zip",
             "zipAssetUrl": zip_url,
             "sha256SumsUrl": sums_url,
+            "sha256SumsSigUrl": sums_sig_url,
         }
 
         with tempfile.TemporaryDirectory() as td:
@@ -1054,11 +1178,15 @@ class TestV300Updater(unittest.TestCase):
                 calls.append(url)
                 if url == sums_url:
                     return sums_text
+                if url == sums_sig_url:
+                    return sig_text
                 if url == zip_url:
                     return orig_zip
                 raise AssertionError(f"unexpected URL {url}")
 
-            res = updater.download_and_verify_release(sd, root, info, downloader=dl)
+            res = updater.download_and_verify_release(
+                sd, root, info, downloader=dl, public_key_hex=public_key_hex
+            )
             self.assertIs(res.get("ok"), True, res)
             self.assertEqual(res.get("status"), "STAGED")
             self.assertIs(res.get("verified"), True)
@@ -1066,7 +1194,7 @@ class TestV300Updater(unittest.TestCase):
             payload = Path(res["payloadDir"])
             self.assertTrue((payload / "README.md").exists())
             self.assertTrue((payload / "cm_mcp" / "__init__.py").exists())
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 3)
             tmp_root = sd / "updates" / "tmp"
             self.assertTrue(not tmp_root.exists() or not any(tmp_root.iterdir()))
 
@@ -1083,11 +1211,15 @@ class TestV300Updater(unittest.TestCase):
             def dl_bad(url, *args, **kwargs):
                 if url == sums_url:
                     return sums_text
+                if url == sums_sig_url:
+                    return sig_text
                 if url == zip_url:
                     return tampered_bytes
                 raise AssertionError(f"unexpected URL {url}")
 
-            res_bad = updater.download_and_verify_release(sd, root, info, downloader=dl_bad)
+            res_bad = updater.download_and_verify_release(
+                sd, root, info, downloader=dl_bad, public_key_hex=public_key_hex
+            )
             self.assertIs(res_bad.get("ok"), False)
             self.assertEqual(res_bad.get("status"), "CHECKSUM_MISMATCH")
             self.assertFalse((sd / "updates" / "staging").exists())
@@ -1095,6 +1227,138 @@ class TestV300Updater(unittest.TestCase):
                 p for p in (sd / "updates").rglob("*") if p.is_file()
             ] if (sd / "updates").exists() else []
             self.assertEqual(leftover_files, [], f"temporary download not deleted: {leftover_files}")
+
+    def test_updater_requires_valid_detached_signature_fail_closed(self) -> None:
+        sums_bytes = (f"{'a' * 64}  compmaster-mcp-v3.0.0.zip\n").encode("utf-8")
+        seed = os.urandom(32)
+        public_key_hex = ed25519.public_key_from_seed(seed).hex()
+        good_sig = ed25519.encode_signature(ed25519.sign(seed, sums_bytes)).encode("ascii")
+        sums_url = "https://github.com/NgShawn7/CompMaster/releases/download/v3.0.0/SHA256SUMS.txt"
+        sig_url = sums_url + ".sig"
+        zip_url = "https://github.com/NgShawn7/CompMaster/releases/download/v3.0.0/compmaster-mcp-v3.0.0.zip"
+        base_info = {
+            "latestVersion": "3.0.0",
+            "zipAssetName": "compmaster-mcp-v3.0.0.zip",
+            "zipAssetUrl": zip_url,
+            "sha256SumsUrl": sums_url,
+            "sha256SumsSigUrl": sig_url,
+        }
+
+        def run_case(info, dl, *, public_key_arg):
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                sd = tmp / "state"
+                root = tmp / "root"
+                root.mkdir()
+                res = updater.download_and_verify_release(
+                    sd, root, info, downloader=dl, public_key_hex=public_key_arg
+                )
+                self.assertFalse((sd / "updates" / "staging").exists())
+                leftovers = [
+                    p for p in (sd / "updates").rglob("*") if p.is_file()
+                ] if (sd / "updates").exists() else []
+                self.assertEqual(leftovers, [])
+                return res
+
+        # 1. Signature asset URL absent from release metadata.
+        info_no_sig = dict(base_info)
+        info_no_sig.pop("sha256SumsSigUrl")
+        calls: list[str] = []
+        res = run_case(
+            info_no_sig,
+            lambda url, *a, **k: calls.append(url) or sums_bytes,
+            public_key_arg=public_key_hex,
+        )
+        self.assertIs(res.get("ok"), False)
+        self.assertEqual(res.get("status"), "SIGNATURE_MISSING")
+        self.assertEqual(calls, [])
+
+        # 2. Signature download failure (missing asset at release time).
+        calls = []
+        def dl_sig_missing(url, *a, **k):
+            calls.append(url)
+            if url == sums_url:
+                return sums_bytes
+            if url == sig_url:
+                raise FileNotFoundError("404 signature asset missing")
+            raise AssertionError(f"unexpected URL {url}")
+
+        res = run_case(base_info, dl_sig_missing, public_key_arg=public_key_hex)
+        self.assertIs(res.get("ok"), False)
+        self.assertEqual(res.get("status"), "SIGNATURE_MISSING")
+        self.assertEqual(calls, [sums_url, sig_url])
+
+        # 3. Checksums tampered after signing -> SIGNATURE_INVALID, zip never fetched.
+        tampered_sums = sums_bytes.replace(b"a" * 64, b"b" * 64)
+        calls = []
+        def dl_tampered_sums(url, *a, **k):
+            calls.append(url)
+            if url == sums_url:
+                return tampered_sums
+            if url == sig_url:
+                return good_sig
+            raise AssertionError(f"unexpected URL {url}")
+
+        res = run_case(base_info, dl_tampered_sums, public_key_arg=public_key_hex)
+        self.assertIs(res.get("ok"), False)
+        self.assertEqual(res.get("status"), "SIGNATURE_INVALID")
+        self.assertEqual(calls, [sums_url, sig_url])
+
+        # 4. Corrupted signature bytes -> SIGNATURE_INVALID.
+        calls = []
+        def dl_bad_sig(url, *a, **k):
+            calls.append(url)
+            if url == sums_url:
+                return sums_bytes
+            if url == sig_url:
+                return b"not-a-valid-signature!!!"
+            raise AssertionError(f"unexpected URL {url}")
+
+        res = run_case(base_info, dl_bad_sig, public_key_arg=public_key_hex)
+        self.assertIs(res.get("ok"), False)
+        self.assertEqual(res.get("status"), "SIGNATURE_INVALID")
+        self.assertEqual(calls, [sums_url, sig_url])
+
+        # 5. Missing/malformed public key fails closed even with a valid signature.
+        calls = []
+        def dl_valid(url, *a, **k):
+            calls.append(url)
+            if url == sums_url:
+                return sums_bytes
+            if url == sig_url:
+                return good_sig
+            raise AssertionError(f"unexpected URL {url}")
+
+        for bad_key in ("", "00" * 31, "not-hex"):
+            with self.subTest(bad_key=bad_key):
+                calls = []
+                res = run_case(base_info, dl_valid, public_key_arg=bad_key)
+                self.assertIs(res.get("ok"), False)
+                self.assertEqual(res.get("status"), "SIGNATURE_INVALID")
+                self.assertEqual(calls, [sums_url, sig_url])
+
+        # 6. Valid signature by a different key -> SIGNATURE_INVALID.
+        other_key = ed25519.public_key_from_seed(os.urandom(32)).hex()
+        calls = []
+        res = run_case(base_info, dl_valid, public_key_arg=other_key)
+        self.assertIs(res.get("ok"), False)
+        self.assertEqual(res.get("status"), "SIGNATURE_INVALID")
+        self.assertEqual(calls, [sums_url, sig_url])
+
+    def test_select_release_assets_includes_detached_signature_url(self) -> None:
+        base = "https://github.com/NgShawn7/CompMaster/releases/download/v3.0.0/"
+        assets = [
+            {"name": "SHA256SUMS.txt", "browser_download_url": base + "SHA256SUMS.txt"},
+            {"name": "SHA256SUMS.txt.sig", "browser_download_url": base + "SHA256SUMS.txt.sig"},
+            {"name": "compmaster-mcp-v3.0.0.zip", "browser_download_url": base + "compmaster-mcp-v3.0.0.zip"},
+        ]
+        zip_name, zip_url, sums_url, sig_url = updater._select_release_assets(
+            assets, "mcp_zip", "v3.0.0"
+        )
+        self.assertEqual(zip_name, "compmaster-mcp-v3.0.0.zip")
+        self.assertEqual(zip_url, base + "compmaster-mcp-v3.0.0.zip")
+        self.assertEqual(sums_url, base + "SHA256SUMS.txt")
+        self.assertEqual(sig_url, base + "SHA256SUMS.txt.sig")
 
     def test_zip_member_validation_rejects_zip_slip_absolute_symlink_and_forbidden_paths(self) -> None:
         with tempfile.TemporaryDirectory() as td:

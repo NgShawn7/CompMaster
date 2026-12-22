@@ -99,13 +99,42 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
       - name: Download release artifacts
         uses: actions/download-artifact@v7
         with:
           name: compmaster-windows-release
           path: dist
 
-      - name: Publish GitHub Release
+      - name: Sign release checksums (when UPDATER_SIGNING_KEY is configured)
+        id: sign
+        shell: bash
+        env:
+          UPDATER_SIGNING_KEY: ${{ secrets.UPDATER_SIGNING_KEY }}
+        run: |
+          if [ -n "${UPDATER_SIGNING_KEY}" ]; then
+            python3 scripts/sign_release.py --sign dist/SHA256SUMS.txt
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::UPDATER_SIGNING_KEY secret is not configured; releasing unsigned checksums (self-update will fail closed)."
+          fi
+
+      - name: Publish GitHub Release (signed)
+        if: steps.sign.outputs.signed == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: |
+            dist/compmaster-v*.zip
+            dist/compmaster-mcp-v*.zip
+            dist/SHA256SUMS.txt
+            dist/SHA256SUMS.txt.sig
+
+      - name: Publish GitHub Release (unsigned)
+        if: steps.sign.outputs.signed != 'true'
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true

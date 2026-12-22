@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace CmEngine;
@@ -26,6 +27,10 @@ internal static class DaemonServer
     private static readonly SemaphoreSlim s_pipeWorkers = new(8, 8);
     private const int PipeMaxLineChars = 8 * 1024 * 1024;
     private const int DefaultPipeIdleTimeoutMs = 120_000;
+    private const int PipeInitialBackoffMs = 100;
+    private const int PipeMaxBackoffMs = 2000;
+    private const int PipeMaxConsecutiveFailures = 20;
+    private const int PipeFailureLogIntervalMs = 5000;
     private static string s_lastAuditHash = new('0', 64);
     private static bool s_supervisedByGuard = false;
     private static CancellationTokenSource? s_shutdownCts;
@@ -650,6 +655,34 @@ internal static class DaemonServer
         var t = new Thread(() =>
         {
             IntPtr nextHandle = initialPipe;
+            int consecutiveFailures = 0;
+            int nextBackoffMs = PipeInitialBackoffMs;
+            long lastFailureLogTickMs = 0;
+
+            // Returns true when the listener should continue after waiting out the backoff.
+            bool RegisterFailure(string kind, string detail)
+            {
+                consecutiveFailures++;
+                if (consecutiveFailures >= PipeMaxConsecutiveFailures)
+                {
+                    Console.Error.WriteLine(
+                        $"[ERROR] DAEMON_PIPE_CIRCUIT_OPEN: {consecutiveFailures} consecutive failures; " +
+                        $"stopping named-pipe listener. last={kind}: {detail}");
+                    return false;
+                }
+                long nowMs = Environment.TickCount64;
+                if (consecutiveFailures == 1 || nowMs - lastFailureLogTickMs >= PipeFailureLogIntervalMs)
+                {
+                    lastFailureLogTickMs = nowMs;
+                    Console.Error.WriteLine(
+                        $"[WARN] DAEMON_PIPE_FAILURE: consecutive={consecutiveFailures} " +
+                        $"backoffMs={nextBackoffMs} {kind}: {detail}");
+                }
+                int delayMs = nextBackoffMs;
+                nextBackoffMs = Math.Min(nextBackoffMs * 2, PipeMaxBackoffMs);
+                return !token.WaitHandle.WaitOne(delayMs);
+            }
+
             while (!token.IsCancellationRequested)
             {
                 NamedPipeServerStream? server = null;
@@ -659,21 +692,34 @@ internal static class DaemonServer
                     nextHandle = Win32Native.INVALID_HANDLE_VALUE;
                     if (hPipe == Win32Native.INVALID_HANDLE_VALUE)
                     {
-                        hPipe = Win32Native.CreateLowIntegrityNamedPipeHandle(fullPipePath, out _, out _, firstInstance: false);
-                    }
-                    if (hPipe != Win32Native.INVALID_HANDLE_VALUE)
-                    {
-                        var safeHandle = new SafePipeHandle(hPipe, ownsHandle: true);
-                        server = new NamedPipeServerStream(PipeDirection.InOut, isAsync: false, isConnected: false, safeHandle);
-                    }
-                    else
-                    {
-                        server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 16, PipeTransmissionMode.Byte, PipeOptions.None);
+                        // Never fall back to a default-ACL NamedPipeServerStream: fail closed.
+                        hPipe = Win32Native.CreateLowIntegrityNamedPipeHandle(fullPipePath, out string? pipeDiag, out int pipeErr, firstInstance: false);
+                        if (hPipe == Win32Native.INVALID_HANDLE_VALUE)
+                        {
+                            int win32Err = pipeErr != 0 ? pipeErr : Marshal.GetLastWin32Error();
+                            string detail = $"CreateLowIntegrityNamedPipeHandle failed win32={win32Err} diag={pipeDiag ?? "n/a"}";
+                            if (!RegisterFailure("PIPE_CREATE_FAILED", detail))
+                                break;
+                            continue;
+                        }
                     }
 
+                    var safeHandle = new SafePipeHandle(hPipe, ownsHandle: true);
+                    server = new NamedPipeServerStream(PipeDirection.InOut, isAsync: false, isConnected: false, safeHandle);
+
                     server.WaitForConnection();
+                    // A successful connection resets consecutive failures and exponential backoff.
+                    consecutiveFailures = 0;
+                    nextBackoffMs = PipeInitialBackoffMs;
+
                     // Pre-create next listening handle before closing this connection so clients do not hit ERROR_FILE_NOT_FOUND.
-                    nextHandle = Win32Native.CreateLowIntegrityNamedPipeHandle(fullPipePath, out _, out _, firstInstance: false);
+                    nextHandle = Win32Native.CreateLowIntegrityNamedPipeHandle(fullPipePath, out string? nextPipeDiag, out int nextPipeErr, firstInstance: false);
+                    if (nextHandle == Win32Native.INVALID_HANDLE_VALUE)
+                    {
+                        int nextErr = nextPipeErr != 0 ? nextPipeErr : Marshal.GetLastWin32Error();
+                        Console.Error.WriteLine(
+                            $"[WARN] DAEMON_PIPE_NEXT_HANDLE_FAILED: win32={nextErr} diag={nextPipeDiag ?? "n/a"}");
+                    }
 
                     if (!s_pipeWorkers.Wait(0))
                     {
@@ -688,15 +734,24 @@ internal static class DaemonServer
                     {
                         ThreadPool.QueueUserWorkItem(_ => HandlePipeConnection(connected, key, stateDir));
                     }
-                    catch
+                    catch (Exception ex)
                     {
                         connected.Dispose();
                         s_pipeWorkers.Release();
+                        if (!token.IsCancellationRequested)
+                        {
+                            Console.Error.WriteLine(
+                                $"[WARN] DAEMON_PIPE_QUEUE_FAILED: {ex.GetType().Name}: {ex.Message}");
+                        }
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    Thread.Sleep(100);
+                    if (token.IsCancellationRequested)
+                        break;
+                    string detail = $"{ex.GetType().Name}: {ex.Message}";
+                    if (!RegisterFailure("PIPE_EXCEPTION", detail))
+                        break;
                 }
                 finally
                 {

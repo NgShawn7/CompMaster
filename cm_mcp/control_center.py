@@ -30,7 +30,7 @@ from cm_mcp.setup_clients import (
     sync_skills,
     uninstall_clients,
 )
-from cm_mcp.transports.http_local import is_allowed_origin
+from cm_mcp.transports.http_local import is_allowed_host, is_allowed_origin
 from cm_mcp.updater import (
     GITHUB_RELEASES_URL,
     apply_staged_update,
@@ -5164,6 +5164,10 @@ def create_control_center_server(
             return hmac.compare_digest((morsel.value or "").strip(), session_token)
 
         def _check_origin(self) -> bool:
+            if not is_allowed_host(self.headers.get("Host")):
+                self._drain_body()
+                self._send_json(403, {"ok": False, "error": "FORBIDDEN_HOST"})
+                return False
             if not is_allowed_origin(self.headers.get("Origin")):
                 self._drain_body()
                 self._send_json(403, {"ok": False, "error": "FORBIDDEN_ORIGIN"})

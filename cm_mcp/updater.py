@@ -15,12 +15,12 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
 import urllib.request
 import zipfile
 
-from cm_mcp import __version__
+from cm_mcp import __version__, ed25519
 from cm_mcp.paths import ROOT_DIR, ensure_sys_paths
 
 ensure_sys_paths()
@@ -40,8 +40,14 @@ ALLOWED_DOWNLOAD_HOSTS = frozenset(
 UPDATE_STATE_FILE = "update_state.json"
 MAX_API_BYTES = 1 * 1024 * 1024
 MAX_SUMS_BYTES = 2 * 1024 * 1024
+MAX_SIGNATURE_BYTES = 4096
 MAX_ZIP_BYTES = 100 * 1024 * 1024
 MAX_RELEASE_NOTES_CHARS = 1200
+
+# Ed25519 public key (64 hex characters) used to verify SHA256SUMS.txt.sig.
+# Intentionally empty until the release signing keypair is provisioned; an empty
+# or malformed key always fails closed (SIGNATURE_INVALID), never bypassed.
+UPDATER_SIGNING_PUBKEY_HEX = ""
 
 _FORBIDDEN_ZIP_SEGMENTS = frozenset(
     {
@@ -333,12 +339,13 @@ def _trim_release_notes(notes: Any) -> str:
 
 def _select_release_assets(
     assets: Any, install_kind: str, tag: str
-) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
     zip_name: Optional[str] = None
     zip_url: Optional[str] = None
     sums_url: Optional[str] = None
+    sums_sig_url: Optional[str] = None
     if not isinstance(assets, list):
-        return zip_name, zip_url, sums_url
+        return zip_name, zip_url, sums_url, sums_sig_url
     tag_l = str(tag or "").strip().lower()
     tag_v = tag_l if tag_l.startswith("v") else (f"v{tag_l}" if tag_l else "")
     zip_candidates: List[Tuple[str, str]] = []
@@ -348,6 +355,8 @@ def _select_release_assets(
         aname = str(asset.get("name") or "")
         alow = aname.lower()
         aurl = str(asset.get("browser_download_url") or asset.get("url") or "")
+        if alow.endswith("sha256sums.txt.sig") and sums_sig_url is None and aurl:
+            sums_sig_url = aurl
         if alow.endswith("sha256sums.txt") and sums_url is None and aurl:
             sums_url = aurl
         if alow.endswith(".zip") and aurl:
@@ -378,7 +387,7 @@ def _select_release_assets(
         if zip_name is None:
             zip_name = chosen[0]
             zip_url = chosen[1]
-    return zip_name, zip_url, sums_url
+    return zip_name, zip_url, sums_url, sums_sig_url
 
 
 def _cache_is_fresh(cached: Dict[str, Any], now: float, max_age_seconds: int) -> bool:
@@ -396,6 +405,7 @@ def _normalize_cached_update(
     cached: Dict[str, Any], root_dir: Path, current_version: str, *, cached_flag: bool
 ) -> Dict[str, Any]:
     out = dict(cached)
+    out.setdefault("sha256SumsSigUrl", None)
     out["currentVersion"] = str(current_version)
     try:
         out["installKind"] = detect_install_kind(root_dir)
@@ -471,6 +481,7 @@ def check_for_updates(
             "zipAssetName": None,
             "zipAssetUrl": None,
             "sha256SumsUrl": None,
+            "sha256SumsSigUrl": None,
             "checkedAt": now,
             "cached": False,
         }
@@ -485,7 +496,9 @@ def check_for_updates(
     release_url = str(data.get("html_url") or GITHUB_RELEASES_URL)
     published_at = str(data.get("published_at") or data.get("created_at") or "")
     notes = _trim_release_notes(data.get("body"))
-    zip_name, zip_url, sums_url = _select_release_assets(data.get("assets"), install_kind, tag)
+    zip_name, zip_url, sums_url, sums_sig_url = _select_release_assets(
+        data.get("assets"), install_kind, tag
+    )
     update_available = bool(is_newer_version(tag, current_version)) if tag else False
 
     result: Dict[str, Any] = {
@@ -502,6 +515,7 @@ def check_for_updates(
         "zipAssetName": zip_name,
         "zipAssetUrl": zip_url,
         "sha256SumsUrl": sums_url,
+        "sha256SumsSigUrl": sums_sig_url,
         "checkedAt": now,
         "cached": False,
     }
@@ -535,6 +549,7 @@ def get_update_status(state_dir: Path, root_dir: Path, current_version: str) -> 
             "zipAssetName": None,
             "zipAssetUrl": None,
             "sha256SumsUrl": None,
+            "sha256SumsSigUrl": None,
             "checkedAt": None,
             "cached": False,
             "lastCheckOk": None,
@@ -732,6 +747,39 @@ def _normalize_version(version: Any) -> str:
     return ver
 
 
+def _resolve_updater_public_key(public_key_hex: Optional[str] = None) -> Optional[bytes]:
+    raw = UPDATER_SIGNING_PUBKEY_HEX if public_key_hex is None else public_key_hex
+    text = str(raw or "").strip().lower()
+    if text.startswith("0x"):
+        text = text[2:]
+    if len(text) != 64 or any(ch not in "0123456789abcdef" for ch in text):
+        return None
+    try:
+        return bytes.fromhex(text)
+    except ValueError:
+        return None
+
+
+def verify_release_checksum_signature(
+    data: bytes,
+    signature_text: Union[bytes, bytearray, str],
+    *,
+    public_key_hex: Optional[str] = None,
+) -> bool:
+    """Verify detached Ed25519 signature over exact SHA256SUMS.txt bytes.
+
+    `public_key_hex` override exists for tests only; production callers use the
+    embedded UPDATER_SIGNING_PUBKEY_HEX constant. An empty/malformed key fails closed.
+    """
+    public_key = _resolve_updater_public_key(public_key_hex)
+    if public_key is None:
+        return False
+    signature = ed25519.decode_signature(signature_text)
+    if signature is None:
+        return False
+    return ed25519.verify(public_key, bytes(data), signature)
+
+
 def download_and_verify_release(
     state_dir: Path,
     root_dir: Path,
@@ -740,6 +788,7 @@ def download_and_verify_release(
     version: Optional[str] = None,
     timeout_sec: float = 30.0,
     downloader: Optional[Callable[..., Any]] = None,
+    public_key_hex: Optional[str] = None,
 ) -> Dict[str, Any]:
     sd = Path(state_dir)
     root = Path(root_dir)
@@ -757,12 +806,20 @@ def download_and_verify_release(
         return {"ok": False, "status": "INVALID_VERSION", "detail": "A valid release version is required."}
     zip_url = info.get("zipAssetUrl")
     sums_url = info.get("sha256SumsUrl")
+    sums_sig_url = info.get("sha256SumsSigUrl")
     if not zip_url:
         return {"ok": False, "status": "ASSET_NOT_FOUND", "detail": "Release zip asset URL is missing."}
     if not sums_url:
         return {"ok": False, "status": "CHECKSUMS_NOT_FOUND", "detail": "SHA256SUMS.txt asset URL is missing."}
+    if not sums_sig_url:
+        return {
+            "ok": False,
+            "status": "SIGNATURE_MISSING",
+            "detail": "SHA256SUMS.txt detached signature asset URL is missing.",
+        }
     try:
         validate_download_url(str(sums_url))
+        validate_download_url(str(sums_sig_url))
         validate_download_url(str(zip_url))
     except ValueError as exc:
         return {"ok": False, "status": "UNSAFE_DOWNLOAD_URL", "detail": str(exc)}
@@ -773,6 +830,7 @@ def download_and_verify_release(
     tmpdir = Path(tempfile.mkdtemp(prefix="cm_dl_", dir=str(tmp_root)))
     try:
         sums_path = tmpdir / "SHA256SUMS.txt"
+        sums_sig_path = tmpdir / "SHA256SUMS.txt.sig"
         zip_name = str(info.get("zipAssetName") or "").strip()
         if not zip_name:
             try:
@@ -801,7 +859,46 @@ def download_and_verify_release(
         except Exception as exc:
             return {"ok": False, "status": "DOWNLOAD_FAILED", "detail": str(exc)[:240]}
 
-        sums_text = sums_path.read_text(encoding="utf-8-sig", errors="replace")
+        try:
+            _download_to_file(
+                str(sums_sig_url),
+                sums_sig_path,
+                max_bytes=MAX_SIGNATURE_BYTES,
+                timeout_sec=timeout_sec,
+                headers={
+                    "User-Agent": f"CompMaster/{__version__}",
+                    "Accept": "application/octet-stream, text/plain, */*",
+                },
+                downloader=downloader,
+            )
+        except _ResponseTooLarge as exc:
+            return {"ok": False, "status": "SIGNATURE_INVALID", "detail": str(exc)[:240]}
+        except Exception as exc:
+            return {
+                "ok": False,
+                "status": "SIGNATURE_MISSING",
+                "detail": f"Failed to download SHA256SUMS.txt signature: {str(exc)[:200]}",
+            }
+
+        sums_bytes = sums_path.read_bytes()
+        try:
+            sums_sig_bytes = sums_sig_path.read_bytes()
+        except OSError as exc:
+            return {
+                "ok": False,
+                "status": "SIGNATURE_MISSING",
+                "detail": f"Unable to read SHA256SUMS.txt signature: {str(exc)[:200]}",
+            }
+        if not verify_release_checksum_signature(
+            sums_bytes, sums_sig_bytes, public_key_hex=public_key_hex
+        ):
+            return {
+                "ok": False,
+                "status": "SIGNATURE_INVALID",
+                "detail": "SHA256SUMS.txt detached signature verification failed.",
+            }
+
+        sums_text = sums_bytes.decode("utf-8-sig", errors="replace")
         sums = parse_sha256sums(sums_text)
         zip_url_path_name = ""
         try:

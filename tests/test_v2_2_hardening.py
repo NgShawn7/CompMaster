@@ -1,3 +1,4 @@
+import http.client
 import http.cookiejar
 import json
 import os
@@ -20,7 +21,7 @@ from cm_mcp.control_center import create_control_center_server
 from cm_mcp.protocol import McpServer
 from cm_mcp.registry import McpRegistry
 from cm_mcp.tools.actions import register as register_action_tools
-from cm_mcp.transports.http_local import create_local_http_server
+from cm_mcp.transports.http_local import create_local_http_server, is_allowed_host
 from cm_mcp.backends.windows import WindowsDesktopBackend, _BACKEND_IO_LOCK, _run_captured
 from hooks.pre_tool_guard import evaluate_pre_tool_use
 from daemon.tier1_browser.native_host import verify_envelope_detailed
@@ -54,6 +55,26 @@ def _request(url, method="GET", data=None, headers=None, opener=None):
     except urllib.error.HTTPError as e:
         raw = e.read()
         return e.code, dict(e.headers), raw
+
+
+def _raw_request_with_host(port, method, path, host_header=None, headers=None, body=None):
+    """Send a raw HTTP/1.1 request with an explicit (or omitted) Host header."""
+    conn = http.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
+    try:
+        conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        if host_header is not None:
+            conn.putheader("Host", host_header)
+        hdrs = dict(headers or {})
+        if body is not None:
+            hdrs.setdefault("Content-Length", str(len(body)))
+        for key, value in hdrs.items():
+            conn.putheader(key, value)
+        conn.endheaders(body)
+        resp = conn.getresponse()
+        raw = resp.read()
+        return resp.status, raw
+    finally:
+        conn.close()
 
 
 class TestPoC1ControlCenterBootstrapAuthAndWatchdogLatch(unittest.TestCase):
@@ -289,6 +310,144 @@ class TestPoC4McpStreamableHttpCompliance(unittest.TestCase):
         self.assertEqual(len(parsed), 2)
         ids = {item.get("id") for item in parsed}
         self.assertEqual(ids, {1, 2})
+
+
+class TestHostHeaderValidation(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.sd = Path(self._tmp.name)
+        self.mcp_httpd, self.token = create_local_http_server(
+            McpServer(backend=object()), self.sd, host="127.0.0.1", port=0
+        )
+        self.mcp_thread = _start_server(self.mcp_httpd)
+        self.mcp_port = int(self.mcp_httpd.server_address[1])
+        self.cc_httpd, self.cc_meta = create_control_center_server(self.sd, port=0)
+        self.cc_thread = _start_server(self.cc_httpd)
+        self.cc_port = int(self.cc_httpd.server_address[1])
+
+    def tearDown(self):
+        for httpd, thread in (
+            (self.mcp_httpd, self.mcp_thread),
+            (self.cc_httpd, self.cc_thread),
+        ):
+            try:
+                httpd.shutdown()
+            finally:
+                httpd.server_close()
+            thread.join(timeout=5)
+        self._tmp.cleanup()
+
+    def test_is_allowed_host_normalization_and_rejection(self):
+        for good in (
+            "127.0.0.1",
+            "127.0.0.1:38451",
+            "localhost",
+            "localhost:38451",
+            "LOCALHOST:38451",
+            "[::1]",
+            "[::1]:38451",
+            "::1",
+        ):
+            with self.subTest(host=good):
+                self.assertTrue(is_allowed_host(good))
+        for bad in (
+            None,
+            "",
+            "   ",
+            "evil.com",
+            "evil.com:38451",
+            "127.0.0.1.evil.com",
+            "127.0.0.1.evil.com:38451",
+            "localhost.evil.com",
+            "localhost:0",
+            "localhost:65536",
+            "localhost:abc",
+            "localhost:",
+            "127.0.0.1@evil.com",
+            "127.0.0.1/evil",
+            "127.0.0.1:38451:1",
+            "[::1]evil",
+            "[::1]:abc",
+            "[127.0.0.1]:38451",
+        ):
+            with self.subTest(host=bad):
+                self.assertFalse(is_allowed_host(bad))
+
+    def test_http_local_rejects_bad_or_missing_host_even_on_health(self):
+        for host in ("evil.com:38451", "127.0.0.1.evil.com", None, ""):
+            with self.subTest(host=host):
+                status, raw = _raw_request_with_host(
+                    self.mcp_port, "GET", "/health", host_header=host
+                )
+                self.assertEqual(status, 403)
+                self.assertEqual(
+                    json.loads(raw.decode("utf-8")),
+                    {"ok": False, "error": "FORBIDDEN_HOST"},
+                )
+
+        for host in (
+            f"127.0.0.1:{self.mcp_port}",
+            f"localhost:{self.mcp_port}",
+            f"[::1]:{self.mcp_port}",
+        ):
+            with self.subTest(host=host):
+                status, raw = _raw_request_with_host(
+                    self.mcp_port, "GET", "/health", host_header=host
+                )
+                self.assertEqual(status, 200, raw)
+                self.assertTrue(json.loads(raw.decode("utf-8")).get("ok"))
+
+        status, raw = _raw_request_with_host(
+            self.mcp_port,
+            "POST",
+            "/mcp",
+            host_header="evil.com:38451",
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Content-Type": "application/json",
+            },
+            body=b'{"jsonrpc":"2.0","id":1,"method":"ping"}',
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(
+            json.loads(raw.decode("utf-8")), {"ok": False, "error": "FORBIDDEN_HOST"}
+        )
+
+    def test_control_center_rejects_bad_or_missing_host(self):
+        for host in ("evil.com:38451", "127.0.0.1.evil.com", None, ""):
+            with self.subTest(host=host):
+                status, raw = _raw_request_with_host(
+                    self.cc_port, "GET", "/api/health", host_header=host
+                )
+                self.assertEqual(status, 403)
+                self.assertEqual(
+                    json.loads(raw.decode("utf-8")),
+                    {"ok": False, "error": "FORBIDDEN_HOST"},
+                )
+
+        status, raw = _raw_request_with_host(
+            self.cc_port,
+            "POST",
+            "/api/mode",
+            host_header="evil.com:38451",
+            headers={
+                "X-CM-TRAY-AUTH": str(self.cc_meta["csrfToken"]),
+                "Content-Type": "application/json",
+            },
+            body=b'{"mode":"strict"}',
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(
+            json.loads(raw.decode("utf-8")), {"ok": False, "error": "FORBIDDEN_HOST"}
+        )
+
+        for host in (f"localhost:{self.cc_port}", f"[::1]:{self.cc_port}"):
+            with self.subTest(host=host):
+                status, raw = _raw_request_with_host(
+                    self.cc_port, "GET", "/api/health", host_header=host
+                )
+                self.assertEqual(status, 200, raw)
+                self.assertTrue(json.loads(raw.decode("utf-8")).get("ok"))
 
 
 class TestPoC5LaunchStrictNarrowing(unittest.TestCase):
