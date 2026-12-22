@@ -3,9 +3,11 @@ using System.IO;
 using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
+using CompMaster.Shared;
 using Microsoft.Win32.SafeHandles;
 
 namespace CmEngine;
@@ -32,9 +34,9 @@ internal static class DaemonServer
     private const int PipeMaxConsecutiveFailures = 20;
     private const int PipeFailureLogIntervalMs = 5000;
     private static string s_lastAuditHash = new('0', 64);
-    private static bool s_supervisedByGuard = false;
+    private static bool s_supervisedByGuard;
     private static CancellationTokenSource? s_shutdownCts;
-    private static int s_shutdownRequested = 0;
+    private static int s_shutdownRequested;
 
     private static readonly HashSet<string> L3LaunchTargets = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -913,7 +915,7 @@ internal static class DaemonServer
         if (nowMs - lastHeartbeatMs >= 900)
         {
             string hbTmp = heartbeatPath + ".tmp";
-            File.WriteAllText(hbTmp, nowMs.ToString(), Utf8NoBom);
+            File.WriteAllText(hbTmp, nowMs.ToString(CultureInfo.InvariantCulture), Utf8NoBom);
             File.Move(hbTmp, heartbeatPath, overwrite: true);
             lastHeartbeatMs = nowMs;
         }
@@ -939,9 +941,9 @@ internal static class DaemonServer
             return 4;
         }
 
-        File.WriteAllText(Path.Combine(stateDir, "daemon.pid"), Environment.ProcessId.ToString());
+        File.WriteAllText(Path.Combine(stateDir, "daemon.pid"), Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
         string heartbeatPath = Path.Combine(stateDir, "daemon.heartbeat");
-        File.WriteAllText(heartbeatPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(), Utf8NoBom);
+        File.WriteAllText(heartbeatPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture), Utf8NoBom);
 
         using var cts = new CancellationTokenSource();
         s_shutdownCts = cts;

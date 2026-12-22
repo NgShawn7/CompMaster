@@ -20,6 +20,11 @@ internal static class WpfTestBench
         PropertyNameCaseInsensitive = true,
         WriteIndented = false
     };
+    private static readonly JsonSerializerOptions PrettyJsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true
+    };
 
     private static BenchStat ComputeStats(List<double> samples)
     {
@@ -276,11 +281,7 @@ internal static class WpfTestBench
             uia3Note
         );
 
-        Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            WriteIndented = true
-        }));
+        Console.WriteLine(JsonSerializer.Serialize(report, PrettyJsonOpts));
         return 0;
     }
 

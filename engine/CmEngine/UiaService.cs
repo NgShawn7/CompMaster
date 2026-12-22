@@ -292,7 +292,7 @@ internal static class UiaService
         }
         if (result.Count == 0 || includeShell)
         {
-            Win32Native.EnumWindows((h, _) =>
+            Win32Native.EnumWindows((h, lParam) =>
             {
                 try
                 {
@@ -302,7 +302,7 @@ internal static class UiaService
                     double w = r.Right - r.Left;
                     double hh = r.Bottom - r.Top;
                     if (w <= 0 || hh <= 0) return true;
-                    Win32Native.GetWindowThreadProcessId(h, out uint pidU);
+                    _ = Win32Native.GetWindowThreadProcessId(h, out uint pidU);
                     int pid = (int)pidU;
                     if (pid <= 0) return true;
                     uint dpi = Win32Native.GetDpiForWindow(h);
@@ -357,7 +357,7 @@ internal static class UiaService
             IntPtr emptyTitleHwnd = IntPtr.Zero;
             try
             {
-                Win32Native.EnumWindows((h, _) =>
+                Win32Native.EnumWindows((h, lParam) =>
                 {
                     try
                     {
@@ -368,7 +368,7 @@ internal static class UiaService
                         if (r.Right - r.Left <= 0 || r.Bottom - r.Top <= 0) return true;
                         string titleStr = Win32Native.SafeGetWindowText(h);
                         if (titleStr.StartsWith("__CmStatusOverlay", StringComparison.Ordinal) || titleStr.StartsWith("__CuAura", StringComparison.Ordinal)) return true;
-                        Win32Native.GetWindowThreadProcessId(h, out uint pidU);
+                        _ = Win32Native.GetWindowThreadProcessId(h, out uint pidU);
                         int pid = (int)pidU;
                         if (pid <= 0) return true;
                         string procStr = Win32Native.SafeGetProcessName(pid);
@@ -987,7 +987,7 @@ internal static class UiaService
         if (hwnd == IntPtr.Zero || !Win32Native.IsWindow(hwnd))
             return Refused("TOCTOU_WINDOW_SWAPPED", "Target HWND is no longer a valid window.", sw.Elapsed.TotalMilliseconds);
 
-        Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
+        _ = Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
         if ((int)actualPid != req.ExpectedPid)
             return Refused("TOCTOU_WINDOW_SWAPPED", $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.", sw.Elapsed.TotalMilliseconds);
 

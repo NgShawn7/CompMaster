@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Forms;
+using CompMaster.Shared;
 
 namespace CmTray;
 
@@ -96,6 +97,7 @@ internal static class Program
         private readonly ToolStripMenuItem _overlayItem;
         private readonly ToolStripMenuItem _exitItem;
         private readonly StatusOverlayController _overlay;
+        private static readonly JsonSerializerOptions IndentedJsonOpts = new() { WriteIndented = true };
         private readonly HashSet<string> _notifiedConsentIds = new(StringComparer.OrdinalIgnoreCase);
 
         private TrayText _text = TrayText.For("en");
@@ -106,7 +108,7 @@ internal static class Program
         private int _idleTicks;
         private IntPtr _currentHIcon = IntPtr.Zero;
         private Icon? _currentIcon;
-        private bool _balloonOpensApps = false;
+        private bool _balloonOpensApps;
 
         public TrayAppContext(string stateDir, string? explicitUrl, bool stayOpen)
         {
@@ -293,7 +295,7 @@ internal static class Program
                     obj["bootSessionMs"] = bootMs;
                     if (exp != null) obj["expiresAtUtc"] = exp;
                 }
-                File.WriteAllText(path, JsonSerializer.Serialize(obj, new JsonSerializerOptions { WriteIndented = true }));
+                File.WriteAllText(path, JsonSerializer.Serialize(obj, IndentedJsonOpts));
                 RefreshState();
             }
             catch { }
@@ -311,7 +313,7 @@ internal static class Program
                     if (File.Exists(kfPath))
                     {
                         string raw = File.ReadAllText(kfPath).Trim();
-                        if (raw.StartsWith("{"))
+                        if (raw.StartsWith('{'))
                         {
                             using var doc = JsonDocument.Parse(raw);
                             string src = doc.RootElement.TryGetProperty("source", out var sp) ? (sp.GetString() ?? "") : "";

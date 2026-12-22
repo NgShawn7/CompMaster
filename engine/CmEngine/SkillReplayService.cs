@@ -354,7 +354,7 @@ internal static class SkillReplayService
                 "Target HWND is no longer a valid window.");
         }
 
-        Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
+        _ = Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
         if (req.ExpectedPid > 0 && (int)actualPid != req.ExpectedPid)
         {
             return new ReplayStepResult(false, "TOCTOU_WINDOW_SWAPPED", "none", false, Math.Round(sw.Elapsed.TotalMilliseconds, 2),

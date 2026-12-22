@@ -248,6 +248,7 @@ internal static class Win32Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowTextLengthW(IntPtr hWnd);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "CA1838:Avoid 'StringBuilder' parameters for P/Invokes", Justification = "Win32 API writes into a mutable wide-character buffer.")]
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowTextW(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
 
@@ -258,7 +259,7 @@ internal static class Win32Native
             int len = GetWindowTextLengthW(hwnd);
             if (len <= 0) return string.Empty;
             var sb = new System.Text.StringBuilder(len + 2);
-            GetWindowTextW(hwnd, sb, sb.Capacity);
+            _ = GetWindowTextW(hwnd, sb, sb.Capacity);
             return sb.ToString();
         }
         catch
@@ -441,7 +442,7 @@ internal static class Win32Native
         {
             var arr = ups.ToArray();
             uint preTick = GetTickCount32();
-            SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
+            _ = SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
             uint postTick = GetTickCount32();
             InputGapGuard.RecordSelfInput(preTick, postTick);
         }
@@ -743,7 +744,7 @@ internal static class Win32Native
 
     public static int GetCurrentIntegrityRid()
     {
-        return GetProcessIntegrityRid(Process.GetCurrentProcess().Id);
+        return GetProcessIntegrityRid(Environment.ProcessId);
     }
 
     public static string SafeGetProcessName(int pid)
@@ -823,7 +824,7 @@ internal static class Win32Native
         }
         finally
         {
-            if (hClass != IntPtr.Zero) WindowsDeleteString(hClass);
+            if (hClass != IntPtr.Zero) _ = WindowsDeleteString(hClass);
         }
     }
 
@@ -1181,6 +1182,7 @@ internal static class Win32Native
         public string szExeFile;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "CA1838:Avoid 'StringBuilder' parameters for P/Invokes", Justification = "Win32 API writes into a mutable wide-character buffer.")]
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool QueryFullProcessImageNameW(
@@ -1198,6 +1200,7 @@ internal static class Win32Native
         out long lpKernelTime,
         out long lpUserTime);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "CA1838:Avoid 'StringBuilder' parameters for P/Invokes", Justification = "Win32 API writes into a mutable wide-character buffer.")]
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int GetApplicationUserModelId(
         IntPtr hProcess,
@@ -1229,6 +1232,7 @@ internal static class Win32Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "CA1838:Avoid 'StringBuilder' parameters for P/Invokes", Justification = "Win32 API writes into a mutable wide-character buffer.")]
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
@@ -1447,6 +1451,7 @@ internal static class Win32Native
         ref CATALOG_INFO psCatInfo,
         uint dwFlags);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "CA1838:Avoid 'StringBuilder' parameters for P/Invokes", Justification = "Win32 API writes into a mutable wide-character buffer.")]
     [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint CertGetNameStringW(
         IntPtr pCertContext,
@@ -1604,7 +1609,7 @@ internal static class Win32Native
                     trustData.dwStateAction = WTD_STATEACTION_CLOSE;
                     Marshal.StructureToPtr(trustData, pTrustData, false);
                     Guid closeAction = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-                    WinVerifyTrust(IntPtr.Zero, ref closeAction, pTrustData);
+                    _ = WinVerifyTrust(IntPtr.Zero, ref closeAction, pTrustData);
                 }
             }
             return status;
@@ -1757,7 +1762,7 @@ internal static class Win32Native
                     trustData.dwStateAction = WTD_STATEACTION_CLOSE;
                     Marshal.StructureToPtr(trustData, pTrustData, false);
                     Guid closeAction = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-                    WinVerifyTrust(IntPtr.Zero, ref closeAction, pTrustData);
+                    _ = WinVerifyTrust(IntPtr.Zero, ref closeAction, pTrustData);
                 }
             }
             return true;

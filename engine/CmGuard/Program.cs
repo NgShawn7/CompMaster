@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using CompMaster.Shared;
 
 namespace CmGuard;
 
@@ -15,6 +17,7 @@ internal static class Program
         PropertyNameCaseInsensitive = true,
         WriteIndented = false
     };
+    private static readonly string[] DefaultHotkeyNames = { "Win+Alt+K", "Ctrl+Alt+Pause" };
 
     private static readonly object s_workerLock = new();
     private static IntPtr s_workerJob = IntPtr.Zero;
@@ -133,7 +136,7 @@ internal static class Program
         string hbPath = Path.Combine(stateDir, "daemon.heartbeat");
         try
         {
-            File.WriteAllText(hbPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(), Utf8NoBom);
+            File.WriteAllText(hbPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture), Utf8NoBom);
         }
         catch { }
 
@@ -237,7 +240,7 @@ internal static class Program
         }
 
         Directory.CreateDirectory(stateDir);
-        File.WriteAllText(Path.Combine(stateDir, "guard.pid"), Environment.ProcessId.ToString(), Utf8NoBom);
+        File.WriteAllText(Path.Combine(stateDir, "guard.pid"), Environment.ProcessId.ToString(CultureInfo.InvariantCulture), Utf8NoBom);
 
         var (cfgCorner, cfgCornerHoldMs, cfgTripleEsc, cfgTripleEscMs, cfgHeartbeatMs) = LoadGuardSettings(stateDir);
         bool enableHotkeys = !HasFlag(args, "--no-hotkey");
@@ -361,7 +364,7 @@ internal static class Program
             guardPid = Environment.ProcessId,
             workerPid = initialWorkerPid,
             stateDir,
-            hotkeys = enableHotkeys ? new[] { "Win+Alt+K", "Ctrl+Alt+Pause" } : Array.Empty<string>(),
+            hotkeys = enableHotkeys ? DefaultHotkeyNames : Array.Empty<string>(),
             cornerPanic = enableCorner,
             tripleEsc = enableTripleEsc,
             heartbeatTimeoutMs

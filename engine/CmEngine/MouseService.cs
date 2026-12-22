@@ -46,7 +46,7 @@ internal static class MouseService
             return true;
         }
 
-        Win32Native.GetWindowThreadProcessId(resolvedRootHwnd, out uint actualPid);
+        _ = Win32Native.GetWindowThreadProcessId(resolvedRootHwnd, out uint actualPid);
         if (explicitHwnd != IntPtr.Zero && expectedPid > 0 && (int)actualPid != expectedPid)
         {
             status = "TOCTOU_WINDOW_SWAPPED";

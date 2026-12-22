@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Automation;
+using CompMaster.Shared;
 
 namespace CmEngine;
 
@@ -16,6 +17,12 @@ internal static class PipSessionService
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         WriteIndented = true
+    };
+    private static readonly JsonSerializerOptions CanonicalHmacJsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        WriteIndented = false
     };
 
     private static readonly object s_pipLock = new();
@@ -52,12 +59,7 @@ internal static class PipSessionService
             managedPids = st.ManagedPids,
             updatedAtMs = st.UpdatedAtMs
         };
-        string raw = JsonSerializer.Serialize(canonicalPayload, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            WriteIndented = false
-        });
+        string raw = JsonSerializer.Serialize(canonicalPayload, CanonicalHmacJsonOpts);
         using var hmac = new HMACSHA256(key);
         byte[] digest = hmac.ComputeHash(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(digest).ToLowerInvariant();

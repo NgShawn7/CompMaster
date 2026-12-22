@@ -237,7 +237,7 @@ internal static class GuardNative
         try
         {
             INPUT[] arr = inputs.ToArray();
-            SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
+            _ = SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
         }
         catch
         {

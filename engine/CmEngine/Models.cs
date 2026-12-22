@@ -338,6 +338,7 @@ public sealed record LaunchResult(
     double ElapsedMs = 0.0
 );
 
+#pragma warning disable CA1720 // Wire-format field 'signed' is part of the public JSON contract.
 public sealed record AppIdentityDto(
     int Pid,
     long CreateTimeTicks,
@@ -356,6 +357,7 @@ public sealed record AppIdentityDto(
     int ParentPid = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HostPid = null
 );
+#pragma warning restore CA1720
 
 public sealed record AppRuleMatchDto(
     string? Aumid = null,
@@ -376,7 +378,7 @@ public sealed record AppRulesPolicySettings
 {
     public string DefaultAppAccess { get; init; } = "allow";
     public bool AllowPersistentApproval { get; init; } = true;
-    public bool AllowUnsignedPersistent { get; init; } = false;
-    public bool RequireInteractiveConsent { get; init; } = false;
+    public bool AllowUnsignedPersistent { get; init; }
+    public bool RequireInteractiveConsent { get; init; }
     public List<AppRuleEntryDto> Rules { get; init; } = new();
 }

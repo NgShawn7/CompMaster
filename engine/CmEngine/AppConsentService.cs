@@ -3,6 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CompMaster.Shared;
 
 namespace CmEngine;
 
@@ -13,6 +14,7 @@ public sealed class AppConsentIdentityDto
     public string? ProcessName { get; init; }
     public string? DisplayName { get; init; }
     public string? Sha256 { get; init; }
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Wire-format field 'signed' is part of the public JSON contract.")]
     public bool Signed { get; init; }
     public string? SignatureSource { get; init; }
     public string? Publisher { get; init; }

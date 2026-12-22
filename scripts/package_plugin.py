@@ -51,6 +51,17 @@ def _is_forbidden(rel: Path) -> bool:
     return False
 
 
+def _copy_engine_shared_files(source_root: Path, stage_dir: Path) -> None:
+    """Include engine-wide build files required by the linked Shared sources."""
+    for rel in ("Directory.Build.props", "CompMaster.sln", "Shared/CmEnv.cs"):
+        src = source_root / "engine" / rel
+        if not src.is_file():
+            continue
+        dest = stage_dir / "engine" / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+
+
 def validate_plugin_package(zip_path: Path) -> Dict[str, Any]:
     """Validate zip bundle contents, plugin.json schema, and zero secret/runtime leakage."""
     errors: List[str] = []
@@ -98,6 +109,9 @@ def validate_plugin_package(zip_path: Path) -> Dict[str, Any]:
             "engine/CmEngine/bin/Release/net9.0-windows/CmEngine.exe",
             "engine/CmGuard/bin/Release/net9.0-windows/CmGuard.exe",
             "engine/CmTray/bin/Release/net9.0-windows/CmTray.exe",
+            "engine/Directory.Build.props",
+            "engine/CompMaster.sln",
+            "engine/Shared/CmEnv.cs",
         ]
         for req in required:
             if req not in rel_map:
@@ -182,6 +196,8 @@ def build_plugin_package(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[st
             continue
         for fpath in engine_dir.glob("*"):
             if fpath.is_file():
+                if proj_name == "CmEngine" and fpath.name == "WpfTestBench.cs":
+                    continue
                 rel = fpath.relative_to(source_root)
                 if not _is_forbidden(rel):
                     dest = stage_dir / rel
@@ -197,6 +213,7 @@ def build_plugin_package(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[st
                         dest = stage_dir / rel
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(fpath, dest)
+    _copy_engine_shared_files(source_root, stage_dir)
 
     zip_path = out_dir / f"{bundle_name}.zip"
     if zip_path.exists():
@@ -267,6 +284,8 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
             continue
         for fpath in engine_dir.glob("*"):
             if fpath.is_file():
+                if proj_name == "CmEngine" and fpath.name == "WpfTestBench.cs":
+                    continue
                 rel = fpath.relative_to(source_root)
                 if not _is_forbidden(rel):
                     dest = stage_dir / rel
@@ -281,6 +300,7 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
                         dest = stage_dir / rel
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(fpath, dest)
+    _copy_engine_shared_files(source_root, stage_dir)
 
     zip_path = out_dir / f"{bundle_name}.zip"
     if zip_path.exists():
@@ -326,6 +346,9 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
             "engine/CmEngine/bin/Release/net9.0-windows/CmEngine.exe",
             "engine/CmGuard/bin/Release/net9.0-windows/CmGuard.exe",
             "engine/CmTray/bin/Release/net9.0-windows/CmTray.exe",
+            "engine/Directory.Build.props",
+            "engine/CompMaster.sln",
+            "engine/Shared/CmEnv.cs",
         ):
             if req not in rels:
                 errors.append(f"Missing required standalone MCP file: {req}")

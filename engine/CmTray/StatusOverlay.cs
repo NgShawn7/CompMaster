@@ -3,6 +3,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
+using CompMaster.Shared;
 
 namespace CmTray;
 
@@ -320,7 +321,7 @@ internal sealed class StatusOverlayForm : Form
         }
         finally
         {
-            StatusOverlayNative.ReleaseDC(IntPtr.Zero, screenDc);
+            _ = StatusOverlayNative.ReleaseDC(IntPtr.Zero, screenDc);
         }
     }
 
@@ -385,7 +386,7 @@ internal sealed class StatusOverlayForm : Form
         }
         finally
         {
-            StatusOverlayNative.ReleaseDC(IntPtr.Zero, screenDc);
+            _ = StatusOverlayNative.ReleaseDC(IntPtr.Zero, screenDc);
         }
     }
 

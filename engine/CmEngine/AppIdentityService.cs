@@ -121,7 +121,7 @@ internal static class AppIdentityService
     {
         uint pid = 0;
         if (hwnd != IntPtr.Zero)
-            Win32Native.GetWindowThreadProcessId(hwnd, out pid);
+            _ = Win32Native.GetWindowThreadProcessId(hwnd, out pid);
         if (pid == 0)
             return UnavailableProcessIdentity(0);
 
@@ -689,10 +689,10 @@ internal static class AppIdentityService
             return 0;
         int preferredPid = 0;
         int fallbackPid = 0;
-        Win32Native.EnumChildWindows(parentHwnd, (child, _) =>
+        Win32Native.EnumChildWindows(parentHwnd, (child, lParam) =>
         {
             uint childPid = 0;
-            Win32Native.GetWindowThreadProcessId(child, out childPid);
+            _ = Win32Native.GetWindowThreadProcessId(child, out childPid);
             if (childPid == 0 || (int)childPid == hostPid)
                 return true;
             string className = Win32Native.SafeGetClassName(child);

@@ -8,8 +8,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <ApplicationManifest Condition="'$(EnableUiAccessManifest)' == 'true'">CmEngine.uiaccess.manifest</ApplicationManifest>
+    <DefineConstants Condition="'$(IncludeTestBench)' == 'true' or '$(Configuration)' == 'Debug'">$(DefineConstants);INCLUDE_TESTBENCH</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="WpfTestBench.cs" />
+    <Compile Include="WpfTestBench.cs" Condition="'$(IncludeTestBench)' == 'true' or '$(Configuration)' == 'Debug'" />
+    <Compile Include="..\Shared\CmEnv.cs" Link="CmEnv.cs" />
     <EmbeddedResource Include="..\..\cli\policy_rules.json" LogicalName="CmEngine.policy_rules.json" />
   </ItemGroup>
 </Project>

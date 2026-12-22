@@ -364,7 +364,7 @@ public static class CaptureService
                 }
                 finally
                 {
-                    Win32Native.ReleaseDC(hwnd, hdcWin);
+                    _ = Win32Native.ReleaseDC(hwnd, hdcWin);
                 }
             }
             return false;
@@ -377,7 +377,7 @@ public static class CaptureService
                 Win32Native.DeleteObject(hBitmap);
             if (hdcMem != IntPtr.Zero)
                 Win32Native.DeleteDC(hdcMem);
-            Win32Native.ReleaseDC(IntPtr.Zero, hdcScreen);
+            _ = Win32Native.ReleaseDC(IntPtr.Zero, hdcScreen);
         }
     }
 
@@ -874,7 +874,7 @@ public static class CaptureService
         if (hwnd == IntPtr.Zero || !Win32Native.IsWindow(hwnd))
             return VisionRefused("TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), "Target HWND is no longer a valid window.");
 
-        Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
+        _ = Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
         if ((int)actualPid != req.ExpectedPid)
             return VisionRefused("TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2), $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.");
 

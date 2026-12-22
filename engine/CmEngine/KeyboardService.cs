@@ -19,6 +19,10 @@ internal static class KeyboardService
 
     private readonly record struct KeyDef(ushort Vk, bool IsExtended = false);
 
+    private static readonly string[] SelfTestCtrlKeys = { "Ctrl" };
+    private static readonly string[] SelfTestAltKeys = { "Alt" };
+    private static readonly string[] NoModifierKeys = Array.Empty<string>();
+
     private static readonly Dictionary<string, KeyDef> KeyMap = new(StringComparer.OrdinalIgnoreCase)
     {
         // Modifiers
@@ -285,7 +289,7 @@ internal static class KeyboardService
         int myRid = Win32Native.GetCurrentIntegrityRid();
         if (myRid < 0)
             return false;
-        Win32Native.GetWindowThreadProcessId(hwnd, out uint pid);
+        _ = Win32Native.GetWindowThreadProcessId(hwnd, out uint pid);
         if (pid == 0)
             return false;
         int targetRid = Win32Native.GetProcessIntegrityRid((int)pid);
@@ -414,7 +418,7 @@ internal static class KeyboardService
         {
             Win32Native.INPUT[] arr = ups.ToArray();
             uint preTick = Win32Native.GetTickCount32();
-            Win32Native.SendInput((uint)arr.Length, arr, Marshal.SizeOf<Win32Native.INPUT>());
+            _ = Win32Native.SendInput((uint)arr.Length, arr, Marshal.SizeOf<Win32Native.INPUT>());
             uint postTick = Win32Native.GetTickCount32();
             InputGapGuard.RecordSelfInput(preTick, postTick);
         }
@@ -552,9 +556,9 @@ internal static class KeyboardService
     public static object RunHardwareStructSelfTest()
     {
         int structSize = Marshal.SizeOf<Win32Native.INPUT>();
-        Win32Native.INPUT[] ctrlS = BuildChordInputs(IntPtr.Zero, new[] { "Ctrl" }, "S");
-        Win32Native.INPUT[] del = BuildChordInputs(IntPtr.Zero, Array.Empty<string>(), "Delete");
-        Win32Native.INPUT[] altLeft = BuildChordInputs(IntPtr.Zero, new[] { "Alt" }, "Left");
+        Win32Native.INPUT[] ctrlS = BuildChordInputs(IntPtr.Zero, SelfTestCtrlKeys, "S");
+        Win32Native.INPUT[] del = BuildChordInputs(IntPtr.Zero, NoModifierKeys, "Delete");
+        Win32Native.INPUT[] altLeft = BuildChordInputs(IntPtr.Zero, SelfTestAltKeys, "Left");
         List<Win32Native.INPUT[]> uni = BuildUnicodeTextChunks(IntPtr.Zero, "Xin chào Việt Nam 🚀");
 
         bool deleteHasExtended = del.Length == 2 &&
@@ -804,7 +808,7 @@ internal static class KeyboardService
             int globalTargetPid = 0;
             if (globalTargetHwnd != IntPtr.Zero)
             {
-                Win32Native.GetWindowThreadProcessId(globalTargetHwnd, out uint globalPidU);
+                _ = Win32Native.GetWindowThreadProcessId(globalTargetHwnd, out uint globalPidU);
                 globalTargetPid = (int)globalPidU;
             }
             if (!AppConsentService.ValidateWindowAccess(req.StateDir, globalTargetHwnd, globalTargetPid, $"key:{req.Mode}", out string globalConsentStatus, out string globalConsentDetail, out _))
@@ -840,7 +844,7 @@ internal static class KeyboardService
             return RefusedKey("TOCTOU_WINDOW_SWAPPED", "Target HWND is no longer a valid window.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));
         }
 
-        Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
+        _ = Win32Native.GetWindowThreadProcessId(hwnd, out uint actualPid);
         if (req.ExpectedPid > 0 && (int)actualPid != req.ExpectedPid)
         {
             return RefusedKey("TOCTOU_WINDOW_SWAPPED", $"PID mismatch: expected {req.ExpectedPid}, actual {actualPid}.", Math.Round(sw.Elapsed.TotalMilliseconds, 2));

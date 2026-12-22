@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using CompMaster.Shared;
 
 namespace CmEngine;
 
@@ -286,6 +287,7 @@ internal static class Program
                 return DaemonServer.Run(stateDir, supervised);
             }
 
+#if INCLUDE_TESTBENCH
             case "bench-phase0":
             {
                 int nodes = int.TryParse(GetArg(args, "--nodes"), out int n) ? n : 220;
@@ -312,6 +314,7 @@ internal static class Program
             {
                 return WpfTestBench.RunBenchDrift();
             }
+#endif
 
             case "selftest-keyboard":
             {

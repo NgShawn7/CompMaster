@@ -2,12 +2,13 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CompMaster.Shared;
 
 namespace CmEngine;
 
 internal sealed record InputGapPolicySettings
 {
-    public bool Enabled { get; init; } = false;
+    public bool Enabled { get; init; }
     public int ActivateQuietMs { get; init; } = 800;
     public int ActivateMaxWaitMs { get; init; } = 3000;
     public int InputQuietMs { get; init; } = 400;

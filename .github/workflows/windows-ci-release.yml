@@ -31,12 +31,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build .NET 9 Release binaries
+      - name: Build .NET 9 test binaries (with WpfTestBench)
         shell: pwsh
         run: |
-          dotnet build engine/CmEngine/CmEngine.csproj -c Release
-          dotnet build engine/CmGuard/CmGuard.csproj -c Release
-          dotnet build engine/CmTray/CmTray.csproj -c Release
+          dotnet build engine/CompMaster.sln -c Release -p:IncludeTestBench=true
 
       - name: Verify MCP environment & policy parity
         shell: pwsh
@@ -76,6 +74,18 @@ jobs:
             tests.test_phase2_browser `
             tests.test_phase5_redteam `
             tests.test_elevated_watchdog -v
+
+      - name: Rebuild clean .NET 9 Release binaries (without WpfTestBench)
+        shell: pwsh
+        run: |
+          dotnet build engine/CompMaster.sln -c Release -t:Rebuild -p:IncludeTestBench=false
+
+      - name: Verify Release binary excludes WpfTestBench
+        shell: pwsh
+        run: |
+          $out = & .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe bench-phase0 2>&1
+          if ($LASTEXITCODE -eq 0) { throw "Release CmEngine.exe unexpectedly includes WpfTestBench (bench-phase0 succeeded)." }
+          if (($out | Out-String) -notmatch "Unknown subcommand") { throw "Unexpected bench-phase0 output: $out" }
 
       - name: Package Antigravity Plugin & Standalone MCP bundles
         shell: pwsh

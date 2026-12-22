@@ -17,8 +17,8 @@ public static class OcrWorkerService
     private static readonly object s_lock = new();
     private static Process? s_proc;
     private static volatile Process? s_startingProc;
-    private static volatile bool s_shuttingDown = false;
-    private static bool s_exitHooked = false;
+    private static volatile bool s_shuttingDown;
+    private static bool s_exitHooked;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
