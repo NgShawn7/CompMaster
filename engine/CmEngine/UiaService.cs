@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
@@ -28,6 +29,21 @@ internal static class UiaService
 
     internal static bool IsBrowserProcess(string? processName) =>
         !string.IsNullOrWhiteSpace(processName) && BrowserProcessNames.Contains(processName.Trim());
+
+    private static readonly HashSet<string> ChromiumBrowserProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome", "msedge", "brave", "opera", "vivaldi"
+    };
+
+    internal static bool IsChromiumBrowserProcess(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName))
+            return false;
+        string name = processName.Trim();
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            name = name[..^4];
+        return ChromiumBrowserProcessNames.Contains(name);
+    }
 
     internal static bool HasInteractivePattern(IReadOnlyCollection<string> patterns)
     {
@@ -469,25 +485,36 @@ internal static class UiaService
         }
         long tBrowser = Stopwatch.GetTimestamp();
 
+        bool retryEmptyChromiumContent =
+            string.Equals(scope, "content", StringComparison.OrdinalIgnoreCase) &&
+            IsChromiumBrowserProcess(winDto.ProcessName);
+
         var elements = new List<ElementDto>();
         var containers = new List<RectDto>();
         int rawCount = 0;
         long tFind = tBrowser;
         long tExtract = tBrowser;
 
-        using (GetScanCacheRequest().Activate())
+        void ScanOnce()
         {
-            var all = scanRoot.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition);
-            rawCount = all.Count;
-            tFind = Stopwatch.GetTimestamp();
-            int idx = 1;
-            for (int i = 0; i < all.Count; i++)
+            elements.Clear();
+            containers.Clear();
+            rawCount = 0;
+            tFind = tBrowser;
+            tExtract = tBrowser;
+            using (GetScanCacheRequest().Activate())
             {
-                try
+                var all = scanRoot.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition);
+                rawCount = all.Count;
+                tFind = Stopwatch.GetTimestamp();
+                int idx = 1;
+                for (int i = 0; i < all.Count; i++)
                 {
-                    var el = all[i];
-                    var c = el.Cached;
-                    if (c.IsOffscreen) continue;
+                    try
+                    {
+                        var el = all[i];
+                        var c = el.Cached;
+                        if (c.IsOffscreen) continue;
 
                     var bounds = ToRectDto(c.BoundingRectangle);
                     if (bounds.W <= 0 || bounds.H <= 0) continue;
@@ -602,6 +629,16 @@ internal static class UiaService
                 }
             }
             tExtract = Stopwatch.GetTimestamp();
+        }
+        }
+
+        ScanOnce();
+        if (retryEmptyChromiumContent && elements.Count == 0)
+        {
+            // Chromium/Edge can expose an empty RootWebArea immediately after navigation/launch.
+            // Bounded to one retry so warm non-empty snapshots pay zero delay.
+            Thread.Sleep(250);
+            ScanOnce();
         }
 
         sw.Stop();
@@ -1483,10 +1520,36 @@ internal static class UiaService
     public static ActionResult WaitForCondition(IntPtr hwnd, WaitForPredicate pred)
     {
         var sw = Stopwatch.StartNew();
-        if (hwnd == IntPtr.Zero || !Win32Native.IsWindow(hwnd))
-            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", sw.Elapsed.TotalMilliseconds, "Invalid HWND for wait_for.");
+        bool wantGone = pred.Disappeared || pred.Gone;
+        bool hasElementFilter = !string.IsNullOrWhiteSpace(pred.AutomationId) ||
+                                !string.IsNullOrWhiteSpace(pred.ControlType) ||
+                                !string.IsNullOrWhiteSpace(pred.NameContains);
 
-        var window = AutomationElement.FromHandle(hwnd);
+        ActionResult GoneSatisfied() => new ActionResult(
+            true, "WAIT_SATISFIED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+            Detail: "Target window closed / disappeared.", PostSnapshot: null, Profile: null,
+            Effect: "confirmed", VerifiedBy: "window_closed",
+            Escalation: new EscalationHintDto("none", "No escalation required."));
+
+        if (hwnd == IntPtr.Zero || !Win32Native.IsWindow(hwnd))
+        {
+            if (wantGone)
+                return GoneSatisfied();
+            return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", sw.Elapsed.TotalMilliseconds, "Invalid HWND for wait_for.");
+        }
+
+        AutomationElement window;
+        try
+        {
+            window = AutomationElement.FromHandle(hwnd);
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException || (ex is COMException && !Win32Native.IsWindow(hwnd)))
+        {
+            if (wantGone && !Win32Native.IsWindow(hwnd))
+                return GoneSatisfied();
+            throw;
+        }
+
         int timeout = Math.Clamp(pred.TimeoutMs, 100, 15000);
         SnapshotDto? latest = null;
         string stableHash = "";
@@ -1494,9 +1557,41 @@ internal static class UiaService
 
         while (true)
         {
-            latest = ScanWindowCached(window);
+            if (!Win32Native.IsWindow(hwnd))
+            {
+                if (wantGone)
+                    return GoneSatisfied();
+                return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                    "Window handle invalidated during wait_for.", latest);
+            }
+
+            try
+            {
+                latest = ScanWindowCached(window);
+            }
+            catch (ElementNotAvailableException)
+            {
+                if (wantGone && !Win32Native.IsWindow(hwnd))
+                    return GoneSatisfied();
+                if (sw.ElapsedMilliseconds >= timeout)
+                    break;
+                Thread.Sleep(50);
+                continue;
+            }
+            catch (COMException) when (!Win32Native.IsWindow(hwnd))
+            {
+                if (wantGone)
+                    return GoneSatisfied();
+                return new ActionResult(false, "TOCTOU_WINDOW_SWAPPED", "", "", Math.Round(sw.Elapsed.TotalMilliseconds, 2),
+                    "Window handle invalidated during wait_for.", latest);
+            }
+
             bool matched;
-            if (pred.StableMs > 0)
+            if (wantGone && !hasElementFilter && pred.StableMs <= 0 && string.IsNullOrWhiteSpace(pred.TreeHashChangedFrom))
+            {
+                matched = !Win32Native.IsWindow(hwnd);
+            }
+            else if (pred.StableMs > 0)
             {
                 long nowMs = sw.ElapsedMilliseconds;
                 if (string.IsNullOrEmpty(stableHash) || !string.Equals(latest.TreeHash, stableHash, StringComparison.Ordinal))
@@ -1520,7 +1615,7 @@ internal static class UiaService
                     (string.IsNullOrWhiteSpace(pred.AutomationId) || string.Equals(e.AutomationId, pred.AutomationId, StringComparison.Ordinal)) &&
                     (string.IsNullOrWhiteSpace(pred.ControlType) || string.Equals(e.ControlType, pred.ControlType, StringComparison.OrdinalIgnoreCase)) &&
                     (string.IsNullOrWhiteSpace(pred.NameContains) || e.Name.Contains(pred.NameContains, StringComparison.OrdinalIgnoreCase)));
-                matched = pred.Disappeared ? !anyEl : anyEl;
+                matched = wantGone ? !anyEl : anyEl;
             }
 
             if (matched)

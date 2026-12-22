@@ -48,5 +48,8 @@ Always **prefer calling the bundled MCP tools directly** (server `desktop`, auto
 - **HTML `<select>` dropdowns:** Use `cm_act(ref, "expand")` followed by `cm_act(option_ref, "select")`.
 - **Dense windows (Explorer, VS Code, large tables):** Pass `interactive_only: true` or `query: "..."` to keep snapshots compact and avoid truncating actionable buttons behind static labels.
 - **Batch multi-step input:** Combine up to 5 UIA (`{"ref","action","val"}`), keyboard (`{"key","mode"}`), or mouse (`{"type":"mouse","action","x","y"}`) steps in a single `cm_batch` call.
+- **Wait for modal/dialog dismissal in 1 turn:** Use `{"wait_for": {"gone": true, "timeoutMs": 2000}}` (or with `nameContains`) inside `cm_batch` right after clicking Save/OK/Close.
+- **Multi-field web forms (`state_diff: true`):** Fill text/checkbox/select controls together in one `cm_batch` (1..5 steps) with `state_diff: true`, then verify the submitted state instead of single-stepping.
+- **Reacting to `loopWarning` / `LAYOUT_STALE`:** If a response carries `loopWarning: true`, stop repeating the same UIA call — escalate to `cm_crop`/OCR, a `cm_key` shortcut, or check whether the goal is infeasible; if `cm_mouse` returns `LAYOUT_STALE`, refresh with `cm_state` or `cm_crop` before clicking.
 
 See [cli-and-guardrails.md](./references/cli-and-guardrails.md) for CLI fallback flags, snapshot schema, and status codes.

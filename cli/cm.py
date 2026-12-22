@@ -1352,6 +1352,12 @@ def _refused_action_result(
         },
     }
     payload.update(extra)
+    try:
+        from cm_mcp.backends.windows import attach_action_hint
+
+        payload = attach_action_hint(payload)
+    except Exception:
+        pass
     return payload
 
 

@@ -1778,4 +1778,107 @@ internal static class Win32Native
                 CryptCATAdminReleaseContext(hCatAdmin, 0);
         }
     }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr GetOpenClipboardWindow();
+
+    [DllImport("user32.dll")]
+    public static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool OpenClipboard(IntPtr hWndNewOwner);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CloseClipboard();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsClipboardFormatAvailable(uint format);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr GetClipboardData(uint uFormat);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr GlobalLock(IntPtr hMem);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GlobalUnlock(IntPtr hMem);
+
+    public static bool TryReadClipboardTextBounded(out string text, out uint sequenceNumber, int maxRetries = 4, int backoffMs = 35)
+    {
+        const uint CF_UNICODETEXT = 13u;
+        text = string.Empty;
+        sequenceNumber = 0;
+        int retries = Math.Max(0, maxRetries);
+        int baseDelayMs = Math.Max(0, backoffMs);
+
+        for (int attempt = 0; attempt <= retries; attempt++)
+        {
+            bool opened = false;
+            IntPtr hData = IntPtr.Zero;
+            IntPtr pData = IntPtr.Zero;
+            try
+            {
+                if (OpenClipboard(IntPtr.Zero))
+                {
+                    opened = true;
+                    sequenceNumber = GetClipboardSequenceNumber();
+                    if (!IsClipboardFormatAvailable(CF_UNICODETEXT))
+                    {
+                        text = string.Empty;
+                        return false;
+                    }
+                    hData = GetClipboardData(CF_UNICODETEXT);
+                    if (hData == IntPtr.Zero)
+                    {
+                        text = string.Empty;
+                        return false;
+                    }
+                    pData = GlobalLock(hData);
+                    if (pData == IntPtr.Zero)
+                    {
+                        text = string.Empty;
+                        return false;
+                    }
+                    text = Marshal.PtrToStringUni(pData) ?? string.Empty;
+                    return true;
+                }
+
+                // OpenClipboard failed. Retry only when another window currently owns the clipboard.
+                if (GetOpenClipboardWindow() == IntPtr.Zero)
+                    break;
+            }
+            catch
+            {
+                // Clipboard reads must never throw; fall through to bounded retry / failure.
+            }
+            finally
+            {
+                if (pData != IntPtr.Zero && hData != IntPtr.Zero)
+                    GlobalUnlock(hData);
+                if (opened)
+                    CloseClipboard();
+            }
+
+            if (attempt < retries)
+            {
+                int delayMs = baseDelayMs * (attempt + 1);
+                if (delayMs > 0)
+                {
+                    try { Thread.Sleep(delayMs); } catch { }
+                }
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        text = string.Empty;
+        try { sequenceNumber = GetClipboardSequenceNumber(); } catch { sequenceNumber = 0; }
+        return false;
+    }
 }

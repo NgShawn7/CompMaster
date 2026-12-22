@@ -1,6 +1,6 @@
 # Development, Testing & Release Packaging
 
-Developer guide for building CompMaster from source, running the 23 test suites (198 tests), packaging release zips, and troubleshooting common Windows issues.
+Developer guide for building CompMaster from source, running the 24 test suites (205 tests), packaging release zips, and troubleshooting common Windows issues.
 
 ## Requirements
 
@@ -29,7 +29,7 @@ CompMaster/
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
-└── tests/                   # 23 unit, integration, packaging & red-team test suites (198 tests)
+└── tests/                   # 24 unit, integration, packaging & red-team test suites (205 tests)
 ```
 
 ## Build from Source
@@ -60,18 +60,18 @@ python -m cm_mcp install --clients auto
 ## Testing & Packaging
 
 ```powershell
-# Run all 23 test suites (198 tests; Ran 198 tests ... OK (skipped=12) in headless CI)
-python -m unittest tests.test_waa_official_adapter tests.test_benchmarks_v3_safety_and_drift tests.test_ab_harness tests.test_v3_0_i18n_harnesses_updater tests.test_v2_8_1_control_center_ui_and_autostart tests.test_v2_8_app_consent_and_identity tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
+# Run all 24 test suites (205 tests; Ran 205 tests ... OK (skipped=12) in headless CI)
+python -m unittest tests.test_v3_1_wave1_reliability tests.test_waa_official_adapter tests.test_benchmarks_v3_safety_and_drift tests.test_ab_harness tests.test_v3_0_i18n_harnesses_updater tests.test_v2_8_1_control_center_ui_and_autostart tests.test_v2_8_app_consent_and_identity tests.test_v2_7_effects_and_input_gap tests.test_v2_6_background_privacy tests.test_v2_6_performance tests.test_v2_5_auto_escalate_and_grounding tests.test_v2_4_skill_studio_and_packs tests.test_v2_3_aura_and_hardening tests.test_v2_2_hardening tests.test_v2_2_optimizations tests.test_v2_1_control_center tests.test_v2_universal_mcp tests.test_v1_5_performance tests.test_token_telemetry tests.test_phase5_packaging tests.test_tier1_browser tests.test_phase2_browser tests.test_phase5_redteam tests.test_elevated_watchdog -v
 
 # Package both Antigravity Plugin & Standalone Universal MCP release zips + SHA256SUMS.txt
 python scripts/package_plugin.py --target all --out-dir dist
 
 # Verify downloaded release archive integrity on Windows
-Get-FileHash .\compmaster-v3.0.1.zip -Algorithm SHA256
+Get-FileHash .\compmaster-v3.1.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'compmaster.*\.zip$'
 ```
 
-Release artifacts are `compmaster-v3.0.1.zip` (Antigravity Plugin) and `compmaster-mcp-v3.0.1.zip` (Universal MCP for the 16 supported harnesses), published with `SHA256SUMS.txt`. Automated builds, full 23-suite Windows tests, native selftests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](../.github/workflows/windows-ci-release.yml).
+Release artifacts are `compmaster-v3.1.0.zip` (Antigravity Plugin) and `compmaster-mcp-v3.1.0.zip` (Universal MCP for the 16 supported harnesses), published with `SHA256SUMS.txt`. Automated builds, full 24-suite Windows tests, native selftests, and release zip packaging also run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](../.github/workflows/windows-ci-release.yml).
 
 ## Notes & Troubleshooting
 

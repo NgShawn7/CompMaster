@@ -567,12 +567,16 @@ for raw in sys.stdin:
                 self.assertTrue(client.is_running())
                 self.assertEqual(client.server_info.get("name"), "inline-mock-mcp")
                 self.assertEqual(client.protocol_version, "2024-11-05")
+
+                # Wait on a synchronous tools/list round-trip so the mock server's
+                # single-threaded stdin loop is guaranteed to have flushed the
+                # one-way notifications/initialized line to log_path on busy CI runners.
+                tools = client.list_tools()
+                self.assertEqual([tool["name"] for tool in tools], ["echo", "image", "slow"])
                 methods = log_path.read_text(encoding="utf-8").splitlines()
                 self.assertEqual(methods[0], "initialize")
                 self.assertEqual(methods[1], "notifications/initialized")
-
-                tools = client.list_tools()
-                self.assertEqual([tool["name"] for tool in tools], ["echo", "image", "slow"])
+                self.assertEqual(methods[2], "tools/list")
 
                 echo = client.call_tool("echo", {"text": "hello world"})
                 self.assertEqual(echo["text"], "echo:hello world")

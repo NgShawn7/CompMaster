@@ -73,6 +73,21 @@ internal static class DaemonServer
         return true;
     }
 
+    internal static string NormalizeBrowserLaunchArgs(string target, string? args)
+    {
+        string rawArgs = args ?? string.Empty;
+        string baseName = Path.GetFileName((target ?? string.Empty).Trim().Trim('"', '\'')).ToLowerInvariant();
+        if (baseName is not ("chrome" or "chrome.exe" or "msedge" or "msedge.exe"))
+            return rawArgs;
+        if (rawArgs.Contains("--force-renderer-accessibility", StringComparison.OrdinalIgnoreCase) ||
+            rawArgs.Contains("--disable-renderer-accessibility", StringComparison.OrdinalIgnoreCase))
+            return rawArgs;
+        string trimmed = rawArgs.Trim();
+        return string.IsNullOrEmpty(trimmed)
+            ? "--force-renderer-accessibility"
+            : trimmed + " --force-renderer-accessibility";
+    }
+
     public static LaunchResult ExecuteLaunch(LaunchRequest req)
     {
         var sw = Stopwatch.StartNew();
@@ -127,7 +142,7 @@ internal static class DaemonServer
             var psi = new ProcessStartInfo
             {
                 FileName = target,
-                Arguments = req.Args ?? string.Empty,
+                Arguments = NormalizeBrowserLaunchArgs(target, req.Args),
                 UseShellExecute = true
             };
             if (!string.IsNullOrWhiteSpace(req.WorkingDir))

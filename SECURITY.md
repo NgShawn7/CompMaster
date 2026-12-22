@@ -10,8 +10,8 @@ Security updates are provided for the latest minor release line:
 
 | Version | Supported |
 | ------- | --------- |
-| `3.0.x` | :white_check_mark: Supported |
-| `< 3.0` | :x: Unsupported — please upgrade to the latest release |
+| `3.1.x` | :white_check_mark: Supported |
+| `< 3.1` | :x: Unsupported — please upgrade to the latest release |
 
 ---
 
@@ -68,6 +68,6 @@ Examples of behavior that is **out of scope / by design**:
 Prebuilt release zips (`compmaster-v*.zip`, `compmaster-mcp-v*.zip`) are built transparently via GitHub Actions ([`.github/workflows/windows-ci-release.yml`](.github/workflows/windows-ci-release.yml)) and published alongside `SHA256SUMS.txt`. Always verify checksums before extracting:
 
 ```powershell
-Get-FileHash .\compmaster-mcp-v3.0.1.zip -Algorithm SHA256
+Get-FileHash .\compmaster-mcp-v3.1.0.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'compmaster.*\.zip$'
 ```

@@ -338,7 +338,7 @@ class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
         import re
         import cm_mcp
 
-        expected = "3.0.1"
+        expected = "3.1.0"
         pyproject_txt = _read(ROOT / "pyproject.toml")
         m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyproject_txt)
         self.assertIsNotNone(m, "version missing in pyproject.toml")

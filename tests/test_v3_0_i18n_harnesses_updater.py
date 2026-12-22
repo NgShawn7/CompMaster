@@ -318,8 +318,8 @@ class TestV300McpHarnesses(unittest.TestCase):
                 os.environ, {"CM_STATE_DIR": str(state_dir)}, clear=False
             ):
                 doc = setup_clients.run_doctor(root_dir=ROOT, config_overrides=overrides)
-            self.assertEqual(CM_VERSION, "3.0.1")
-            self.assertEqual(doc["version"], "3.0.1")
+            self.assertEqual(CM_VERSION, "3.1.0")
+            self.assertEqual(doc["version"], "3.1.0")
             clients = doc["clients"]
             self.assertEqual(len(clients), 16)
             self.assertEqual(set(clients.keys()), set(setup_clients.ALL_CLIENT_NAMES))
@@ -1157,7 +1157,7 @@ class TestV300Updater(unittest.TestCase):
             )
             self.assertEqual(code, 200)
             status = _json(raw)
-            self.assertEqual(status.get("currentVersion"), "3.0.1")
+            self.assertEqual(status.get("currentVersion"), "3.1.0")
             self.assertIn(status.get("status"), {"NEVER_CHECKED", "UP_TO_DATE", "UPDATE_AVAILABLE"})
 
             # POST check requires auth + CSRF and uses the mocked fetcher result (no network).

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "compmaster-mcp"
-version = "3.0.1"
+version = "3.1.0"
 description = "Zero-setup Local-First Universal MCP Server for Windows UI Automation, Chrome MV3 Bridge, Local Vision/OCR, Deterministic 0-Token Skill Compiler, PiP Isolation, and CmGuard Guardrails."
 readme = "README.md"
 requires-python = ">=3.10"

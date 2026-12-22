@@ -76,6 +76,112 @@ def _run_captured(fn: Callable[..., int], ns: argparse.Namespace) -> Dict[str, A
         return {"ok": rc == 0, "text": out}
 
 
+_ACTION_HINTS: Dict[str, str] = {
+    "REF_NOT_FOUND": "Ref not found in latest snapshot. Call cm_state to refresh element refs before retrying.",
+    "NO_SNAPSHOT": "No cached UI snapshot yet. Call cm_state(app=...) or cm_launch(...) first to obtain element refs.",
+    "TOCTOU_WINDOW_SWAPPED": "Target window or focus changed before execution. Call cm_state to inspect the current foreground window.",
+    "TOCTOU_FOCUS_CHANGED": "Target window or focus changed before execution. Call cm_state to inspect the current foreground window.",
+    "NEEDS_FOREGROUND": "Action requires foreground input; retry with background_only=false or use a UIA pattern (invoke/set_value/select/toggle).",
+    "NO_EFFECT": "Action completed with no observable UI change. Verify the element ref/state via cm_state or escalate to cm_crop / cm_key.",
+    "INVALID_BATCH": "cm_batch accepts 1..5 valid action step objects (ref/action, key/mode, type:'mouse', wait_for, or wait_for_idle).",
+    "UIPI_DENIED": "Target window runs at higher integrity (Admin). Ask the user before calling cm_control(action='elevate', approved=true).",
+    "LAYOUT_STALE": "Target window moved, resized, or closed since the last visual snapshot/crop. Call cm_state or cm_crop before using cm_mouse.",
+    "INVALID_SCROLL_DIRECTION": "Valid scroll directions: down, up, left, right, page_down, page_up, page_left, page_right.",
+}
+
+_LOOP_BREAKER_HINT = (
+    "Repeated identical action with no UI state change. Switch tier (try cm_crop/OCR, "
+    "cm_key hotkey, or cm_state(diff=False)) or verify whether the task precondition is infeasible."
+)
+
+_LOOP_NON_RECOVERABLE_STATUSES = {"HALTED_L2_CONFIRM_REQUIRED", "CONSENT_REQUIRED", "DRY_RUN"}
+
+
+def attach_action_hint(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Return payload with an additive self-correction 'hint' for recoverable statuses."""
+    if not isinstance(payload, dict):
+        return payload
+    if "hint" in payload:
+        return payload
+    hint = _ACTION_HINTS.get(str(payload.get("status") or ""))
+    if not hint:
+        return payload
+    out = dict(payload)
+    out["hint"] = hint
+    return out
+
+
+def _parse_hwnd_value(hwnd_hex: Any) -> int:
+    raw = str(hwnd_hex or "").strip()
+    if not raw or raw.lower().startswith("tab:"):
+        return 0
+    try:
+        if raw.lower().startswith("0x"):
+            return int(raw, 16)
+        return int(raw, 16) if any(c in "abcdefABCDEF" for c in raw) else int(raw)
+    except Exception:
+        return 0
+
+
+def _get_window_rect(hwnd_hex: str) -> Optional[Tuple[int, int, int, int]]:
+    """Return (left, top, right, bottom) for a live window HWND, or None if gone/unreadable."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        hwnd_val = _parse_hwnd_value(hwnd_hex)
+        if hwnd_val <= 0:
+            return None
+        user32 = ctypes.windll.user32
+        if not user32.IsWindow(ctypes.c_void_p(hwnd_val)):
+            return None
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(ctypes.c_void_p(hwnd_val), ctypes.byref(rect)):
+            return None
+        return (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
+    except Exception:
+        return None
+
+
+def _rect_from_snapshot_bounds(bounds: Any) -> Optional[Tuple[int, int, int, int]]:
+    if not isinstance(bounds, dict):
+        return None
+    try:
+        x = int(bounds.get("x", 0))
+        y = int(bounds.get("y", 0))
+        w = int(bounds.get("w", 0))
+        h = int(bounds.get("h", 0))
+        if w <= 0 or h <= 0:
+            return None
+        return (x, y, x + w, y + h)
+    except Exception:
+        return None
+
+
+def _apply_payload_updates(
+    payload: Any,
+    updater: Callable[[Dict[str, Any]], Dict[str, Any]],
+) -> Any:
+    """Apply an additive dict updater to either a dict payload or JSON+snapshot string."""
+    if isinstance(payload, dict):
+        return updater(payload)
+    if isinstance(payload, str):
+        head, sep, tail = payload.partition("\n")
+        if not head.lstrip().startswith("{"):
+            return payload
+        try:
+            parsed = json.loads(head)
+        except Exception:
+            return payload
+        if not isinstance(parsed, dict):
+            return payload
+        updated = updater(parsed)
+        if updated is parsed:
+            return payload
+        return json.dumps(updated, ensure_ascii=False) + (sep + tail if sep else "")
+    return payload
+
+
 class WindowsDesktopBackend:
     """Default Windows Local-First Hybrid Computer Use backend."""
 
@@ -86,6 +192,8 @@ class WindowsDesktopBackend:
     ) -> None:
         self.root_dir = root_dir
         self._custom_ensure_ready = ensure_ready_fn
+        self._last_visual_layout: Optional[Dict[str, Any]] = None
+        self._loop_tracker: Dict[str, Any] = {"sig": None, "count": 0}
 
     def ensure_ready(self, auto_start: bool = True) -> Tuple[Path, Optional[Dict[str, Any]]]:
         if self._custom_ensure_ready is not None:
@@ -160,6 +268,81 @@ class WindowsDesktopBackend:
         except Exception:
             pass
         return None
+
+    def _record_visual_layout(
+        self,
+        state_dir: Optional[Path],
+        hwnd_hint: Optional[str] = None,
+        result: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        hwnd = str(hwnd_hint or (result or {}).get("hwnd") or "").strip()
+        win_bounds: Any = None
+        snap = self._load_latest_snapshot(state_dir) if state_dir is not None else None
+        if isinstance(snap, dict):
+            win = snap.get("window") if isinstance(snap.get("window"), dict) else {}
+            if not hwnd:
+                hwnd = str(win.get("hwnd") or "").strip()
+            win_bounds = win.get("bounds")
+        if not hwnd or hwnd.lower().startswith("tab:"):
+            return
+        rect = _get_window_rect(hwnd)
+        if rect is None:
+            rect = _rect_from_snapshot_bounds(win_bounds)
+        if rect is None:
+            return
+        self._last_visual_layout = {"hwnd": hwnd, "rect": tuple(rect), "dirty": False}
+
+    def _refresh_layout_after_state(self, state_dir: Optional[Path]) -> None:
+        layout = self._last_visual_layout
+        if not isinstance(layout, dict):
+            return
+        snap = self._load_latest_snapshot(state_dir) if state_dir is not None else None
+        win = (snap.get("window") if isinstance(snap, dict) else None) or {}
+        snap_hwnd = str(win.get("hwnd") or "").strip()
+        layout_hwnd = str(layout.get("hwnd") or "").strip()
+        if snap_hwnd and snap_hwnd.lower() == layout_hwnd.lower():
+            rect = _get_window_rect(layout_hwnd)
+            if rect is None:
+                rect = _rect_from_snapshot_bounds(win.get("bounds"))
+            if rect is not None:
+                layout["rect"] = tuple(rect)
+        layout["dirty"] = False
+
+    def _mark_visual_layout_dirty(self) -> None:
+        if isinstance(self._last_visual_layout, dict):
+            self._last_visual_layout["dirty"] = True
+
+    def _update_loop_breaker(
+        self,
+        tool: str,
+        target_key: str,
+        action: str,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        if not isinstance(payload, dict):
+            return payload
+        post_hash = str(payload.get("postHash") or "")
+        status = str(payload.get("status") or "")
+        effect = str(payload.get("effect") or "")
+        if effect in ("confirmed", "changed") or status == "CHANGED":
+            self._loop_tracker = {"sig": None, "count": 0}
+            return payload
+        if status == "NO_EFFECT" or (
+            not payload.get("ok") and status not in _LOOP_NON_RECOVERABLE_STATUSES
+        ):
+            sig = (tool, str(target_key), str(action), post_hash)
+            if sig == self._loop_tracker.get("sig"):
+                self._loop_tracker["count"] = int(self._loop_tracker.get("count") or 0) + 1
+            else:
+                self._loop_tracker = {"sig": sig, "count": 1}
+            count = int(self._loop_tracker.get("count") or 0)
+            if count >= 2:
+                out = dict(payload)
+                out["loopWarning"] = True
+                out["loopRepeatCount"] = count
+                out["hint"] = _LOOP_BREAKER_HINT
+                return out
+        return payload
 
     @staticmethod
     def _resolve_launched_window(
@@ -449,6 +632,11 @@ class WindowsDesktopBackend:
             ground=args.get("ground"),
         )
         res = _run_captured(cm.cmd_state, ns)
+        if isinstance(res, dict) and res.get("ok", False):
+            if bool(args.get("vision") or args.get("som")):
+                self._record_visual_layout(state_dir, hwnd_hint=args.get("hwnd"))
+            else:
+                self._refresh_layout_after_state(state_dir)
         self._touch_status_overlay(state_dir, "cm_state")
         if "text" in res:
             return res["text"], not res.get("ok", True)
@@ -458,7 +646,7 @@ class WindowsDesktopBackend:
     def act(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
-            return boot_err, True
+            return _apply_payload_updates(boot_err, attach_action_hint), True
         audit = WormAuditLog(state_dir)
         self._touch_status_overlay(state_dir, "cm_act")
         act_name = str(args.get("action") or "")
@@ -469,7 +657,7 @@ class WindowsDesktopBackend:
         dry_run = bool(args.get("dry_run", False))
         if not dry_run and background_only and submit and act_name == "set_value":
             detail = "submit=true requires sending Enter to foreground window."
-            return {
+            return attach_action_hint({
                 "ok": False,
                 "status": "NEEDS_FOREGROUND",
                 "detail": detail,
@@ -479,7 +667,7 @@ class WindowsDesktopBackend:
                     "recommended": "foreground",
                     "reason": detail,
                 },
-            }, True
+            }), True
         return_state = bool(args.get("return_state", True))
         prev_snapshot = self._load_latest_snapshot(state_dir) if (return_state and not dry_run) else None
         post_holder: Dict[str, Any] = {}
@@ -500,7 +688,7 @@ class WindowsDesktopBackend:
                 submit=submit,
             )
         if dry_run:
-            return res, not bool(res.get("ok", False))
+            return _apply_payload_updates(res, attach_action_hint), not bool(res.get("ok", False))
         ok = bool(res.get("ok", False))
         submit_performed = False
         if ok and submit and act_name == "set_value":
@@ -538,6 +726,12 @@ class WindowsDesktopBackend:
             post_snapshot=post_holder.get("post_snapshot") if (return_state and not submit_performed) else None,
             prev_snapshot=prev_snapshot,
         )
+        self._mark_visual_layout_dirty()
+        payload = _apply_payload_updates(payload, attach_action_hint)
+        payload = _apply_payload_updates(
+            payload,
+            lambda p: self._update_loop_breaker("cm_act", str(args.get("ref") or ""), act_name, p),
+        )
         self._touch_status_overlay(state_dir, "cm_act")
         return payload, not ok
 
@@ -545,9 +739,47 @@ class WindowsDesktopBackend:
     def mouse(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
-            return boot_err, True
+            return _apply_payload_updates(boot_err, attach_action_hint), True
         audit = WormAuditLog(state_dir)
         self._touch_status_overlay(state_dir, "cm_mouse")
+
+        layout = self._last_visual_layout
+        if isinstance(layout, dict) and layout.get("dirty"):
+            layout_hwnd = str(layout.get("hwnd") or "").strip()
+            requested_hwnd = str(args.get("hwnd") or "").strip()
+            if not requested_hwnd or requested_hwnd.lower() == layout_hwnd.lower():
+                stored_rect = layout.get("rect")
+                current_rect = _get_window_rect(layout_hwnd)
+                stale = current_rect is None
+                if (
+                    not stale
+                    and isinstance(stored_rect, (tuple, list))
+                    and len(stored_rect) == 4
+                    and len(current_rect) == 4
+                ):
+                    try:
+                        stale = max(
+                            abs(int(a) - int(b)) for a, b in zip(current_rect, stored_rect)
+                        ) > 12
+                    except Exception:
+                        stale = False
+                if stale:
+                    payload = {
+                        "ok": False,
+                        "status": "LAYOUT_STALE",
+                        "effect": "refused",
+                        "verifiedBy": "none",
+                        "escalation": {
+                            "recommended": "vision",
+                            "reason": "Target window geometry changed after intervening UIA action; re-capture before clicking.",
+                        },
+                        "detail": "Target window closed or moved/resized > 12px since last visual snapshot/crop.",
+                        "hint": "Target window moved, resized, or closed since the last visual snapshot/crop. Call cm_state or cm_crop before using cm_mouse.",
+                    }
+                    self._touch_status_overlay(state_dir, "cm_mouse")
+                    return payload, True
+                layout["dirty"] = False
+
         return_state = bool(args.get("return_state", True))
         prev_snapshot = self._load_latest_snapshot(state_dir) if return_state else None
         buf = io.StringIO()
@@ -576,6 +808,14 @@ class WindowsDesktopBackend:
             hwnd=args.get("hwnd"),
             prev_snapshot=prev_snapshot,
         )
+        if not bool(args.get("dry_run", False)):
+            payload = _apply_payload_updates(payload, attach_action_hint)
+            mouse_action = str(args.get("action") or "click")
+            target_key = str(args.get("hwnd") or f"{args.get('x', 0)},{args.get('y', 0)}")
+            payload = _apply_payload_updates(
+                payload,
+                lambda p: self._update_loop_breaker("cm_mouse", target_key, mouse_action, p),
+            )
         self._touch_status_overlay(state_dir, "cm_mouse")
         return payload, not ok
 
@@ -585,7 +825,7 @@ class WindowsDesktopBackend:
         if not is_browser:
             state_dir, boot_err = self.ensure_ready(True)
             if boot_err is not None:
-                return boot_err, True
+                return _apply_payload_updates(boot_err, attach_action_hint), True
         else:
             state_dir, _ = self.ensure_ready(False)
             os.environ["CM_STATE_DIR"] = str(state_dir)
@@ -627,6 +867,14 @@ class WindowsDesktopBackend:
             post_snapshot=post_holder.get("post_snapshot") if return_state else None,
             prev_snapshot=prev_snapshot,
         )
+        if not bool(args.get("dry_run", False)):
+            payload = _apply_payload_updates(payload, attach_action_hint)
+            key_action = f"{args.get('mode') or 'hotkey'}:{args.get('keys_or_text') or ''}"
+            target_key = str(args.get("hwnd") or args.get("app") or "global")
+            payload = _apply_payload_updates(
+                payload,
+                lambda p: self._update_loop_breaker("cm_key", target_key, key_action, p),
+            )
         self._touch_status_overlay(state_dir, "cm_key")
         return payload, not ok
 
@@ -634,7 +882,7 @@ class WindowsDesktopBackend:
     def launch(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
-            return boot_err, True
+            return _apply_payload_updates(boot_err, attach_action_hint), True
         audit = WormAuditLog(state_dir)
         self._touch_status_overlay(state_dir, "cm_launch")
         target = str(args.get("target") or "")
@@ -674,6 +922,9 @@ class WindowsDesktopBackend:
             use_latest_if_missing=False,
             prev_snapshot=prev_snapshot,
         )
+        if not bool(args.get("dry_run", False)):
+            self._mark_visual_layout_dirty()
+        payload = _apply_payload_updates(payload, attach_action_hint)
         self._touch_status_overlay(state_dir, "cm_launch")
         return payload, not ok
 
@@ -681,11 +932,13 @@ class WindowsDesktopBackend:
     def batch(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         state_dir, boot_err = self.ensure_ready(True)
         if boot_err is not None:
-            return boot_err, True
+            return _apply_payload_updates(boot_err, attach_action_hint), True
         self._touch_status_overlay(state_dir, "cm_batch")
         actions = args.get("actions")
         if not isinstance(actions, list) or not actions:
-            return {"ok": False, "status": "INVALID_BATCH", "detail": "'actions' must be a non-empty list."}, True
+            return attach_action_hint(
+                {"ok": False, "status": "INVALID_BATCH", "detail": "'actions' must be a non-empty list."}
+            ), True
         with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tf:
             tf.write(json.dumps(actions, ensure_ascii=False))
             tmp_path = Path(tf.name)
@@ -702,6 +955,19 @@ class WindowsDesktopBackend:
                 state_diff=bool(args.get("state_diff", False)),
                 prev_snapshot=prev_snapshot,
             )
+            if not bool(args.get("dry_run", False)):
+                self._mark_visual_layout_dirty()
+                payload = _apply_payload_updates(payload, attach_action_hint)
+                try:
+                    batch_key = json.dumps(actions, sort_keys=True, ensure_ascii=False, default=str)
+                except Exception:
+                    batch_key = str(actions)
+                payload = _apply_payload_updates(
+                    payload,
+                    lambda p: self._update_loop_breaker("cm_batch", batch_key, "batch", p),
+                )
+            else:
+                payload = _apply_payload_updates(payload, attach_action_hint)
             self._touch_status_overlay(state_dir, "cm_batch")
             return payload, not ok
         finally:
@@ -726,6 +992,8 @@ class WindowsDesktopBackend:
             app=args.get("app"),
         )
         res = _run_captured(cm.cmd_crop, ns)
+        if isinstance(res, dict) and res.get("ok"):
+            self._record_visual_layout(state_dir, hwnd_hint=args.get("hwnd"), result=res)
         return res, not res.get("ok", False)
 
     @_serialized_io

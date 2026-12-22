@@ -2,6 +2,17 @@
 
 Release history for CompMaster. Full artifacts and notes are published on [GitHub Releases](https://github.com/NgShawn7/CompMaster/releases).
 
+## [v3.1.0](https://github.com/NgShawn7/CompMaster/releases/tag/v3.1.0) — 2026-12-22
+
+### Highlights
+
+* **Wait for dismissed modals/windows in one turn:** `wait_for` now accepts `gone: true` (and `disappeared: true`) for closed HWNDs/vanished elements, returning `WAIT_SATISFIED` with `verifiedBy: "window_closed"`, while plain predicates on an invalid HWND still fail closed with `TOCTOU_WINDOW_SWAPPED`. `cm_batch` schema and the computer-use skill document the new shape.
+* **Action self-correction hints & loop breaker:** Recoverable statuses (`REF_NOT_FOUND`, `NO_SNAPSHOT`, `TOCTOU_*`, `NEEDS_FOREGROUND`, `NO_EFFECT`, `INVALID_BATCH`, `UIPI_DENIED`, `LAYOUT_STALE`, `INVALID_SCROLL_DIRECTION`) now include an additive `hint`; repeated identical no-effect actions emit `loopWarning: true` + `loopRepeatCount` starting at repeat #2 and reset on any confirmed state change.
+* **Cross-channel GUI layout guard:** After an intervening UIA/launch action dirties the layout, `cm_mouse` refuses with `LAYOUT_STALE` and sends zero input if the target window closed or moved/resized by more than 12px; small jitter and explicit different-HWND targets proceed, and `cm_state`/`cm_crop` refresh clears the guard.
+* **Browser & engine reliability:** Bounded clipboard read retries (`TryReadClipboardTextBounded`), one-shot UIA rescan for empty Chromium/Edge content trees, `--force-renderer-accessibility` auto-applied on Chrome/Edge launch (without duplicating an existing renderer-accessibility flag), and daemon heartbeat refreshes during queue draining.
+* **Guard & WAA hotfixes:** `pre_tool_guard` allows `cm key "Delete" --state-dir "...\.cm_state"` as `force_ask` while still hard-denying state/WORM mutations and chained destructive commands; CmTray overlay lifecycle exceptions are contained; official WAA adapter/benchmark fixes and 4-track verified results are included.
+* **Verification & release:** New Suite #24 (`tests/test_v3_1_wave1_reliability.py`) brings CI to **24 suites / 205 tests**; version `3.1.0` is synced across manifests, docs, and release packaging.
+
 ## [v3.0.1](https://github.com/NgShawn7/CompMaster/releases/tag/v3.0.1) — 2026-12-21
 
 ### Highlights

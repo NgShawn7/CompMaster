@@ -63,7 +63,8 @@ public sealed record WaitForPredicate(
     int TimeoutMs = 2000,
     string? TreeHashChangedFrom = null,
     bool Disappeared = false,
-    int StableMs = 0
+    int StableMs = 0,
+    bool Gone = false
 );
 
 public sealed record ActionRequest(
