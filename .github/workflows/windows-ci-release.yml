@@ -30,10 +30,10 @@ jobs:
         run: python -m pip install --disable-pip-version-check ruff mypy
 
       - name: Ruff lint
-        run: python -m ruff check cm_mcp cli daemon hooks scripts
+        run: python -m ruff check cm_mcp hooks scripts
 
       - name: Mypy typecheck
-        run: python -m mypy cm_mcp cli/policy.py cli/policy_profile.py cli/app_consent.py
+        run: python -m mypy cm_mcp
 
   build-test-package:
     runs-on: windows-latest
@@ -61,6 +61,7 @@ jobs:
         run: |
           python -m cm_mcp doctor
           .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-policy
+          .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-policy --vectors tests\fixtures\policy_golden_vectors.json
           .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-input-gap
           .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-app-identity
           .\engine\CmTray\bin\Release\net9.0-windows\CmTray.exe --self-check

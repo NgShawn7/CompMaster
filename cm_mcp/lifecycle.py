@@ -19,7 +19,7 @@ from cm_mcp.paths import ROOT_DIR, ensure_sys_paths, get_env
 
 ensure_sys_paths()
 
-from cli import cm  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
 
 CREATE_NO_WINDOW = 0x08000000
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000

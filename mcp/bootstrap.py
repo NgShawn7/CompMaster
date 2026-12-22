@@ -1,27 +1,11 @@
-"""Backward-compatible shim re-exporting `cm_mcp.lifecycle` helpers."""
-
+"""Compatibility shim: legacy path re-exports `cm_mcp.bootstrap` (kept outside wheel packages)."""
 from __future__ import annotations
-
-from pathlib import Path
-import sys
-
-MCP_DIR = Path(__file__).resolve().parent
-ROOT_DIR = MCP_DIR.parent
-CLI_DIR = ROOT_DIR / "cli"
-for p in (str(CLI_DIR), str(ROOT_DIR), str(MCP_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
-from cm_mcp.lifecycle import (  # noqa: E402,F401
-    CREATE_NO_WINDOW,
-    _ping_daemon,
-    ensure_desktop_daemon,
-    get_guard_path,
-    get_watchdog_path,
-    list_live_client_leases,
-    register_client_lease,
-    resolve_active_state_dir,
-    shutdown_if_owned,
-    trigger_uac_elevation,
-    unregister_client_lease,
-)
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parents[1])
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+import importlib as _importlib
+_impl = _importlib.import_module('cm_mcp.bootstrap')
+globals().update({k: v for k, v in vars(_impl).items() if not (k.startswith('__') and k.endswith('__'))})
+_sys.modules[__name__] = _impl

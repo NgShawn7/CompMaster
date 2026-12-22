@@ -1,6 +1,6 @@
 # Security Model, Guardrails & Per-App Consent
 
-CompMaster enforces a local L0–L3 policy classifier on every action, backed by a single-source [`cli/policy_rules.json`](../cli/policy_rules.json) (verified via SHA-256 parity between Python and `CmEngine.exe`, embedded into the engine at compile time via `<EmbeddedResource>`).
+CompMaster enforces a local L0–L3 policy classifier on every action, backed by a single-source [`cm_mcp/_cli/policy_rules.json`](../cm_mcp/_cli/policy_rules.json) (verified via SHA-256 parity between Python and `CmEngine.exe`, embedded into the engine at compile time via `<EmbeddedResource>`).
 
 **Security scope:** CompMaster provides local execution with policy enforcement, WORM audit, and workspace containment (`cm_pip`); it is **not an OS or VM sandbox**.
 
@@ -12,7 +12,7 @@ CompMaster enforces a local L0–L3 policy classifier on every action, backed by
 | `turbo` | **Fast** | Bypassed (fast flow) | **Still Blocked** | Always Active | Persistent until off |
 | `unrestricted` | **Extended** | Bypassed | Allowed (except Guard) | Always Active | **30m timer + Windows Reboot** |
 
-If you modify `cli/policy_rules.json`, rebuild `CmEngine.csproj` so the embedded resource stays in sync; verify with `CmEngine.exe selftest-policy` or `python -m unittest tests.test_v2_3_aura_and_hardening`.
+If you modify `cm_mcp/_cli/policy_rules.json`, rebuild `CmEngine.csproj` so the embedded resource stays in sync; verify with `CmEngine.exe selftest-policy` (and the full golden-vector parity suite `tests/test_policy_golden_vectors.py`).
 
 ## Opt-in Human-Input Quiet Period (`inputGap`)
 

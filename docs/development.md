@@ -13,7 +13,7 @@ Developer guide for building CompMaster from source, running the 25 test suites 
 ```text
 CompMaster/
 ├── cm_mcp/                  # Universal MCP Server (stdio & 127.0.0.1 HTTP, 12 cm_* tools), 16 client setup, updater
-│   ├── control_center.py    # 3-language Control Center web server + rotating bootstrap auth, session cookie & CSRF
+│   ├── control_center/      # 3-language Control Center package (routes, static assets, i18n, auth/CSRF)
 │   ├── lifecycle.py         # Multi-client PID leases + lazy CmGuard / CmEngine / CmTray bootstrap
 │   ├── setup_clients.py     # 16 MCP harnesses, truthful 3-state detection, backups & 1-click install/uninstall
 │   ├── updater.py           # Opt-in GitHub Release checker + SHA-256 verified staged self-updater (never an MCP tool)
@@ -24,8 +24,8 @@ CompMaster/
 │   ├── CmEngine/            # .NET 9 UIA3/UIA2, SendInput, WGC/OCR, Skill Replay, embedded PolicyGuard
 │   ├── CmGuard/             # .NET 9 Out-of-process emergency kill guard
 │   └── CmTray/              # .NET 9 WinForms System Tray + 3-language UI + per-monitor StatusOverlay
-├── cli/                     # Unified cm CLI, policy_rules.json (single source), L0-L3 policy, WORM audit, telemetry
-├── daemon/                  # Chrome MV3 Native Host, ARIA normalizer, Local Vision/OCR, Skill Compiler, PiP
+├── cm_mcp/_cli/             # Unified cm CLI, policy_rules.json (single source), L0-L3 policy, WORM audit, telemetry
+├── cm_mcp/_daemon/          # Chrome MV3 Native Host, ARIA normalizer, Local Vision/OCR, Skill Compiler, PiP
 ├── browser-extension/       # Chrome MV3 Extension (Tab Group isolation, chrome.storage.session persistence)
 ├── hooks/                   # Fail-closed PreToolUse security guardrail hook (shell + IDE file tools)
 ├── scripts/                 # Release packager (Antigravity + Standalone MCP zips), installers, host registration
@@ -55,7 +55,7 @@ python -m cm_mcp install --clients auto --dry-run
 python -m cm_mcp install --clients auto
 ```
 
-`cli/policy_rules.json` is embedded directly into `CmEngine.exe` at compile time (`<EmbeddedResource>`), so no loose policy file is read from disk at runtime by the C# daemon. If you modify it, rebuild `CmEngine.csproj` so the embedded resource stays in sync, and verify with `CmEngine.exe selftest-policy`.
+`cm_mcp/_cli/policy_rules.json` is embedded directly into `CmEngine.exe` at compile time (`<EmbeddedResource>`), so no loose policy file is read from disk at runtime by the C# daemon. If you modify it, rebuild `CmEngine.csproj` so the embedded resource stays in sync, and verify with `CmEngine.exe selftest-policy`.
 
 ## Testing & Packaging
 
@@ -85,6 +85,6 @@ Release artifacts are `compmaster-v3.2.0.zip` (Antigravity Plugin) and `compmast
 * **Pre-Tool Guard Blocking Local Files:** `hooks/pre_tool_guard.py` intentionally blocks both shell commands and IDE file tools (`read_file`, `view_file`, `write_to_file`, etc.) from accessing runtime secret/state files (`control_center.json`, `mcp_http.token`, `session.key`, `.env`, `.ssh`), `.cm_state/`, and local MCP/Control Center loopback ports.
 * **Running Multiple Instances (`--state-dir`):** Named Pipes are hashed per `stateDir` (`cm_daemon_{UserName}_{sha256[:8]}`), so standalone MCP servers, plugins, and test suites with different state directories do not collide.
 * **Experimental Persistent IPC & Profiling:** Set `CM_IPC_PERSISTENT=1` to opt into one byte-stream NDJSON Named Pipe connection per MCP process (off by default; benchmarks did not show a clear speedup over one request per connection). `CM_IPC_READ_TIMEOUT_S` overrides the per-request pipe read deadline. `cm state --profile` and engine `profile: true` snapshot requests include a per-stage timing breakdown, while engine action requests with `profile: true` return settle scan/poll counters.
-* **Policy Rule Parity:** If you modify `cli/policy_rules.json`, rebuild `CmEngine.csproj` so the `<EmbeddedResource>` stays in sync; verify with `CmEngine.exe selftest-policy` or `python -m unittest tests.test_v2_3_aura_and_hardening`.
+* **Policy Rule Parity:** If you modify `cm_mcp/_cli/policy_rules.json`, rebuild `CmEngine.csproj` so the `<EmbeddedResource>` stays in sync; verify with `CmEngine.exe selftest-policy --vectors tests\fixtures\policy_golden_vectors.json` and `python -m unittest tests.test_policy_golden_vectors`.
 
 See [architecture.md](architecture.md) for execution flow and MCP tool reference, [security.md](security.md) for guardrail details, [benchmarks.md](benchmarks.md) for benchmark reproduction, and [../CHANGELOG.md](../CHANGELOG.md) for release history.

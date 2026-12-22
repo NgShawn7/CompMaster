@@ -1,1 +1,1 @@
-"""CompMaster Zero-Setup MCP package."""
+"""Compatibility shim package for legacy `mcp.*` imports (implementation lives in cm_mcp)."""

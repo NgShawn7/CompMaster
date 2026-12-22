@@ -16,15 +16,15 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT / "cli"
-for p in (str(ROOT), str(CLI_DIR)):
+CLI_DIR = ROOT / "cm_mcp" / "_cli"
+for p in (str(ROOT),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
 from cm_mcp.backends.windows import WindowsDesktopBackend  # noqa: E402
 from cm_mcp.control_center import create_control_center_server  # noqa: E402
-from daemon.skill_compiler import (  # noqa: E402
+from cm_mcp._daemon.skill_compiler import (  # noqa: E402
     SKILL_PACK_SCHEMA_VERSION,
     SkillStore,
     TraceRecorder,
@@ -34,7 +34,7 @@ from daemon.skill_compiler import (  # noqa: E402
     inspect_skill_pack,
 )
 from hooks.pre_tool_guard import evaluate_pre_tool_use  # noqa: E402
-from policy_profile import write_local_policy_profile  # noqa: E402
+from cm_mcp._cli.policy_profile import write_local_policy_profile  # noqa: E402
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

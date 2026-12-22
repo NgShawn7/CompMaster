@@ -17,22 +17,20 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-if str(ROOT / "cli") not in sys.path:
-    sys.path.insert(0, str(ROOT / "cli"))
 
-from audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
 import cm_mcp  # noqa: E402
 from cm_mcp import lifecycle  # noqa: E402
 from cm_mcp.control_center import create_control_center_server  # noqa: E402
 from cm_mcp.tools.core import register as register_core_tools  # noqa: E402
 from cm_mcp.registry import McpRegistry  # noqa: E402
-from policy import classify_action  # noqa: E402
-from policy_profile import (  # noqa: E402
+from cm_mcp._cli.policy import classify_action  # noqa: E402
+from cm_mcp._cli.policy_profile import (  # noqa: E402
     _get_boot_session_ms,
     load_policy_profile,
     write_local_policy_profile,
 )
-from token_telemetry import record_token_event  # noqa: E402
+from cm_mcp._cli.token_telemetry import record_token_event  # noqa: E402
 
 
 class _DummyBackend:

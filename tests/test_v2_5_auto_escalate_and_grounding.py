@@ -18,14 +18,14 @@ from unittest import mock
 import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT / "cli"
-for p in (str(ROOT), str(CLI_DIR)):
+CLI_DIR = ROOT / "cm_mcp" / "_cli"
+for p in (str(ROOT),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from cli import cm  # noqa: E402
-from audit_worm import WormAuditLog  # noqa: E402
-from daemon.tier2_vision import (  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.tier2_vision import (  # noqa: E402
     analyze_uia_blindspot,
     get_grounding_status_public,
     ground_target_with_local_vlm,

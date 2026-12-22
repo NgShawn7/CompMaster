@@ -16,14 +16,14 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-for _p in (str(ROOT), str(ROOT / "cli")):
+for _p in (str(ROOT),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
 from cm_mcp import autostart  # noqa: E402
 import cm_mcp.control_center as control_center  # noqa: E402
-import policy_profile as policy_profile_mod  # noqa: E402
+from cm_mcp._cli import policy_profile as policy_profile_mod  # noqa: E402
 
 
 class _FakeKey:

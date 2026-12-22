@@ -34,27 +34,25 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 HOOKS_DIR = ROOT_DIR / "hooks"
 BENCH_DIR = ROOT_DIR / "benchmarks"
 DOCS_DIR = ROOT_DIR / "docs"
 ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
-if str(CLI_DIR) not in sys.path:
-    sys.path.insert(0, str(CLI_DIR))
 if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
 
-from audit_worm import WormAuditLog, WindowsCredManagerBackend  # noqa: E402
-from policy import (  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog, WindowsCredManagerBackend  # noqa: E402
+from cm_mcp._cli.policy import (  # noqa: E402
     classify_action,
     is_l3_window,
     mask_l3_windows,
     neutralize_tag_breakout,
     wrap_untrusted_ui,
 )
-from cli.cm import save_snapshot_and_render  # noqa: E402
-import tier0  # noqa: E402
+from cm_mcp._cli.cm import save_snapshot_and_render  # noqa: E402
+from cm_mcp._cli import tier0  # noqa: E402
 from pre_tool_guard import evaluate_pre_tool_use  # noqa: E402
 
 

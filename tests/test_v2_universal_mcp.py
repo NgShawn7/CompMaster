@@ -12,15 +12,14 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "cli"))
 
 from cm_mcp import __version__, lifecycle  # noqa: E402
 from cm_mcp.backends import WindowsDesktopBackend  # noqa: E402
 from cm_mcp.protocol import McpServer  # noqa: E402
 from cm_mcp.setup_clients import install_clients, run_doctor, uninstall_clients  # noqa: E402
 from cm_mcp.transports.http_local import create_local_http_server  # noqa: E402
-from daemon.skill_compiler import SkillStore  # noqa: E402
-from audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.skill_compiler import SkillStore  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
 
 
 class TestV2UniversalMcp(unittest.TestCase):

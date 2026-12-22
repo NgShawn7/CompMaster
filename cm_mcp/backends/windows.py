@@ -23,10 +23,10 @@ logger = get_logger(__name__)
 
 ensure_sys_paths()
 
-from cli import cm  # noqa: E402
-from audit_worm import WormAuditLog  # noqa: E402
-from daemon.pip_isolation import pip_command  # noqa: E402
-from daemon.skill_compiler import (  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.pip_isolation import pip_command  # noqa: E402
+from cm_mcp._daemon.skill_compiler import (  # noqa: E402
     SkillCompilationError,
     SkillStore,
     SkillTamperedError,
@@ -37,11 +37,11 @@ from daemon.skill_compiler import (  # noqa: E402
     run_compiled_skill,
     validate_skill_id,
 )
-from daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
-from daemon.tier2_vision import get_grounding_status_public, resolve_word_span_drag  # noqa: E402
-import app_consent  # noqa: E402
-from policy_profile import load_policy_profile, write_local_policy_profile  # noqa: E402
-from token_telemetry import (  # noqa: E402
+from cm_mcp._daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
+from cm_mcp._daemon.tier2_vision import get_grounding_status_public, resolve_word_span_drag  # noqa: E402
+from cm_mcp._cli import app_consent  # noqa: E402
+from cm_mcp._cli.policy_profile import load_policy_profile, write_local_policy_profile  # noqa: E402
+from cm_mcp._cli.token_telemetry import (  # noqa: E402
     compact_summary,
     render_dashboard_html,
     reset_metrics,

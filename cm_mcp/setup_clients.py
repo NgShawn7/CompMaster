@@ -17,7 +17,7 @@ from cm_mcp.paths import ROOT_DIR, ensure_sys_paths, get_default_standalone_stat
 
 ensure_sys_paths()
 
-from daemon.tier2_vision import get_grounding_status_public  # noqa: E402
+from cm_mcp._daemon.tier2_vision import get_grounding_status_public  # noqa: E402
 
 SERVER_KEY = "compmaster"
 ALL_CLIENT_NAMES = (
@@ -1028,7 +1028,7 @@ def _check_chrome_native_host() -> Dict[str, Any]:
 
 
 def run_doctor(root_dir: Path = ROOT_DIR, config_overrides: Optional[Dict[str, Path]] = None) -> Dict[str, Any]:
-    from cli import cm
+    from cm_mcp._cli import cm
 
     state_dir = get_state_dir()
     eff_state = lifecycle.resolve_active_state_dir(state_dir, root_dir)

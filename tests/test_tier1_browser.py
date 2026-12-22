@@ -13,11 +13,10 @@ from pathlib import Path
 import sys
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DAEMON_DIR = ROOT_DIR / "daemon"
-if str(DAEMON_DIR) not in sys.path:
-    sys.path.insert(0, str(DAEMON_DIR))
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-from tier1_browser import native_host, aria_normalizer, human_takeover
+from cm_mcp._daemon.tier1_browser import aria_normalizer, human_takeover, native_host  # noqa: E402
 
 
 class TestTier1BrowserModules(unittest.TestCase):

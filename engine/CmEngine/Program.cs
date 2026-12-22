@@ -332,6 +332,18 @@ internal static class Program
 
             case "selftest-policy":
             {
+                string? vectorsPath = GetArg(args, "--vectors");
+                if (!string.IsNullOrWhiteSpace(vectorsPath))
+                {
+                    if (!File.Exists(vectorsPath))
+                    {
+                        Console.Error.WriteLine($"Policy golden vectors file not found: {vectorsPath}");
+                        return 2;
+                    }
+                    PolicyGoldenVectorReport report = PolicyGoldenVectors.Run(vectorsPath);
+                    Console.WriteLine(JsonSerializer.Serialize(report, JsonOpts));
+                    return report.Ok ? 0 : 3;
+                }
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
                     ok = true,

@@ -12,7 +12,7 @@ from unittest import mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-for _p in (str(ROOT), str(ROOT / "cli")):
+for _p in (str(ROOT),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -23,7 +23,7 @@ def _read(path: Path) -> str:
 
 class TestAutoRoiTerminalExclusion(unittest.TestCase):
     def test_auto_roi_excludes_text_terminals_and_triggers_for_calc_canvas(self):
-        from daemon.tier2_vision.router import analyze_uia_blindspot
+        from cm_mcp._daemon.tier2_vision.router import analyze_uia_blindspot
 
         def make_snapshot(process_name: str) -> dict:
             elements = [
@@ -75,7 +75,7 @@ class TestAutoRoiTerminalExclusion(unittest.TestCase):
 
 class TestHybridOverlapDedup(unittest.TestCase):
     def test_hybrid_overlap_ratio_dedup_suppresses_gt_10pct_only_when_enabled(self):
-        from daemon.tier2_vision.fusion import fuse_uia_and_vision, overlap_ratio
+        from cm_mcp._daemon.tier2_vision.fusion import fuse_uia_and_vision, overlap_ratio
 
         disjoint_a = {"x": 0, "y": 0, "w": 10, "h": 10}
         disjoint_b = {"x": 50, "y": 50, "w": 10, "h": 10}
@@ -136,7 +136,7 @@ class TestHybridOverlapDedup(unittest.TestCase):
 
 class TestOcrWordSpanDrag(unittest.TestCase):
     def test_ocr_word_span_grounding_and_mouse_drag_integration(self):
-        from daemon.tier2_vision.word_span import (
+        from cm_mcp._daemon.tier2_vision.word_span import (
             find_phrase_box,
             normalize_ocr_tokens,
             resolve_word_span_drag,
@@ -367,7 +367,7 @@ class TestBackgroundOnlyParity(unittest.TestCase):
 
 class TestPureStdlibCalcHelper(unittest.TestCase):
     def test_pure_stdlib_calc_helper_ods_xlsx_and_lockfile_fail_closed(self):
-        from cli import calc_helper, tier0
+        from cm_mcp._cli import calc_helper, tier0
 
         ods_content = """<?xml version="1.0" encoding="UTF-8"?>
 <office:document-content

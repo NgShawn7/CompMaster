@@ -7,13 +7,11 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
-for _p in (str(CLI_DIR), str(ROOT_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-from policy import classify_action, classify_launch_action, classify_mouse_action, is_guard_target, is_l3_sensitive_text
-from policy_profile import get_env, load_policy_profile
+from cm_mcp._cli.policy import classify_action, classify_launch_action, classify_mouse_action, is_guard_target, is_l3_sensitive_text
+from cm_mcp._cli.policy_profile import get_env, load_policy_profile
 from cm_mcp.logging_utils import get_logger, log_exception
 
 logger = get_logger(__name__)
@@ -36,7 +34,7 @@ _DIRECT_BYPASS_RE = re.compile(
     r"(?:^|[\\/\s\"'])(?:CmEngine|CuEngine)(?:\.exe)?[\"']?\s+(?:act|key-act|vision-act|capture|replay-step|verify-postcondition|pip|app-consent|app_consent|app-identity|app_identity)\b|"
     r"\b(?:_execute_single_action|clear_paused_for_human|set_paused_for_human)\b|"
     r"\b(?:import\s+(?:cm|cu)|from\s+(?:cm|cu)\s+import)\b|"
-    r"\b(?:from\s+daemon\.(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|import\s+(?:daemon\.)?(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|from\s+(?:skill_compiler|pip_isolation)\s+import)\b)",
+    r"\b(?:from\s+(?:daemon|cm_mcp\._daemon)\.(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|import\s+(?:daemon\.)?(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|from\s+(?:skill_compiler|pip_isolation)\s+import|from\s+cm_mcp\._cli\s+import\s+(?:cm|policy|policy_profile|app_consent|audit_worm|tier0|token_telemetry))\b)",
     re.IGNORECASE,
 )
 _BINARY_COPY_RENAME_RE = re.compile(r"\b(?:(?:cm|cu)\.(?:py|cmd)|(?:CmEngine|CuEngine)\.exe)\b", re.IGNORECASE)
@@ -291,7 +289,7 @@ def _evaluate_cm_segment(seg: List[str], cm_args: List[str], payload: Dict[str, 
 
     if sub in {"state", "kill", "audit", "crop"}:
         if sub == "crop":
-            from policy import is_l3_window
+            from cm_mcp._cli.policy import is_l3_window
             if is_l3_window(win, state_dir=state_dir) and not flags.get("--hwnd") and not flags.get("--app"):
                 return {"decision": "deny", "reason": "L3_SENSITIVE_WINDOW: ROI crop on sensitive window blocked."}
             ref = rest_pos[0] if rest_pos else None
@@ -333,12 +331,10 @@ def _evaluate_cm_segment(seg: List[str], cm_args: List[str], payload: Dict[str, 
         return {"decision": "allow"}
 
     if sub == "skill":
-        if str(ROOT_DIR) not in sys.path:
-            sys.path.insert(0, str(ROOT_DIR))
-        from daemon.skill_compiler.compiler import SkillStore, SkillTamperedError
-        from daemon.skill_compiler.models import validate_skill_id
-        from daemon.skill_compiler.postconditions import normalize_slot_args, substitute_slots
-        from policy import is_l3_window
+        from cm_mcp._daemon.skill_compiler.compiler import SkillStore, SkillTamperedError
+        from cm_mcp._daemon.skill_compiler.models import validate_skill_id
+        from cm_mcp._daemon.skill_compiler.postconditions import normalize_slot_args, substitute_slots
+        from cm_mcp._cli.policy import is_l3_window
 
         skill_sub = rest_pos[0].lower() if rest_pos else ""
         if skill_sub == "delete":
@@ -413,9 +409,7 @@ def _evaluate_cm_segment(seg: List[str], cm_args: List[str], payload: Dict[str, 
         return {"decision": "allow"}
 
     if sub == "pip":
-        if str(ROOT_DIR) not in sys.path:
-            sys.path.insert(0, str(ROOT_DIR))
-        from daemon.pip_isolation.manager import is_blocked_pip_executable
+        from cm_mcp._daemon.pip_isolation.manager import is_blocked_pip_executable
 
         pip_sub = rest_pos[0].lower() if rest_pos else ""
         if pip_sub == "launch":

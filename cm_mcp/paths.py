@@ -4,22 +4,17 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import sys
 from typing import Optional
 
 CM_MCP_DIR = Path(__file__).resolve().parent
 ROOT_DIR = CM_MCP_DIR.parent
-CLI_DIR = ROOT_DIR / "cli"
+# Kept for backward-compatible attribute lookups; all CLI helpers now live in cm_mcp._cli.
+CLI_DIR = CM_MCP_DIR / "_cli"
 
 
 def ensure_sys_paths() -> None:
-    # Note: NEVER insert CM_MCP_DIR into sys.path (cm_mcp/cli.py would shadow top-level cli/ package).
-    for p in (str(CLI_DIR), str(ROOT_DIR)):
-        if p not in sys.path:
-            sys.path.insert(0, p)
-
-
-ensure_sys_paths()
+    """Backward-compatible no-op: all Python modules now live under the cm_mcp package."""
+    return None
 
 
 def get_env(cm_name: str, legacy_cu_name: Optional[str] = None, default: Optional[str] = None) -> Optional[str]:

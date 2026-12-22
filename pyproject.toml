@@ -17,18 +17,19 @@ Repository = "https://github.com/NgShawn7/CompMaster"
 
 [project.scripts]
 cm-mcp = "cm_mcp.cli:main"
-cm = "cli.cm:main"
+cm = "cm_mcp._cli.cm:main"
 
 [tool.setuptools]
 include-package-data = true
 
 [tool.setuptools.packages.find]
-include = ["cm_mcp*", "cli*", "daemon*", "mcp*"]
+include = ["cm_mcp*"]
 exclude = ["tests*", "dist*", "benchmarks*", "docs*"]
 
 [tool.setuptools.package-data]
 "cm_mcp" = ["control_center/static/*", "control_center/i18n/*"]
 "cm_mcp.control_center" = ["static/*", "i18n/*"]
+"cm_mcp._cli" = ["policy_rules.json"]
 
 [tool.ruff]
 target-version = "py310"
@@ -45,22 +46,22 @@ ignore = ["E501", "E402"]
 # Legacy modules outside the Phase 3 except-pass cleanup scope still contain broad
 # best-effort handlers (BLE001/S110/S112/B904/B905); S110/S112 are enforced on all
 # cleaned modules and new code. Cleanup is tracked for later refactors.
-"cli/token_telemetry.py" = ["BLE001", "S110"]
+"cm_mcp/_cli/token_telemetry.py" = ["BLE001", "S110"]
 "cm_mcp/lifecycle.py" = ["BLE001", "S110", "S603", "S607"]
 "cm_mcp/registry.py" = ["BLE001", "S110"]
 "cm_mcp/transports/stdio.py" = ["BLE001", "S110"]
-"daemon/tier1_browser/native_host.py" = ["BLE001", "S110", "S112", "B904"]
-"daemon/tier2_vision/detector.py" = ["BLE001", "S110"]
-"daemon/tier2_vision/grounding_vlm.py" = ["BLE001", "S110", "S310"]
-"daemon/tier2_vision/ocr_engine.py" = ["BLE001", "S110", "S603", "S607", "E741", "F841"]
-"daemon/skill_compiler/self_healer.py" = ["B905"]
-"daemon/tier2_vision/word_span.py" = ["B905"]
+"cm_mcp/_daemon/tier1_browser/native_host.py" = ["BLE001", "S110", "S112", "B904"]
+"cm_mcp/_daemon/tier2_vision/detector.py" = ["BLE001", "S110"]
+"cm_mcp/_daemon/tier2_vision/grounding_vlm.py" = ["BLE001", "S110", "S310"]
+"cm_mcp/_daemon/tier2_vision/ocr_engine.py" = ["BLE001", "S110", "S603", "S607", "E741", "F841"]
+"cm_mcp/_daemon/skill_compiler/self_healer.py" = ["B905"]
+"cm_mcp/_daemon/tier2_vision/word_span.py" = ["B905"]
 "scripts/record_demo.py" = ["BLE001", "S110", "S603", "S607"]
 # Broad fail-closed / best-effort exception boundaries in legacy service modules.
-"cli/app_consent.py" = ["BLE001"]
-"cli/audit_worm.py" = ["BLE001"]
-"cli/cm.py" = ["BLE001", "S603"]
-"cli/policy_profile.py" = ["BLE001"]
+"cm_mcp/_cli/app_consent.py" = ["BLE001"]
+"cm_mcp/_cli/audit_worm.py" = ["BLE001"]
+"cm_mcp/_cli/cm.py" = ["BLE001", "S603"]
+"cm_mcp/_cli/policy_profile.py" = ["BLE001"]
 "cm_mcp/autostart.py" = ["BLE001"]
 "cm_mcp/backends/windows.py" = ["BLE001"]
 "cm_mcp/control_center/__init__.py" = ["F401"]
@@ -71,19 +72,19 @@ ignore = ["E501", "E402"]
 "cm_mcp/setup_clients.py" = ["BLE001", "S603", "S607"]
 "cm_mcp/skill_sync.py" = ["BLE001"]
 "cm_mcp/updater.py" = ["BLE001", "S603"]
-"daemon/pip_isolation/manager.py" = ["BLE001"]
-"daemon/skill_compiler/compiler.py" = ["BLE001"]
-"daemon/skill_compiler/trace_recorder.py" = ["BLE001"]
-"daemon/tier1_browser/human_takeover.py" = ["BLE001"]
-"daemon/tier2_vision/fusion.py" = ["BLE001"]
-"daemon/tier3_roi/roi_cropper.py" = ["BLE001"]
+"cm_mcp/_daemon/pip_isolation/manager.py" = ["BLE001"]
+"cm_mcp/_daemon/skill_compiler/compiler.py" = ["BLE001"]
+"cm_mcp/_daemon/skill_compiler/trace_recorder.py" = ["BLE001"]
+"cm_mcp/_daemon/tier1_browser/human_takeover.py" = ["BLE001"]
+"cm_mcp/_daemon/tier2_vision/fusion.py" = ["BLE001"]
+"cm_mcp/_daemon/tier3_roi/roi_cropper.py" = ["BLE001"]
 "hooks/pre_tool_guard.py" = ["BLE001"]
 "scripts/package_plugin.py" = ["BLE001"]
-# Re-export facade: names are consumed by daemon.tier2_vision imports.
-"daemon/tier2_vision/__init__.py" = ["F401"]
+# Re-export facade: names are consumed by cm_mcp._daemon.tier2_vision imports.
+"cm_mcp/_daemon/tier2_vision/__init__.py" = ["F401"]
 # Legacy helpers: local stdlib XML parsing and shell-free subprocess calls are intentional.
-"cli/calc_helper.py" = ["S314"]
-"cli/tier0.py" = ["S603", "S607"]
+"cm_mcp/_cli/calc_helper.py" = ["S314"]
+"cm_mcp/_cli/tier0.py" = ["S603", "S607"]
 "cm_mcp/cli.py" = ["S603"]
 
 [tool.mypy]

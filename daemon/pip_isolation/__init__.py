@@ -1,15 +1,10 @@
-"""Native Picture-in-Picture (PiP) Isolation controller & HMAC window fence."""
-
-from .manager import (
-    BLOCKED_PIP_EXECUTABLES,
-    is_blocked_pip_executable,
-    pip_command,
-    validate_pip_window_py,
-)
-
-__all__ = [
-    "BLOCKED_PIP_EXECUTABLES",
-    "is_blocked_pip_executable",
-    "pip_command",
-    "validate_pip_window_py",
-]
+"""Compatibility shim: legacy path re-exports `cm_mcp._daemon.pip_isolation` (kept outside wheel packages)."""
+from __future__ import annotations
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parents[2])
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+import importlib as _importlib
+_impl = _importlib.import_module('cm_mcp._daemon.pip_isolation')
+globals().update({k: v for k, v in vars(_impl).items() if not (k.startswith('__') and k.endswith('__'))})

@@ -11,21 +11,19 @@ import unittest
 import zipfile
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 SCRIPTS_DIR = ROOT_DIR / "scripts"
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
-if str(CLI_DIR) not in sys.path:
-    sys.path.insert(0, str(CLI_DIR))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from audit_worm import WormAuditLog
-from cli import cm
-from daemon.tier1_browser.human_takeover import clear_paused_for_human, set_paused_for_human
+from cm_mcp._cli.audit_worm import WormAuditLog
+from cm_mcp._cli import cm
+from cm_mcp._daemon.tier1_browser.human_takeover import clear_paused_for_human, set_paused_for_human
 from hooks.pre_tool_guard import evaluate_pre_tool_use
 from package_plugin import build_plugin_package, validate_plugin_package
-from policy import classify_launch_action, classify_mouse_action
+from cm_mcp._cli.policy import classify_launch_action, classify_mouse_action
 
 ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
@@ -277,7 +275,7 @@ class TestZeroSetupMcpMouse(unittest.TestCase):
             env["CM_STATE_DIR"] = str(sd)
             env["PYTHONUNBUFFERED"] = "1"
             proc = subprocess.Popen(
-                [sys.executable, str(ROOT_DIR / "mcp" / "server.py")],
+                [sys.executable, str(ROOT_DIR / "cm_mcp" / "server.py")],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -344,7 +342,7 @@ class TestZeroSetupMcpMouse(unittest.TestCase):
             env["CM_STATE_DIR"] = str(sd)
             env["PYTHONUNBUFFERED"] = "1"
             proc = subprocess.Popen(
-                [sys.executable, str(ROOT_DIR / "mcp" / "server.py")],
+                [sys.executable, str(ROOT_DIR / "cm_mcp" / "server.py")],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -397,7 +395,7 @@ class TestZeroSetupMcpMouse(unittest.TestCase):
             self.assertTrue(val["ok"], val)
             with zipfile.ZipFile(zip_path, "r") as zf:
                 names = {n.split("/", 1)[1] for n in zf.namelist() if "/" in n}
-                for expected in ("mcp_config.json", "mcp/server.py", "mcp/bootstrap.py", "plugin.json", "hooks.json"):
+                for expected in ("mcp_config.json", "cm_mcp/server.py", "cm_mcp/bootstrap.py", "plugin.json", "hooks.json"):
                     self.assertIn(expected, names)
 
 

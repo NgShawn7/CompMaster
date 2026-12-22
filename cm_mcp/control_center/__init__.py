@@ -50,8 +50,8 @@ from cm_mcp.updater import (
 
 ensure_sys_paths()
 
-from audit_worm import WormAuditLog  # noqa: E402
-from daemon.skill_compiler import (  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.skill_compiler import (  # noqa: E402
     SkillCompilationError,
     SkillStore,
     SkillTamperedError,
@@ -64,17 +64,17 @@ from daemon.skill_compiler import (  # noqa: E402
     mine_compilable_skills,
     validate_skill_id,
 )
-from daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
-from policy_profile import (  # noqa: E402
+from cm_mcp._daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
+from cm_mcp._cli.policy_profile import (  # noqa: E402
     get_system_profile_path,
     load_policy_profile,
     update_local_app_rules,
     update_local_input_gap,
     write_local_policy_profile,
 )
-from token_telemetry import reset_metrics, summarize_metrics  # noqa: E402
-import app_consent  # noqa: E402
-from cli import cm  # noqa: E402
+from cm_mcp._cli.token_telemetry import reset_metrics, summarize_metrics  # noqa: E402
+from cm_mcp._cli import app_consent  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
 
 from .common import (  # noqa: E402
     CONTROL_CENTER_INFO_FILE,

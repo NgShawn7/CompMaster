@@ -14,24 +14,22 @@ import time
 import unittest
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
-if str(CLI_DIR) not in sys.path:
-    sys.path.insert(0, str(CLI_DIR))
 
-from audit_worm import WormAuditLog
-from cli import cm
-from daemon.skill_compiler import (
+from cm_mcp._cli.audit_worm import WormAuditLog
+from cm_mcp._cli import cm
+from cm_mcp._daemon.skill_compiler import (
     TraceRecorder,
     attempt_heal,
     compile_skill_from_traces,
     run_compiled_skill,
 )
-from daemon.tier1_browser.human_takeover import set_paused_for_human
-from daemon.tier1_browser.native_host import poll_once as browser_poll_once
+from cm_mcp._daemon.tier1_browser.human_takeover import set_paused_for_human
+from cm_mcp._daemon.tier1_browser.native_host import poll_once as browser_poll_once
 from hooks.pre_tool_guard import evaluate_pre_tool_use
-from policy import classify_action, normalize_key_combo
+from cm_mcp._cli.policy import classify_action, normalize_key_combo
 
 
 ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
@@ -420,7 +418,7 @@ class TestKeyboardEngine(unittest.TestCase):
                 self.assertEqual(skill["steps"][1]["postcondition"]["kind"], "text_contains")
                 self.assertIn("Ctrl+S", skill["steps"][1]["postcondition"]["expected"])
 
-                from daemon.skill_compiler import SkillStore
+                from cm_mcp._daemon.skill_compiler import SkillStore
                 SkillStore(state_dir).save(skill)
 
                 # Reset StatusBanner away from Ctrl+S before replay

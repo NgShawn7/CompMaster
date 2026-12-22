@@ -10,17 +10,17 @@ import time
 import unittest
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 HOOK_PATH = ROOT_DIR / "hooks" / "pre_tool_guard.py"
 EXE_PATH = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
-for p in (str(ROOT_DIR), str(CLI_DIR)):
+for p in (str(ROOT_DIR),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from cli import cm  # noqa: E402
-from policy import classify_action  # noqa: E402
-from daemon.tier2_vision import (  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp._cli.policy import classify_action  # noqa: E402
+from cm_mcp._daemon.tier2_vision import (  # noqa: E402
     close_ocr_worker,
     compute_iou,
     containment_ratio,
@@ -30,7 +30,7 @@ from daemon.tier2_vision import (  # noqa: E402
     run_ocr,
     should_trigger_tier2,
 )
-from daemon.tier3_roi.roi_cropper import crop_roi  # noqa: E402
+from cm_mcp._daemon.tier3_roi.roi_cropper import crop_roi  # noqa: E402
 
 
 def _get_cursor_pos() -> tuple[int, int]:
@@ -321,7 +321,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
             cls._tmp.cleanup()
 
     def _run_cli_state(self, som: bool = False) -> dict:
-        cmd = [sys.executable, str(ROOT_DIR / "cli" / "cm.py"), "state", "--hwnd", self._h.hwnd, "--vision"]
+        cmd = [sys.executable, str(ROOT_DIR / "cm_mcp" / "_cli" / "cm.py"), "state", "--hwnd", self._h.hwnd, "--vision"]
         if som:
             cmd.append("--som")
         env = {**os.environ, "CM_STATE_DIR": str(self._sd)}
@@ -382,7 +382,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         env = {**os.environ, "CM_STATE_DIR": str(self._sd)}
 
         p1 = subprocess.run(
-            [sys.executable, str(ROOT_DIR / "cli" / "cm.py"), "crop", v_run["refId"], "--pad", "24", "--max-dim", "128", "--out", str(roi_out)],
+            [sys.executable, str(ROOT_DIR / "cm_mcp" / "_cli" / "cm.py"), "crop", v_run["refId"], "--pad", "24", "--max-dim", "128", "--out", str(roi_out)],
             capture_output=True, text=True, timeout=15, env=env,
         )
         self.assertEqual(p1.returncode, 0, f"stdout={p1.stdout} stderr={p1.stderr}")
@@ -393,7 +393,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
 
         # Calling crop again to the SAME path must refuse to overwrite (FileMode.CreateNew / FILE_EXISTS)
         p2 = subprocess.run(
-            [sys.executable, str(ROOT_DIR / "cli" / "cm.py"), "crop", v_run["refId"], "--out", str(roi_out)],
+            [sys.executable, str(ROOT_DIR / "cm_mcp" / "_cli" / "cm.py"), "crop", v_run["refId"], "--out", str(roi_out)],
             capture_output=True, text=True, timeout=15, env=env,
         )
         self.assertNotEqual(p2.returncode, 0)
@@ -404,7 +404,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         # Writing outside snapshots/ must be denied
         bad_file = self._sd.parent / "arbitrary_overwrite.png"
         p3 = subprocess.run(
-            [sys.executable, str(ROOT_DIR / "cli" / "cm.py"), "crop", v_run["refId"], "--out", str(bad_file)],
+            [sys.executable, str(ROOT_DIR / "cm_mcp" / "_cli" / "cm.py"), "crop", v_run["refId"], "--out", str(bad_file)],
             capture_output=True, text=True, timeout=15, env=env,
         )
         self.assertNotEqual(p3.returncode, 0)

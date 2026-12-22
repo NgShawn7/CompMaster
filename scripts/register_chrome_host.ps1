@@ -25,7 +25,7 @@ if (-not $pythonExe) {
 # Absolute path to native_host.py
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $rootDir = Split-Path -Parent $scriptDir
-$nativeHostPy = Join-Path $rootDir "daemon\tier1_browser\native_host.py"
+$nativeHostPy = Join-Path $rootDir "cm_mcp\_daemon\tier1_browser\native_host.py"
 
 # Ensure state directory exists
 $cmStateDir = if ($StateDir) { $StateDir } else { Join-Path $rootDir ".cm_state" }

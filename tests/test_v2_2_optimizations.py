@@ -10,11 +10,9 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "cli"))
-sys.path.insert(0, str(ROOT / "mcp"))
 sys.path.insert(0, str(ROOT))
 
-from cli import cm  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
 from cm_mcp.backends.windows import WindowsDesktopBackend  # noqa: E402
 
 

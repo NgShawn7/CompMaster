@@ -9,17 +9,15 @@ import tempfile
 import unittest
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 SCRIPTS_DIR = ROOT_DIR / "scripts"
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
-if str(CLI_DIR) not in sys.path:
-    sys.path.insert(0, str(CLI_DIR))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from package_plugin import FORBIDDEN_FILENAMES, build_plugin_package, validate_plugin_package
-from token_telemetry import (
+from cm_mcp._cli.token_telemetry import (
     FULLSCREEN_BASELINE_IMAGE_TOKENS,
     estimate_image_tokens,
     estimate_text_tokens,
@@ -96,7 +94,7 @@ class TestTokenTelemetry(unittest.TestCase):
             env["CM_STATE_DIR"] = str(sd)
             env["PYTHONUNBUFFERED"] = "1"
             proc = subprocess.Popen(
-                [sys.executable, str(ROOT_DIR / "mcp" / "server.py")],
+                [sys.executable, str(ROOT_DIR / "cm_mcp" / "server.py")],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

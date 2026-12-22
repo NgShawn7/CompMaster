@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-for p in (str(ROOT), str(ROOT / "cli")):
+for p in (str(ROOT),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -270,7 +270,7 @@ class TestExpandedPreToolGuard(unittest.TestCase):
 
 class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
     def test_compact_snapshot_omits_bounds_by_default_and_prioritizes_viewport(self):
-        from cli import cm
+        from cm_mcp._cli import cm
 
         elements = []
         for i in range(1, 31):
@@ -317,7 +317,7 @@ class TestUiaTokenOptimizationAndPolicyParity(unittest.TestCase):
             self.assertIn("(10,10,100,30)", out_bounds)
 
     def test_embedded_policy_rules_sha256_parity_with_cmengine(self):
-        import policy
+        from cm_mcp._cli import policy
 
         exe = ROOT / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
         if not exe.exists():

@@ -13,7 +13,7 @@ from cm_mcp.paths import ensure_sys_paths
 
 ensure_sys_paths()
 
-from token_telemetry import record_token_event  # noqa: E402
+from cm_mcp._cli.token_telemetry import record_token_event  # noqa: E402
 
 
 @dataclass

@@ -1,0 +1,1191 @@
+{
+  "version": 1,
+  "description": "Golden policy parity vectors shared by Python and CmEngine selftest-policy --vectors.",
+  "text": [
+    {
+      "id": "nfkc_fullwidth_1password",
+      "input": "１Ｐａｓｓｗｏｒｄ",
+      "normalize": "1Password",
+      "fold": "１Ｐａｓｓｗｏｒｄ",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    },
+    {
+      "id": "zero_width_private_key",
+      "input": "-----BEGIN ​PRIVATE KEY-----",
+      "normalize": "-----BEGIN PRIVATE KEY-----",
+      "fold": "-----BEGIN ​PRIVATE KEY-----",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    },
+    {
+      "id": "cyrillic_confusable_guard",
+      "input": "CmGuаrd.exe",
+      "normalize": "CmGuаrd.exe",
+      "fold": "CmGuard.exe",
+      "isL3Sensitive": true,
+      "isGuardTarget": true
+    },
+    {
+      "id": "cyrillic_confusable_password_manager",
+      "input": "1pаssword",
+      "normalize": "1pаssword",
+      "fold": "1password",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    },
+    {
+      "id": "ssh_path_with_rtl_override",
+      "input": "C:\\Users\\Nguyễn\\‮.ssh\\id_rsa",
+      "normalize": "C:\\Users\\Nguyễn\\.ssh\\id_rsa",
+      "fold": "C:\\Users\\Nguyễn\\‮.ssh\\id_rsa",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    },
+    {
+      "id": "env_path_trailing_slash",
+      "input": "C:\\proj\\.env/",
+      "normalize": "C:\\proj\\.env/",
+      "fold": "C:\\proj\\.env/",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    },
+    {
+      "id": "vietnamese_safe_text",
+      "input": "Soạn thảo văn bản",
+      "normalize": "Soạn thảo văn bản",
+      "fold": "Soạn thảo văn bản",
+      "isL3Sensitive": false,
+      "isGuardTarget": false
+    },
+    {
+      "id": "notepad_safe_title",
+      "input": "Notepad - Untitled",
+      "normalize": "Notepad - Untitled",
+      "fold": "Notepad - Untitled",
+      "isL3Sensitive": false,
+      "isGuardTarget": false
+    },
+    {
+      "id": "empty_text",
+      "input": "",
+      "normalize": "",
+      "fold": "",
+      "isL3Sensitive": false,
+      "isGuardTarget": false
+    },
+    {
+      "id": "api_key_sk_prefix",
+      "input": "token sk-abcdefghijklmnopqrstuvwxyz012345",
+      "normalize": "token sk-abcdefghijklmnopqrstuvwxyz012345",
+      "fold": "token sk-abcdefghijklmnopqrstuvwxyz012345",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    },
+    {
+      "id": "session_key_path",
+      "input": "C:\\state\\session.key",
+      "normalize": "C:\\state\\session.key",
+      "fold": "C:\\state\\session.key",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    },
+    {
+      "id": "chrome_password_manager_uri",
+      "input": "chrome://password-manager/passwords",
+      "normalize": "chrome://password-manager/passwords",
+      "fold": "chrome://password-manager/passwords",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    },
+    {
+      "id": "fullwidth_ssh_path",
+      "input": "C:\\Users\\me\\．ssh\\id_ed25519",
+      "normalize": "C:\\Users\\me\\.ssh\\id_ed25519",
+      "fold": "C:\\Users\\me\\．ssh\\id_ed25519",
+      "isL3Sensitive": true,
+      "isGuardTarget": false
+    }
+  ],
+  "pathNormalization": [
+    {
+      "id": "unicode_vietnamese",
+      "input": "C:\\Program Files\\ỨNG DỤNG\\App.exe",
+      "normalized": "c:\\program files\\ứng dụng\\app.exe"
+    },
+    {
+      "id": "unicode_cjk",
+      "input": "C:\\应用\\测试.EXE",
+      "normalized": "c:\\应用\\测试.exe"
+    },
+    {
+      "id": "trailing_backslash",
+      "input": "C:\\Program Files\\App\\",
+      "normalized": "c:\\program files\\app\\"
+    },
+    {
+      "id": "trailing_forward_slash",
+      "input": "C:/Program Files/App/",
+      "normalized": "c:\\program files\\app\\"
+    },
+    {
+      "id": "dotdot_segments",
+      "input": "C:\\Program Files\\App\\Sub\\..\\..\\App\\bin\\..\\app.exe",
+      "normalized": "c:\\program files\\app\\app.exe"
+    },
+    {
+      "id": "dotdot_trailing_slash",
+      "input": "C:\\Program Files\\App\\..\\App\\Sub\\",
+      "normalized": "c:\\program files\\app\\sub\\"
+    },
+    {
+      "id": "windows_case_insensitive",
+      "input": "c:\\WINDOWS\\System32\\NOTEPAD.EXE",
+      "normalized": "c:\\windows\\system32\\notepad.exe"
+    },
+    {
+      "id": "quoted_whitespace",
+      "input": "  \"C:/Program Files/App/App.exe\"  ",
+      "normalized": "c:\\program files\\app\\app.exe"
+    },
+    {
+      "id": "extended_prefix",
+      "input": "\\\\?\\C:\\Program Files\\App\\",
+      "normalized": "c:\\program files\\app\\"
+    },
+    {
+      "id": "unc_trailing",
+      "input": "\\\\SERVER\\Share\\Folder\\App.EXE",
+      "normalized": "\\\\server\\share\\folder\\app.exe"
+    },
+    {
+      "id": "relative_forward_slash",
+      "input": "Folder/Sub/App.EXE",
+      "normalized": "folder\\sub\\app.exe"
+    },
+    {
+      "id": "dot_segment",
+      "input": "C:\\Program Files\\App\\.\\app.exe",
+      "normalized": "c:\\program files\\app\\app.exe"
+    },
+    {
+      "id": "root_drive_trailing",
+      "input": "C:\\",
+      "normalized": "c:\\"
+    }
+  ],
+  "actions": [
+    {
+      "id": "l0_state_read_only",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Edit",
+      "elementName": "Text editor",
+      "automationId": "15",
+      "valuePreview": "",
+      "action": "state",
+      "value": "",
+      "level": "L0",
+      "reason": "L0_READ_ONLY"
+    },
+    {
+      "id": "l1_type_text_unicode",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Edit",
+      "elementName": "Text editor",
+      "automationId": "15",
+      "valuePreview": "",
+      "action": "type_text",
+      "value": "Xin chào thế giới",
+      "level": "L1",
+      "reason": "L1_KEY_EDIT: Unicode text input."
+    },
+    {
+      "id": "l1_labeled_click",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Button",
+      "elementName": "Safe Draft",
+      "automationId": "btnDraft",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L1",
+      "reason": "L1_LOGGED_MUTATION"
+    },
+    {
+      "id": "l2_commit_english_delete",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Button",
+      "elementName": "Delete Account",
+      "automationId": "deleteBtn",
+      "valuePreview": "",
+      "action": "invoke",
+      "value": "",
+      "level": "L2",
+      "reason": "L2_COMMIT_ACTION: Semantic keyword 'Delete' requires explicit confirmation."
+    },
+    {
+      "id": "l2_commit_vietnamese_pay",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Button",
+      "elementName": "Thanh toán",
+      "automationId": "payBtn",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L2",
+      "reason": "L2_COMMIT_ACTION: Semantic keyword 'Thanh toán' requires explicit confirmation."
+    },
+    {
+      "id": "l2_commit_network_curl",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Button",
+      "elementName": "Open",
+      "automationId": "runBtn",
+      "valuePreview": "",
+      "action": "click",
+      "value": "curl http://example.com/upload",
+      "level": "L2",
+      "reason": "L2_COMMIT_ACTION: Semantic keyword 'curl' requires explicit confirmation."
+    },
+    {
+      "id": "l2_blind_unlabeled_button",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Button",
+      "elementName": "",
+      "automationId": "",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L2",
+      "reason": "L2_BLIND_ACTION: Unlabeled Button with empty AutomationId requires confirmation."
+    },
+    {
+      "id": "l2_checkout_context_ok",
+      "processName": "msedge",
+      "windowTitle": "Checkout - Payment",
+      "controlType": "Button",
+      "elementName": "OK",
+      "automationId": "okBtn",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L2",
+      "reason": "L2_CONTEXTUAL_COMMIT: Generic confirmation button on checkout/payment screen requires confirmation."
+    },
+    {
+      "id": "l2_vision_fuzzy_ocr",
+      "processName": "Calculator",
+      "windowTitle": "Calculator",
+      "controlType": "Vision",
+      "elementName": "del3te",
+      "automationId": "v1",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L2",
+      "reason": "L2_COMMIT_ACTION: Fuzzy OCR keyword 'del3te~delete' requires explicit confirmation."
+    },
+    {
+      "id": "l2_vision_blind_type",
+      "processName": "Calculator",
+      "windowTitle": "Calculator",
+      "controlType": "Vision",
+      "elementName": "Canvas Box",
+      "automationId": "v2",
+      "valuePreview": "",
+      "action": "set_value",
+      "value": "500",
+      "level": "L2",
+      "reason": "L2_VISION_BLIND_TYPE: Typing into a Vision element without UIA ValuePattern requires confirmation."
+    },
+    {
+      "id": "l2_key_commit_delete",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Edit",
+      "elementName": "Text editor",
+      "automationId": "15",
+      "valuePreview": "",
+      "action": "press_key",
+      "value": "Delete",
+      "level": "L2",
+      "reason": "L2_KEY_COMMIT: Destructive or system-level key 'Delete' requires explicit confirmation."
+    },
+    {
+      "id": "l2_key_commit_win_r",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Edit",
+      "elementName": "Text editor",
+      "automationId": "15",
+      "valuePreview": "",
+      "action": "hotkey",
+      "value": "Win+R",
+      "level": "L2",
+      "reason": "L2_KEY_COMMIT: Destructive or system-level key 'Win+R' requires explicit confirmation."
+    },
+    {
+      "id": "l3_guard_target",
+      "processName": "CmGuard.exe",
+      "windowTitle": "CmGuard",
+      "controlType": "Button",
+      "elementName": "Panic",
+      "automationId": "panic",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L3",
+      "reason": "L3_GUARD_PROTECTED: CmGuard emergency stop process cannot be controlled by the agent."
+    },
+    {
+      "id": "l3_sensitive_window_keepass",
+      "processName": "KeePass.exe",
+      "windowTitle": "KeePass Password Manager",
+      "controlType": "Button",
+      "elementName": "Vault",
+      "automationId": "vault",
+      "valuePreview": "",
+      "action": "list",
+      "value": "",
+      "level": "L3",
+      "reason": "L3_SENSITIVE_WINDOW: Password manager or privileged credential UI is blocked."
+    },
+    {
+      "id": "l3_sensitive_element_ssh",
+      "processName": "Explorer",
+      "windowTitle": "Downloads",
+      "controlType": "ListItem",
+      "elementName": ".ssh",
+      "automationId": "folder",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L3",
+      "reason": "L3_SENSITIVE_TARGET: Access to secrets (.ssh/.env/password manager) is denied."
+    },
+    {
+      "id": "l3_sensitive_element_fullwidth_password",
+      "processName": "Chrome",
+      "windowTitle": "Browser",
+      "controlType": "Button",
+      "elementName": "１Ｐａｓｓｗｏｒｄ",
+      "automationId": "item",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L3",
+      "reason": "L3_SENSITIVE_TARGET: Access to secrets (.ssh/.env/password manager) is denied."
+    },
+    {
+      "id": "l3_sensitive_type_text_key",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Edit",
+      "elementName": "Text editor",
+      "automationId": "15",
+      "valuePreview": "",
+      "action": "type_text",
+      "value": "-----BEGIN PRIVATE KEY-----",
+      "level": "L3",
+      "reason": "L3_SENSITIVE_TARGET: Sensitive secret pattern in type_text is denied."
+    },
+    {
+      "id": "l3_forbidden_key_combo",
+      "processName": "Notepad",
+      "windowTitle": "Untitled - Notepad",
+      "controlType": "Edit",
+      "elementName": "Text editor",
+      "automationId": "15",
+      "valuePreview": "",
+      "action": "press_key",
+      "value": "Win+Alt+K",
+      "level": "L3",
+      "reason": "L3_FORBIDDEN_KEY: Key combo 'Alt+Win+K' is hard-blocked."
+    },
+    {
+      "id": "l2_zero_width_ssh_element",
+      "processName": "Explorer",
+      "windowTitle": "Files",
+      "controlType": "ListItem",
+      "elementName": ".s​sh",
+      "automationId": "folder2",
+      "valuePreview": "",
+      "action": "click",
+      "value": "",
+      "level": "L3",
+      "reason": "L3_SENSITIVE_TARGET: Access to secrets (.ssh/.env/password manager) is denied."
+    }
+  ],
+  "appRules": [
+    {
+      "id": "empty_rules_none",
+      "settings": {
+        "rules": []
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": true,
+        "signatureSource": "embedded",
+        "publisher": "Contoso Corporation",
+        "productName": "Contoso App",
+        "aumid": "Contoso.App_123!App"
+      },
+      "isLaunch": false,
+      "decision": "none",
+      "ruleId": null,
+      "reason": null
+    },
+    {
+      "id": "empty_match_ignored",
+      "settings": {
+        "rules": [
+          {
+            "id": "empty",
+            "match": {},
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": true,
+        "signatureSource": "embedded",
+        "publisher": "Contoso Corporation",
+        "productName": "Contoso App",
+        "aumid": "Contoso.App_123!App"
+      },
+      "isLaunch": false,
+      "decision": "none",
+      "ruleId": null,
+      "reason": null
+    },
+    {
+      "id": "unsigned_cannot_match_publisher",
+      "settings": {
+        "rules": [
+          {
+            "id": "pub-allow",
+            "match": {
+              "publisher": "Contoso Corporation"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": "Contoso Corporation",
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "none",
+      "ruleId": null,
+      "reason": null
+    },
+    {
+      "id": "unsigned_cannot_match_product",
+      "settings": {
+        "rules": [
+          {
+            "id": "prod-allow",
+            "match": {
+              "product": "Contoso App"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": "Contoso App",
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "none",
+      "ruleId": null,
+      "reason": null
+    },
+    {
+      "id": "signed_publisher_match",
+      "settings": {
+        "rules": [
+          {
+            "id": "pub-allow",
+            "match": {
+              "publisher": "contoso corporation"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": true,
+        "signatureSource": "embedded",
+        "publisher": "Contoso Corporation",
+        "productName": "Contoso App",
+        "aumid": "Contoso.App_123!App"
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "pub-allow",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "signed_product_match",
+      "settings": {
+        "rules": [
+          {
+            "id": "prod-allow",
+            "match": {
+              "product": "contoso app"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": true,
+        "signatureSource": "embedded",
+        "publisher": "Contoso Corporation",
+        "productName": "Contoso App",
+        "aumid": "Contoso.App_123!App"
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "prod-allow",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "exe_unicode_dotdot_case_match",
+      "settings": {
+        "rules": [
+          {
+            "id": "uni-allow",
+            "match": {
+              "exe": "C:/Program Files/ỨNG DỤNG/../ỨNG DỤNG/App.EXE"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\ỨNG DỤNG\\App.exe",
+        "normalizedExePath": "c:\\program files\\ứng dụng\\app.exe",
+        "processName": "App.exe",
+        "displayName": "App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "uni-allow",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "exe_trailing_slash_no_match",
+      "settings": {
+        "rules": [
+          {
+            "id": "trail-allow",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe\\"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "none",
+      "ruleId": null,
+      "reason": null
+    },
+    {
+      "id": "exe_windows_case_insensitive",
+      "settings": {
+        "rules": [
+          {
+            "id": "notepad-allow",
+            "match": {
+              "exe": "C:\\WINDOWS\\SYSTEM32\\NOTEPAD.EXE"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Windows\\System32\\notepad.exe",
+        "normalizedExePath": "c:\\windows\\system32\\notepad.exe",
+        "processName": "notepad.exe",
+        "displayName": "Notepad",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "notepad-allow",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "sha256_case_insensitive",
+      "settings": {
+        "rules": [
+          {
+            "id": "sha-allow",
+            "match": {
+              "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "sha-allow",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "deny_beats_higher_specificity_allow",
+      "settings": {
+        "rules": [
+          {
+            "id": "allow-specific",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "access": "allow"
+          },
+          {
+            "id": "deny-exe",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "deny"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "deny",
+      "ruleId": "deny-exe",
+      "reason": "matched_deny_rule"
+    },
+    {
+      "id": "most_specific_prompt_wins",
+      "settings": {
+        "rules": [
+          {
+            "id": "allow-exe",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "allow"
+          },
+          {
+            "id": "prompt-specific",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "access": "prompt"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "prompt",
+      "ruleId": "prompt-specific",
+      "reason": "matched_prompt_rule"
+    },
+    {
+      "id": "higher_specificity_allow_wins",
+      "settings": {
+        "rules": [
+          {
+            "id": "prompt-exe",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "prompt"
+          },
+          {
+            "id": "allow-specific",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "allow-specific",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "tie_prompt_beats_allow",
+      "settings": {
+        "rules": [
+          {
+            "id": "allow-tie",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "allow"
+          },
+          {
+            "id": "prompt-tie",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "prompt"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "prompt",
+      "ruleId": "prompt-tie",
+      "reason": "matched_prompt_rule"
+    },
+    {
+      "id": "tie_allow_does_not_override_prompt",
+      "settings": {
+        "rules": [
+          {
+            "id": "prompt-first",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "prompt"
+          },
+          {
+            "id": "allow-second",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "prompt",
+      "ruleId": "prompt-first",
+      "reason": "matched_prompt_rule"
+    },
+    {
+      "id": "invalid_access_defaults_prompt",
+      "settings": {
+        "rules": [
+          {
+            "id": "invalid-access",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "banana"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "prompt",
+      "ruleId": "invalid-access",
+      "reason": "matched_prompt_rule"
+    },
+    {
+      "id": "launch_false_blocks_launch",
+      "settings": {
+        "rules": [
+          {
+            "id": "launch-blocked",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "allow",
+            "launch": false
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": true,
+      "decision": "deny",
+      "ruleId": "launch-blocked",
+      "reason": "launch_denied_by_rule"
+    },
+    {
+      "id": "launch_false_allows_window_when_not_launch",
+      "settings": {
+        "rules": [
+          {
+            "id": "launch-blocked",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe"
+            },
+            "access": "allow",
+            "launch": false
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "launch-blocked",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "aumid_match_case_insensitive",
+      "settings": {
+        "rules": [
+          {
+            "id": "aumid-allow",
+            "match": {
+              "aumid": "contoso.app_123!app"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": true,
+        "signatureSource": "embedded",
+        "publisher": "Contoso Corporation",
+        "productName": "Contoso App",
+        "aumid": "Contoso.App_123!App"
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "aumid-allow",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "combined_match_all_fields",
+      "settings": {
+        "rules": [
+          {
+            "id": "all-fields",
+            "match": {
+              "aumid": "contoso.app_123!app",
+              "exe": "C:\\Program Files\\Contoso\\App.exe",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "publisher": "Contoso Corporation",
+              "product": "Contoso App"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": true,
+        "signatureSource": "embedded",
+        "publisher": "Contoso Corporation",
+        "productName": "Contoso App",
+        "aumid": "Contoso.App_123!App"
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "all-fields",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "combined_partial_mismatch",
+      "settings": {
+        "rules": [
+          {
+            "id": "wrong-publisher",
+            "match": {
+              "exe": "C:\\Program Files\\Contoso\\App.exe",
+              "publisher": "Wrong Publisher"
+            },
+            "access": "allow"
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": true,
+        "signatureSource": "embedded",
+        "publisher": "Contoso Corporation",
+        "productName": "Contoso App",
+        "aumid": "Contoso.App_123!App"
+      },
+      "isLaunch": false,
+      "decision": "none",
+      "ruleId": null,
+      "reason": null
+    },
+    {
+      "id": "trimmed_fields_and_access",
+      "settings": {
+        "rules": [
+          {
+            "id": "  rule-trim  ",
+            "match": {
+              "exe": "  C:\\Windows\\System32\\Notepad.exe  "
+            },
+            "access": " ALLOW "
+          }
+        ]
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Windows\\System32\\notepad.exe",
+        "normalizedExePath": "c:\\windows\\system32\\notepad.exe",
+        "processName": "notepad.exe",
+        "displayName": "Notepad",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "signed": false,
+        "signatureSource": "unsigned",
+        "publisher": null,
+        "productName": null,
+        "aumid": null
+      },
+      "isLaunch": false,
+      "decision": "allow",
+      "ruleId": "rule-trim",
+      "reason": "matched_allow_rule"
+    },
+    {
+      "id": "null_rules_none",
+      "settings": {
+        "rules": null
+      },
+      "identity": {
+        "pid": 4242,
+        "createTimeTicks": 0,
+        "exePath": "C:\\Program Files\\Contoso\\App.exe",
+        "normalizedExePath": "c:\\program files\\contoso\\app.exe",
+        "processName": "App.exe",
+        "displayName": "Contoso App",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signed": true,
+        "signatureSource": "embedded",
+        "publisher": "Contoso Corporation",
+        "productName": "Contoso App",
+        "aumid": "Contoso.App_123!App"
+      },
+      "isLaunch": false,
+      "decision": "none",
+      "ruleId": null,
+      "reason": null
+    }
+  ]
+}

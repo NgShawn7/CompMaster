@@ -12,9 +12,9 @@ from cm_mcp.registry import McpRegistry, ResourceSpec, ResourceTemplateSpec
 
 ensure_sys_paths()
 
-from audit_worm import WormAuditLog  # noqa: E402
-from daemon.skill_compiler import SkillStore  # noqa: E402
-from token_telemetry import render_dashboard_html, summarize_metrics  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.skill_compiler import SkillStore  # noqa: E402
+from cm_mcp._cli.token_telemetry import render_dashboard_html, summarize_metrics  # noqa: E402
 
 
 def _read_status(backend: Any, uri: str) -> Tuple[str, str]:
@@ -48,7 +48,7 @@ def _read_skill_by_id(backend: Any, uri: str, params: Dict[str, str]) -> Tuple[s
     state_dir, _ = backend.ensure_ready(False)
     sid = params.get("skill_id") or ""
     try:
-        sk = SkillStore(Path(state_dir)).load_skill(sid, verify_hmac=True)
+        sk = SkillStore(Path(state_dir)).load(sid, verify_hmac=True)
         return json.dumps({"ok": True, "skill": sk}, ensure_ascii=False, indent=2), "application/json"
     except Exception as exc:
         return json.dumps({"ok": False, "status": "SKILL_ERROR", "detail": str(exc)}, ensure_ascii=False, indent=2), "application/json"

@@ -1,14 +1,10 @@
-# daemon/tier2_vision package
-from .router import should_trigger_tier2, analyze_uia_blindspot
-from .ocr_engine import set_ocr_provider, run_ocr, group_ocr_words_to_phrases, close_ocr_worker
-from .detector import read_png_rgba, compute_patch_dhash_from_rgba, hash_similarity, normalize_detected_boxes, register_onnx_detector, detect_ui_elements
-from .fusion import compute_iou, containment_ratio, overlap_ratio, fuse_uia_and_vision
-from .word_span import find_phrase_box, resolve_word_span_drag
-from .som_renderer import render_som_overlay
-from .grounding_vlm import (
-    get_grounding_config,
-    get_grounding_status_public,
-    validate_grounding_url,
-    parse_grounding_response,
-    ground_target_with_local_vlm,
-)
+"""Compatibility shim: legacy path re-exports `cm_mcp._daemon.tier2_vision` (kept outside wheel packages)."""
+from __future__ import annotations
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parents[2])
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+import importlib as _importlib
+_impl = _importlib.import_module('cm_mcp._daemon.tier2_vision')
+globals().update({k: v for k, v in vars(_impl).items() if not (k.startswith('__') and k.endswith('__'))})

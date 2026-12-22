@@ -48,7 +48,7 @@ To help us reproduce and triage the issue quickly, please include:
 
 Examples of issues that are **in scope**:
 
-* **L0–L3 Policy Bypass:** Bypassing L2 confirmation gates (in `strict` mode) or L3 credential/secret hard-deny rules (in `strict` or `turbo` mode), or Python/C# policy parity mismatches against `cli/policy_rules.json`.
+* **L0–L3 Policy Bypass:** Bypassing L2 confirmation gates (in `strict` mode) or L3 credential/secret hard-deny rules (in `strict` or `turbo` mode), or Python/C# policy parity mismatches against `cm_mcp/_cli/policy_rules.json`.
 * **Guard & Latch Bypass:** Defeating `CmGuard.exe` (`Win+Alt+K` / `TerminateJobObject`) or self-resuming a locked `GUARD_LATCH_LOCKED` state without explicit human action.
 * **IPC & Authentication Flaws:** Bypassing 5-field HMAC Named Pipe verification, `±30s` anti-replay protection, Streamable HTTP MCP Bearer/`Origin` checks (`127.0.0.1:38451`), or Control Center bootstrap token / `HttpOnly; SameSite=Strict` session auth (`127.0.0.1:38452`).
 * **Hook & Sandbox Escape:** Bypassing `hooks/pre_tool_guard.py` access controls protecting `.cm_state/` (plus legacy `.cu_state/`), `session.key`, `control_center.json`, `mcp_http.token`, `.env`, or `.ssh`.

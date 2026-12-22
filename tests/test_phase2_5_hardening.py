@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 TESTS_DIR = Path(__file__).resolve().parent
 ROOT_DIR = TESTS_DIR.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 HOOKS_DIR = ROOT_DIR / "hooks"
 EXT_DIR = ROOT_DIR / "browser-extension"
 ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
@@ -33,15 +33,13 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
-if str(CLI_DIR) not in sys.path:
-    sys.path.insert(0, str(CLI_DIR))
 if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
 
-from daemon.tier1_browser.native_host import poll_once, translate_envelope_for_extension  # noqa: E402
-from policy import classify_action  # noqa: E402
+from cm_mcp._daemon.tier1_browser.native_host import poll_once, translate_envelope_for_extension  # noqa: E402
+from cm_mcp._cli.policy import classify_action  # noqa: E402
 from pre_tool_guard import evaluate_pre_tool_use  # noqa: E402
-import tier0  # noqa: E402
+from cm_mcp._cli import tier0  # noqa: E402
 import test_phase0_phase1 as _p01  # noqa: E402
 
 _DACL_SECURITY_INFORMATION = 0x00000004
@@ -511,7 +509,7 @@ class TestPhase25SecurityHardening(unittest.TestCase):
         self.assertEqual(lvl_vi_safe, "L1")
 
     def test_vuln14_batch_ref_mutation_aborts(self) -> None:
-        from cli import cm
+        from cm_mcp._cli import cm
 
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)

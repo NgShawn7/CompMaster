@@ -14,6 +14,6 @@
     <Compile Remove="WpfTestBench.cs" />
     <Compile Include="WpfTestBench.cs" Condition="'$(IncludeTestBench)' == 'true' or '$(Configuration)' == 'Debug'" />
     <Compile Include="..\Shared\CmEnv.cs" Link="CmEnv.cs" />
-    <EmbeddedResource Include="..\..\cli\policy_rules.json" LogicalName="CmEngine.policy_rules.json" />
+    <EmbeddedResource Include="..\..\cm_mcp\_cli\policy_rules.json" LogicalName="CmEngine.policy_rules.json" />
   </ItemGroup>
 </Project>

@@ -11,17 +11,17 @@ import time
 import unittest
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 HOOK_PATH = ROOT_DIR / "hooks" / "pre_tool_guard.py"
 EXE_PATH = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
-for p in (str(ROOT_DIR), str(CLI_DIR)):
+for p in (str(ROOT_DIR),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from cli import cm  # noqa: E402
-from audit_worm import WormAuditLog  # noqa: E402
-from daemon.skill_compiler import (  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.skill_compiler import (  # noqa: E402
     SkillCompilationError,
     SkillStore,
     TraceRecorder,

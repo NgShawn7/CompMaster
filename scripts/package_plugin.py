@@ -69,6 +69,10 @@ def _is_forbidden(rel: Path) -> bool:
     parts_low = {p.lower() for p in rel.parts}
     if parts_low & FORBIDDEN_PATH_PARTS:
         return True
+    # Never bundle the external Azure WAA orchestrator (also avoids reading its tree).
+    low_parts = [p.lower() for p in rel.parts]
+    if len(low_parts) >= 2 and low_parts[0] == "scripts" and low_parts[1] == "azure_waa":
+        return True
     if "debug" in parts_low and "bin" in parts_low:
         return True
     name_low = rel.name.lower()
@@ -114,11 +118,18 @@ def validate_plugin_package(zip_path: Path) -> Dict[str, Any]:
             "assets/logo.svg",
             "rules/AGENTS.md",
             "skills/computer-use/SKILL.md",
-            "cli/cm.py",
-            "cli/token_telemetry.py",
+            "cm_mcp/_cli/__init__.py",
+            "cm_mcp/_cli/cm.py",
+            "cm_mcp/_cli/policy.py",
+            "cm_mcp/_cli/policy_profile.py",
+            "cm_mcp/_cli/app_consent.py",
+            "cm_mcp/_cli/policy_rules.json",
+            "cm_mcp/_cli/token_telemetry.py",
             "hooks/pre_tool_guard.py",
             "cm_mcp/__init__.py",
             "cm_mcp/cli.py",
+            "cm_mcp/server.py",
+            "cm_mcp/bootstrap.py",
             *CONTROL_CENTER_PACKAGE_REQUIRED,
             "cm_mcp/protocol.py",
             "cm_mcp/lifecycle.py",
@@ -131,8 +142,7 @@ def validate_plugin_package(zip_path: Path) -> Dict[str, Any]:
             "cm_mcp/backends/windows.py",
             "pyproject.toml",
             "cm-mcp.cmd",
-            "mcp/server.py",
-            "mcp/bootstrap.py",
+            "cm_mcp/_daemon/__init__.py",
             "browser-extension/manifest.json",
             "engine/CmEngine/bin/Release/net9.0-windows/CmEngine.exe",
             "engine/CmGuard/bin/Release/net9.0-windows/CmGuard.exe",
@@ -149,6 +159,8 @@ def validate_plugin_package(zip_path: Path) -> Dict[str, Any]:
         for rel_str in rel_map:
             if _is_forbidden(Path(rel_str)):
                 errors.append(f"Forbidden runtime/secret file leaked into package: {rel_str}")
+            if rel_str.startswith(("cli/", "daemon/", "mcp/")):
+                errors.append(f"Legacy root namespace leaked into package (use cm_mcp): {rel_str}")
 
         # Validate plugin.json schema
         if "plugin.json" in rel_map:
@@ -202,7 +214,7 @@ def build_plugin_package(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[st
         if src.exists():
             shutil.copy2(src, stage_dir / rf)
 
-    copy_dirs = ["assets", "rules", "skills", "hooks", "cli", "daemon", "cm_mcp", "mcp", "browser-extension", "scripts"]
+    copy_dirs = ["assets", "rules", "skills", "hooks", "cm_mcp", "browser-extension", "scripts"]
     for dname in copy_dirs:
         src_dir = source_root / dname
         if not src_dir.exists():
@@ -292,7 +304,7 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
         if src.exists():
             shutil.copy2(src, stage_dir / rf)
 
-    for dname in ["cm_mcp", "cli", "daemon", "hooks", "mcp", "browser-extension", "scripts"]:
+    for dname in ["cm_mcp", "hooks", "browser-extension", "scripts"]:
         src_dir = source_root / dname
         if not src_dir.exists():
             continue
@@ -367,8 +379,13 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
             "pyproject.toml",
             "cm-mcp.cmd",
             "cm.cmd",
-            "cli/cm.py",
+            "cm_mcp/_cli/__init__.py",
+            "cm_mcp/_cli/cm.py",
+            "cm_mcp/_cli/policy_rules.json",
             "cm_mcp/cli.py",
+            "cm_mcp/server.py",
+            "cm_mcp/bootstrap.py",
+            "cm_mcp/_daemon/__init__.py",
             *CONTROL_CENTER_PACKAGE_REQUIRED,
             "cm_mcp/protocol.py",
             "engine/CmEngine/bin/Release/net9.0-windows/CmEngine.exe",
@@ -383,6 +400,8 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
         for r in rels:
             if _is_forbidden(Path(r)):
                 errors.append(f"Forbidden file leaked into MCP package: {r}")
+            if r.startswith(("cli/", "daemon/", "mcp/")):
+                errors.append(f"Legacy root namespace leaked into MCP package (use cm_mcp): {r}")
 
     return {
         "ok": len(errors) == 0,

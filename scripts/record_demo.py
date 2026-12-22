@@ -25,14 +25,12 @@ import time
 from typing import Any, Dict, List, Optional
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
-for _p in (str(ROOT_DIR), str(CLI_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-from cli import cm  # noqa: E402
-from audit_worm import WormAuditLog  # noqa: E402
-from daemon.skill_compiler import (  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.skill_compiler import (  # noqa: E402
     SkillStore,
     TraceRecorder,
     compile_skill_from_traces,

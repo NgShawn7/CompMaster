@@ -196,7 +196,7 @@ def _build_opener() -> urllib.request.OpenerDirector:
 def has_system_profile() -> bool:
     """Return True if a ProgramData admin system profile locks local policy."""
     try:
-        import policy_profile  # type: ignore
+        from cm_mcp._cli import policy_profile  # type: ignore
     except ImportError as exc:
         log_exception(logger, "policy_profile unavailable while checking system profile lock", exc)
         policy_profile = None
@@ -1070,8 +1070,8 @@ def send_engine_shutdown(state_dir: str, root_dir: str) -> None:
     code = (
         "import os, sys; "
         "root=sys.argv[1]; sd=sys.argv[2]; "
-        "sys.path.insert(0, os.path.join(root,'cli')); sys.path.insert(0, root); "
-        "from pathlib import Path; from cli import cm; "
+        "sys.path.insert(0, root); "
+        "from pathlib import Path; from cm_mcp._cli import cm; "
         "cm._try_ipc(Path(sd), 'shutdown', {}, timeout_s=2.5)"
     )
     try:

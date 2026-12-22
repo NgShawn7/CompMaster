@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-for _p in (str(ROOT), str(ROOT / "cli")):
+for _p in (str(ROOT),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -129,7 +129,7 @@ class TestStructuredActionHints(unittest.TestCase):
         )
         self.assertNotIn("hint", untouched)
 
-        from cli import cm
+        from cm_mcp._cli import cm
 
         for status in ("REF_NOT_FOUND", "NEEDS_FOREGROUND"):
             refused = cm._refused_action_result(status, f"detail for {status}")

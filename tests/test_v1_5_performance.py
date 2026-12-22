@@ -13,13 +13,11 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "cli"))
-sys.path.insert(0, str(ROOT / "mcp"))
 sys.path.insert(0, str(ROOT))
 
-from cli import cm  # noqa: E402
-import server as mcp_server  # noqa: E402
-from daemon.tier1_browser import native_host  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp import server as mcp_server  # noqa: E402
+from cm_mcp._daemon.tier1_browser import native_host  # noqa: E402
 
 
 class TestV15Performance(unittest.TestCase):

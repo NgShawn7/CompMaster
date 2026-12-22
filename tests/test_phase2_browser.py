@@ -28,27 +28,25 @@ import unittest
 from typing import Any, Dict, List
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 HOOKS_DIR = ROOT_DIR / "hooks"
 EXT_DIR = ROOT_DIR / "browser-extension"
 SCRIPTS_DIR = ROOT_DIR / "scripts"
 
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
-if str(CLI_DIR) not in sys.path:
-    sys.path.insert(0, str(CLI_DIR))
 if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
 
-from audit_worm import WormAuditLog  # noqa: E402
-from daemon.tier1_browser.aria_normalizer import normalize_cdp_snapshot  # noqa: E402
-from daemon.tier1_browser.human_takeover import (  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.tier1_browser.aria_normalizer import normalize_cdp_snapshot  # noqa: E402
+from cm_mcp._daemon.tier1_browser.human_takeover import (  # noqa: E402
     clear_paused_for_human,
     detect_human_takeover,
     get_paused_for_human,
     set_paused_for_human,
 )
-from daemon.tier1_browser.native_host import (  # noqa: E402
+from cm_mcp._daemon.tier1_browser.native_host import (  # noqa: E402
     MAX_MESSAGE_BYTES,
     encode_message,
     poll_once,

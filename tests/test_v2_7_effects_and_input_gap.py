@@ -16,14 +16,14 @@ from unittest import mock
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
-for _p in (str(ROOT_DIR), str(CLI_DIR)):
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
+for _p in (str(ROOT_DIR),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from cli import cm  # noqa: E402
-import policy_profile as pp  # noqa: E402
-from audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp._cli import policy_profile as pp  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
 from cm_mcp.backends import windows as win_backend  # noqa: E402
 
 ENGINE_EXE = (

@@ -17,7 +17,7 @@ import time
 import unittest
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-for _p in (str(ROOT_DIR), str(ROOT_DIR / "cli")):
+for _p in (str(ROOT_DIR),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

@@ -15,18 +15,18 @@ import time
 import unittest
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
 HOOK_PATH = ROOT_DIR / "hooks" / "pre_tool_guard.py"
 EXE_PATH = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
-for p in (str(ROOT_DIR), str(CLI_DIR)):
+for p in (str(ROOT_DIR),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from cli import cm  # noqa: E402
-from audit_worm import WormAuditLog, WindowsCredManagerBackend  # noqa: E402
-from daemon.pip_isolation import is_blocked_pip_executable, pip_command, validate_pip_window_py  # noqa: E402
-from daemon.skill_compiler import (  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog, WindowsCredManagerBackend  # noqa: E402
+from cm_mcp._daemon.pip_isolation import is_blocked_pip_executable, pip_command, validate_pip_window_py  # noqa: E402
+from cm_mcp._daemon.skill_compiler import (  # noqa: E402
     SkillCompilationError,
     SkillStore,
     attempt_heal,
@@ -34,8 +34,8 @@ from daemon.skill_compiler import (  # noqa: E402
     evaluate_postcondition_py,
     run_compiled_skill,
 )
-from policy import classify_action, is_l3_sensitive_text, wrap_untrusted_ui  # noqa: E402
-import tier0  # noqa: E402
+from cm_mcp._cli.policy import classify_action, is_l3_sensitive_text, wrap_untrusted_ui  # noqa: E402
+from cm_mcp._cli import tier0  # noqa: E402
 
 
 def _eval_hook(cmd_line: str, cwd: Path = ROOT_DIR, state_dir: Path | None = None) -> dict:

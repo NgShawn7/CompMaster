@@ -24,16 +24,16 @@ import zipfile
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT / "cli"
-for _p in (str(ROOT), str(CLI_DIR)):
+CLI_DIR = ROOT / "cm_mcp" / "_cli"
+for _p in (str(ROOT),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
 from cm_mcp import __version__ as CM_VERSION  # noqa: E402
 from cm_mcp import control_center, ed25519, lifecycle, paths, setup_clients, skill_sync, updater  # noqa: E402
 from cm_mcp.protocol import McpServer, build_default_registry  # noqa: E402
-import policy_profile as pp  # noqa: E402
+from cm_mcp._cli import policy_profile as pp  # noqa: E402
 
 EMOJI_RE = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF]")
 NEW_HARNESSES = (

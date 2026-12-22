@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-for _p in (ROOT, ROOT / "cli"):
+for _p in (ROOT,):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
@@ -24,9 +24,9 @@ from cm_mcp.tools.actions import register as register_action_tools
 from cm_mcp.transports.http_local import create_local_http_server, is_allowed_host
 from cm_mcp.backends.windows import WindowsDesktopBackend, _BACKEND_IO_LOCK, _run_captured
 from hooks.pre_tool_guard import evaluate_pre_tool_use
-from daemon.tier1_browser.native_host import verify_envelope_detailed
-import policy
-from cli import cm
+from cm_mcp._daemon.tier1_browser.native_host import verify_envelope_detailed
+from cm_mcp._cli import policy
+from cm_mcp._cli import cm
 
 
 def _start_server(httpd):

@@ -9,8 +9,8 @@ import sys
 _SCRIPT_DIR = Path(__file__).resolve().parent
 _ROOT_DIR = str(_SCRIPT_DIR.parent)
 _NORM_SCRIPT_DIR = os.path.normcase(os.path.abspath(str(_SCRIPT_DIR)))
-# Direct script execution puts cm_mcp/ on sys.path[0]; cm_mcp/cli.py would otherwise
-# shadow the top-level cli/ modules (e.g. `from cli.policy import ...`).
+# Direct script execution puts cm_mcp/ on sys.path[0]; insert the repo/install root
+# instead so package imports resolve consistently for both -m and direct execution.
 sys.path = [
     entry
     for entry in sys.path

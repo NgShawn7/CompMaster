@@ -15,19 +15,19 @@ from unittest import mock
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-CLI_DIR = ROOT_DIR / "cli"
-for _p in (str(ROOT_DIR), str(CLI_DIR)):
+CLI_DIR = ROOT_DIR / "cm_mcp" / "_cli"
+for _p in (str(ROOT_DIR),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from cli import cm  # noqa: E402
-from audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._cli import cm  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
 from cm_mcp.backends import windows as win_backend  # noqa: E402
-from daemon.skill_compiler.trace_recorder import TraceRecorder  # noqa: E402
-from daemon.tier1_browser.aria_normalizer import normalize_cdp_snapshot  # noqa: E402
-from daemon.tier1_browser.human_takeover import detect_human_takeover  # noqa: E402
-from policy import classify_action, strip_password_values  # noqa: E402
-from policy_profile import write_local_policy_profile  # noqa: E402
+from cm_mcp._daemon.skill_compiler.trace_recorder import TraceRecorder  # noqa: E402
+from cm_mcp._daemon.tier1_browser.aria_normalizer import normalize_cdp_snapshot  # noqa: E402
+from cm_mcp._daemon.tier1_browser.human_takeover import detect_human_takeover  # noqa: E402
+from cm_mcp._cli.policy import classify_action, strip_password_values  # noqa: E402
+from cm_mcp._cli.policy_profile import write_local_policy_profile  # noqa: E402
 
 ENGINE_EXE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 SECRET = "SuperSecret#2026!"
