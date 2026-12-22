@@ -1,6 +1,6 @@
 import base64
 import json
-import os
+import logging
 from pathlib import Path
 import re
 import sys
@@ -8,11 +8,15 @@ from typing import Any, Dict, List, Optional, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CLI_DIR = ROOT_DIR / "cli"
-if str(CLI_DIR) not in sys.path:
-    sys.path.insert(0, str(CLI_DIR))
+for _p in (str(CLI_DIR), str(ROOT_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from policy import classify_action, classify_launch_action, classify_mouse_action, is_guard_target, is_l3_sensitive_text
 from policy_profile import get_env, load_policy_profile
+from cm_mcp.logging_utils import get_logger, log_exception
+
+logger = get_logger(__name__)
 
 _VALUE_FLAGS = {"--val", "--app", "--hwnd", "--limit", "--state-dir", "--rect", "--pad", "--max-dim", "--out", "--args", "--name", "--trace-ids", "--min-runs", "--desc", "--mode", "--exe", "--repeat", "--interval-ms", "--tab-id", "--x", "--y", "--end-x", "--end-y", "--delta", "--steps", "--working-dir", "--since-hours", "--ground"}
 _BOOL_FLAGS = {"--approved", "--overwrite", "--require-foreground", "--diff", "--verify", "--vision", "--som", "--kill-apps", "--browser", "--no-activate", "--reset-kill", "--horizontal", "--global", "--include-shell", "--dashboard", "--open", "-h", "--help"}
@@ -264,8 +268,17 @@ def _evaluate_cm_segment(seg: List[str], cm_args: List[str], payload: Dict[str, 
                         "decision": "force_ask",
                         "reason": "HUMAN_CONFIRMATION_REQUIRED: Resuming from CmGuard KILL_SWITCH requires explicit user confirmation.",
                     }
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+                log_exception(
+                    logger,
+                    "Unable to verify KILL_SWITCH source; requiring explicit confirmation",
+                    exc,
+                    level=logging.WARNING,
+                )
+                return {
+                    "decision": "force_ask",
+                    "reason": "HUMAN_CONFIRMATION_REQUIRED: Unable to verify KILL_SWITCH source; resuming requires explicit user confirmation.",
+                }
         if is_unrestricted:
             return {"decision": "allow"}
         return {
@@ -583,8 +596,8 @@ def _decode_ps_encoded(b64_text: str) -> Optional[str]:
     if len(raw) >= 2 and len(raw) % 2 == 0 and b"\x00" in raw:
         try:
             return raw.decode("utf-16-le", errors="ignore").replace("\x00", "")
-        except Exception:
-            pass
+        except UnicodeError as exc:
+            log_exception(logger, "PowerShell encoded command UTF-16 decode failed; trying UTF-8", exc)
     try:
         return raw.decode("utf-8", errors="ignore")
     except Exception:
@@ -763,8 +776,8 @@ def _get_protected_loopback_ports(state_dir: Path) -> set[int]:
             p_val = int(meta.get("port") or 0)
             if 1 <= p_val <= 65535:
                 ports.add(p_val)
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            log_exception(logger, "Failed to read control_center.json for protected loopback ports; keeping defaults", exc)
     return ports
 
 

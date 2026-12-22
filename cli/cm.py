@@ -1,5 +1,6 @@
 import argparse
 import atexit
+import contextlib
 import ctypes
 from ctypes import wintypes
 import getpass
@@ -22,6 +23,7 @@ if str(CLI_DIR) not in sys.path:
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from cm_mcp.logging_utils import get_logger, log_exception
 from audit_worm import WormAuditLog
 from daemon.tier1_browser.aria_normalizer import normalize_cdp_snapshot
 from daemon.tier1_browser.human_takeover import (
@@ -53,7 +55,6 @@ from daemon.skill_compiler import (
     import_skill_pack,
     mine_compilable_skills,
     run_compiled_skill,
-    validate_skill_id,
 )
 from policy import (
     classify_action,
@@ -66,9 +67,11 @@ from policy import (
     strip_password_values,
     wrap_untrusted_ui,
 )
-from policy_profile import get_env, load_policy_profile, write_local_policy_profile
+from policy_profile import get_env, load_policy_profile
 from token_telemetry import compact_summary, render_dashboard_html, summarize_metrics
 import tier0
+
+logger = get_logger(__name__)
 
 DEFAULT_ENGINE = ROOT_DIR / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"
 
@@ -125,8 +128,8 @@ def _get_windows_username() -> str:
             buf = ctypes.create_unicode_buffer(size.value)
             if advapi32.GetUserNameW(buf, ctypes.byref(size)) and buf.value:
                 return buf.value
-        except Exception:
-            pass
+        except (OSError, ValueError, AttributeError) as exc:
+            log_exception(logger, "GetUserNameW failed; falling back to environment username", exc)
     return os.environ.get("USERNAME") or getpass.getuser()
 
 
@@ -203,8 +206,8 @@ def _pipe_read_timeout_s(connect_timeout_s: float) -> float:
     if override:
         try:
             return max(1.0, min(600.0, float(override)))
-        except ValueError:
-            pass
+        except ValueError as exc:
+            log_exception(logger, f"Ignoring invalid CM_IPC_READ_TIMEOUT_S value {override!r}", exc)
     try:
         return max(5.0, min(120.0, float(connect_timeout_s) * 12.0))
     except (TypeError, ValueError):
@@ -219,8 +222,8 @@ def _close_cached_pipe_locked() -> None:
         return
     try:
         conn["kernel32"].CloseHandle(conn["handle"])
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        log_exception(logger, "Failed to close cached IPC pipe handle", exc)
 
 
 def _close_cached_pipe() -> None:
@@ -435,8 +438,8 @@ def _poll_file_queue(req_dir: Path, resp_dir: Path, env: Dict[str, Any], timeout
             raw = resp_file.read_text(encoding="utf-8-sig")
             try:
                 resp_file.unlink()
-            except OSError:
-                pass
+            except OSError as exc:
+                log_exception(logger, "Failed to remove file-queue response file", exc)
             return json.loads(raw)
         time.sleep(0.03)
     return None
@@ -513,19 +516,19 @@ def _extract_bounds(el: Dict[str, Any]) -> List[int]:
 def format_snapshot_yaml(snap: Dict[str, Any]) -> str:
     w = snap.get("window", {})
     lines = [
-        f"window:",
+        "window:",
         f"  hwnd: \"{w.get('hwnd', '')}\"",
         f"  pid: {w.get('pid', 0)}",
         f"  process: \"{w.get('processName', '')}\"",
         f"  title: {json.dumps(w.get('title', ''), ensure_ascii=False)}",
         f"  dpi: {w.get('dpi', 96)}",
         f"  integrity: \"{w.get('integrityLevel', 'Unknown')}\"",
-        f"stats:",
+        "stats:",
         f"  raw_nodes: {snap.get('rawNodeCount', 0)}",
         f"  filtered_nodes: {snap.get('filteredNodeCount', 0)}",
         f"  scan_ms: {snap.get('scanMs', 0)}",
         f"  tree_hash: \"{snap.get('treeHash', '')}\"",
-        f"elements:",
+        "elements:",
     ]
     for el in snap.get("elements", []):
         bx, by, bw, bh = _extract_bounds(el)
@@ -770,10 +773,8 @@ def save_snapshot_and_render(
     # Enforce bounded plaintext snapshot retention (keep latest 50)
     all_snaps = sorted(snap_dir.glob("s*.yml"))
     for old_snap in all_snaps[:-50]:
-        try:
+        with contextlib.suppress(OSError):
             old_snap.unlink()
-        except OSError:
-            pass
 
     nonce = secrets.token_hex(4)
     compact = format_compact_snapshot(
@@ -896,10 +897,8 @@ def _capture_and_fuse_tier2(
     finally:
         # H4 Hardening: Always remove temporary raw capture PNG so unannotated screenshots are never retained on disk.
         if cap_png is not None and cap_png.exists():
-            try:
+            with contextlib.suppress(OSError):
                 cap_png.unlink()
-            except OSError:
-                pass
 
 
 def _find_grounding_match(elements: List[Dict[str, Any]], query: str) -> Optional[Dict[str, Any]]:
@@ -1185,8 +1184,8 @@ def capture_post_action_state(
                 app = win.get("processName") or None
                 if win.get("tabId") is not None:
                     browser_tab_id = int(win["tabId"])
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+                log_exception(logger, "Failed to inspect previous snapshot for browser tab context", exc)
 
         if browser_tab_id is not None:
             ipc_b = _try_browser_ipc(state_dir, "browser_snapshot", {"tabId": browser_tab_id})
@@ -1304,8 +1303,8 @@ def _safe_record_trace(
         return
     try:
         TraceRecorder(state_dir).record_step(pre_snap, element, action, val, policy_level, action_res, post_snap)
-    except Exception:
-        pass
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        log_exception(logger, "Failed to record trace step for skill mining", exc)
 
 
 def _predict_action_execution(
@@ -1360,8 +1359,8 @@ def _refused_action_result(
         from cm_mcp.backends.windows import attach_action_hint
 
         payload = attach_action_hint(payload)
-    except Exception:
-        pass
+    except (ImportError, OSError, ValueError, TypeError, RuntimeError) as exc:
+        log_exception(logger, "Failed to attach action hint to refused-action payload", exc)
     return payload
 
 
@@ -1553,10 +1552,8 @@ def _execute_single_action(
                 req_file.write_text(json.dumps(vreq), encoding="utf-8")
                 res = _run_engine(["vision-act", "--request-json", str(req_file)])
             finally:
-                try:
+                with contextlib.suppress(OSError):
                     req_file.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
         post_snap = res.pop("postSnapshot", None)
         if post_snap and post_snap.get("window"):
@@ -1597,10 +1594,8 @@ def _execute_single_action(
             req_file.write_text(json.dumps(req), encoding="utf-8")
             res = _run_engine(["act", "--request-json", str(req_file)])
         finally:
-            try:
+            with contextlib.suppress(OSError):
                 req_file.unlink(missing_ok=True)
-            except OSError:
-                pass
 
     post_snap = res.pop("postSnapshot", None)
     if post_snap and post_snap.get("window"):
@@ -2338,34 +2333,34 @@ def cmd_tier0(args: argparse.Namespace) -> int:
         rest = list(args.rest or [])
         i = 0
         while i < len(rest):
-            token = str(rest[i])
-            if token == "--max-rows" and i + 1 < len(rest):
+            arg_text = str(rest[i])
+            if arg_text == "--max-rows" and i + 1 < len(rest):
                 try:
                     max_rows = int(rest[i + 1])
                 except (TypeError, ValueError):
                     max_rows = 100
                 i += 2
-            elif token.startswith("--max-rows="):
+            elif arg_text.startswith("--max-rows="):
                 try:
-                    max_rows = int(token.split("=", 1)[1])
+                    max_rows = int(arg_text.split("=", 1)[1])
                 except (TypeError, ValueError):
                     max_rows = 100
                 i += 1
-            elif token == "--max-cols" and i + 1 < len(rest):
+            elif arg_text == "--max-cols" and i + 1 < len(rest):
                 try:
                     max_cols = int(rest[i + 1])
                 except (TypeError, ValueError):
                     max_cols = 26
                 i += 2
-            elif token.startswith("--max-cols="):
+            elif arg_text.startswith("--max-cols="):
                 try:
-                    max_cols = int(token.split("=", 1)[1])
+                    max_cols = int(arg_text.split("=", 1)[1])
                 except (TypeError, ValueError):
                     max_cols = 26
                 i += 1
             else:
                 if target is None:
-                    target = token
+                    target = arg_text
                 i += 1
         if not target:
             res = {"ok": False, "status": "INVALID_ARGS", "detail": "Usage: cm tier0 calc-read <file.ods|file.xlsx>"}
@@ -2378,29 +2373,29 @@ def cmd_tier0(args: argparse.Namespace) -> int:
         rest = list(args.rest or [])
         i = 0
         while i < len(rest):
-            token = str(rest[i])
-            if token in ("--sheet", "--sheet-name") and i + 1 < len(rest):
+            arg_text = str(rest[i])
+            if arg_text in ("--sheet", "--sheet-name") and i + 1 < len(rest):
                 sheet_name = str(rest[i + 1])
                 i += 2
-            elif token.startswith("--sheet="):
-                sheet_name = token.split("=", 1)[1]
+            elif arg_text.startswith("--sheet="):
+                sheet_name = arg_text.split("=", 1)[1]
                 i += 1
-            elif token.startswith("--sheet-name="):
-                sheet_name = token.split("=", 1)[1]
+            elif arg_text.startswith("--sheet-name="):
+                sheet_name = arg_text.split("=", 1)[1]
                 i += 1
-            elif token in ("--updates", "--json") and i + 1 < len(rest):
+            elif arg_text in ("--updates", "--json") and i + 1 < len(rest):
                 updates_raw = str(rest[i + 1])
                 i += 2
-            elif token.startswith("--updates=") or token.startswith("--json="):
-                updates_raw = token.split("=", 1)[1]
+            elif arg_text.startswith("--updates=") or arg_text.startswith("--json="):
+                updates_raw = arg_text.split("=", 1)[1]
                 i += 1
             else:
                 if target is None:
-                    target = token
+                    target = arg_text
                 elif updates_raw is None:
-                    updates_raw = token
+                    updates_raw = arg_text
                 elif sheet_name is None:
-                    sheet_name = token
+                    sheet_name = arg_text
                 i += 1
         if not target or updates_raw is None:
             res = {"ok": False, "status": "INVALID_ARGS", "detail": "Usage: cm tier0 calc-write <file.ods> '<json cell updates>' [sheet]"}
@@ -2753,8 +2748,8 @@ def main() -> int:
         if hasattr(stream, "reconfigure"):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+            except (OSError, ValueError, AttributeError) as exc:
+                log_exception(logger, "Failed to reconfigure stdio stream to UTF-8", exc)
     parser = argparse.ArgumentParser(prog="cm", description="CompMaster CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 

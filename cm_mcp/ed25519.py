@@ -7,6 +7,7 @@ updater can verify detached signatures in every installation mode.
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 from typing import Optional, Tuple, Union
@@ -143,7 +144,7 @@ def verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
         left = _scalar_mult(s, _BASE)
         right = _point_add(r_point, _scalar_mult(k, a_point))
         return hmac.compare_digest(_point_encode(left), _point_encode(right))
-    except Exception:
+    except (ValueError, TypeError, OverflowError):
         return False
 
 
@@ -181,6 +182,6 @@ def decode_signature(raw: Union[bytes, bytearray, str]) -> Optional[bytes]:
         return None
     try:
         sig = base64.b64decode(compact, validate=True)
-    except Exception:
+    except (ValueError, TypeError, binascii.Error):
         return None
     return sig if len(sig) == 64 else None

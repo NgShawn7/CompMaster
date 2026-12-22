@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import contextlib
 import hmac
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
 from pathlib import Path
 import secrets
@@ -21,6 +23,7 @@ import urllib.request
 
 from cm_mcp import __version__, lifecycle
 from cm_mcp.autostart import get_autostart_status, set_autostart
+from cm_mcp.logging_utils import get_logger, log_exception
 from cm_mcp.paths import ROOT_DIR, ensure_sys_paths
 from cm_mcp.setup_clients import (
     ALL_CLIENT_NAMES,
@@ -68,6 +71,8 @@ from policy_profile import (  # noqa: E402
 from token_telemetry import reset_metrics, summarize_metrics  # noqa: E402
 import app_consent  # noqa: E402
 from cli import cm  # noqa: E402
+
+logger = get_logger(__name__)
 
 DEFAULT_CONTROL_CENTER_PORT = 38452
 CONTROL_CENTER_INFO_FILE = "control_center.json"
@@ -122,8 +127,13 @@ def read_ui_settings(state_dir: Path) -> Dict[str, Any]:
                     auto_check = data["autoCheckUpdates"]
                 if isinstance(data.get("autoApplyUpdates"), bool):
                     auto_apply = data["autoApplyUpdates"]
-    except Exception:
-        pass
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+        log_exception(
+            logger,
+            "Failed to read UI settings; using defaults",
+            exc,
+            level=logging.WARNING,
+        )
     return {
         "language": language,
         "autoCheckUpdates": auto_check,
@@ -160,11 +170,9 @@ def write_ui_settings(
         tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp_path, sd / UI_SETTINGS_FILE)
     finally:
-        try:
+        with contextlib.suppress(OSError):
             if tmp_path.exists():
                 tmp_path.unlink()
-        except OSError:
-            pass
     return payload
 
 
@@ -1881,13 +1889,13 @@ def collect_control_center_state(state_dir: Path) -> Dict[str, Any]:
             guard_pid = int(guard_pid_f.read_text(encoding="utf-8-sig").strip())
         elif legacy_guard_pid_f.exists():
             guard_pid = int(legacy_guard_pid_f.read_text(encoding="utf-8-sig").strip())
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        log_exception(logger, "Failed to read guard pid file", exc)
     try:
         if dm_pid_f.exists():
             dm_pid = int(dm_pid_f.read_text(encoding="utf-8-sig").strip())
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        log_exception(logger, "Failed to read daemon pid file", exc)
 
     live_leases = lifecycle.list_live_client_leases(sd, prune_dead=True)
     metrics = summarize_metrics(sd, limit=80)
@@ -5101,8 +5109,13 @@ class _ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
         if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             try:
                 self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            except OSError:
-                pass
+            except OSError as exc:
+                log_exception(
+                    logger,
+                    "Failed to set SO_EXCLUSIVEADDRUSE on Control Center socket",
+                    exc,
+                    level=logging.WARNING,
+                )
         super().server_bind()
 
 
@@ -5119,9 +5132,6 @@ def create_control_center_server(
     bootstrap_state: Dict[str, Any] = {"token": bootstrap_token, "meta": None}
     session_token = secrets.token_urlsafe(24)
     auth_html_bytes = _render_control_center_html(token).encode("utf-8")
-    locked_html_bytes = _render_locked_control_center_html(
-        read_ui_settings(sd).get("language", DEFAULT_UI_LANGUAGE)
-    ).encode("utf-8")
 
     class _Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -5146,8 +5156,8 @@ def create_control_center_server(
             if 0 < clen <= _MAX_BODY_BYTES:
                 try:
                     self.rfile.read(clen)
-                except Exception:
-                    pass
+                except (OSError, ValueError) as exc:
+                    log_exception(logger, "Failed to drain rejected HTTP request body", exc)
 
         def _has_valid_session_cookie(self) -> bool:
             raw_cookie = self.headers.get("Cookie") or ""
@@ -5228,8 +5238,13 @@ def create_control_center_server(
                             (sd / CONTROL_CENTER_INFO_FILE).write_text(
                                 json.dumps(updated_meta, indent=2), encoding="utf-8"
                             )
-                        except OSError:
-                            pass
+                        except OSError as exc:
+                            log_exception(
+                                logger,
+                                "Failed to persist rotated bootstrap auth metadata",
+                                exc,
+                                level=logging.WARNING,
+                            )
                 next_tab = (qs.get("next") or [""])[0].strip().lower()
                 tab_targets = {
                     "overview": "/#overview",
@@ -5449,8 +5464,13 @@ def create_control_center_server(
                         return
                     try:
                         kf.unlink()
-                    except OSError:
-                        pass
+                    except OSError as exc:
+                        log_exception(
+                            logger,
+                            "Failed to delete KILL_SWITCH file during resume",
+                            exc,
+                            level=logging.WARNING,
+                        )
                 clear_paused_for_human(sd)
                 audit.append("L1", "control_center_ui", "system", "resume_kill", "RESUMED", {"via": "control_center_ui"})
                 self._send_json(200, {"ok": True, "status": "RESUMED"})
@@ -6228,8 +6248,13 @@ def create_control_center_server(
     bootstrap_state["meta"] = meta
     try:
         info_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as exc:
+        log_exception(
+            logger,
+            "Failed to persist Control Center metadata file",
+            exc,
+            level=logging.WARNING,
+        )
     return httpd, meta
 
 
@@ -6242,7 +6267,7 @@ def read_live_control_center(state_dir: Path, timeout_s: float = 0.4) -> Optiona
         url = str(meta.get("url") or "").rstrip("/")
         if not url.startswith("http://127.0.0.1:"):
             return None
-        with urllib.request.urlopen(f"{url}/api/health", timeout=timeout_s) as resp:
+        with urllib.request.urlopen(f"{url}/api/health", timeout=timeout_s) as resp:  # noqa: S310 - URL is constrained to http://127.0.0.1:
             if resp.status == 200:
                 body = json.loads(resp.read().decode("utf-8"))
                 expected_pid = meta.get("pid")
@@ -6314,10 +6339,20 @@ def _start_update_check_thread(state_dir: Path) -> Optional[threading.Thread]:
                             force=False,
                             max_age_seconds=86400,
                         )
-                    except Exception:
-                        pass
-            except Exception:
-                pass
+                    except Exception as exc:  # noqa: BLE001 - background thread must stay alive
+                        log_exception(
+                            logger,
+                            "Background update check failed",
+                            exc,
+                            level=logging.WARNING,
+                        )
+            except Exception as exc:  # noqa: BLE001 - background thread must stay alive
+                log_exception(
+                    logger,
+                    "Background update-check loop iteration failed",
+                    exc,
+                    level=logging.WARNING,
+                )
             time.sleep(3600)
 
     thread = threading.Thread(target=_loop, name="cm-update-checker", daemon=True)
@@ -6337,8 +6372,8 @@ def serve_control_center(
         try:
             sys.stderr.write(f"[cm_mcp] Control Center listening on {meta['url']}\n")
             sys.stderr.flush()
-        except Exception:
-            pass
+        except (OSError, ValueError, AttributeError) as exc:
+            log_exception(logger, "Failed to write Control Center startup banner", exc)
     if start_tray and not lifecycle.is_tray_disabled():
         tray_exe = lifecycle.get_tray_path(ROOT_DIR)
         if tray_exe.exists():
@@ -6359,12 +6394,17 @@ def serve_control_center(
                     stderr=subprocess.DEVNULL,
                     creationflags=0x08000000 if os.name == "nt" else 0,  # CREATE_NO_WINDOW
                 )
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                log_exception(
+                    logger,
+                    "Failed to launch CmTray subprocess",
+                    exc,
+                    level=logging.WARNING,
+                )
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        pass
+        logger.debug("Control Center server interrupted; shutting down cleanly.")
     finally:
         httpd.server_close()
         info_path = sd / CONTROL_CENTER_INFO_FILE
@@ -6373,6 +6413,6 @@ def serve_control_center(
                 cur = json.loads(info_path.read_text(encoding="utf-8-sig"))
                 if cur.get("pid") == os.getpid():
                     info_path.unlink(missing_ok=True)
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            log_exception(logger, "Failed to remove Control Center metadata on shutdown", exc)
     return 0

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 import io
 import json
 import os
@@ -16,7 +16,10 @@ from functools import wraps
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from cm_mcp import lifecycle
+from cm_mcp.logging_utils import get_logger, log_exception
 from cm_mcp.paths import ROOT_DIR, ensure_sys_paths, get_env
+
+logger = get_logger(__name__)
 
 ensure_sys_paths()
 
@@ -229,8 +232,8 @@ class WindowsDesktopBackend:
             tmp = sd / f".status_overlay.{os.getpid()}.tmp"
             tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
             os.replace(tmp, target)
-        except OSError:
-            pass
+        except (OSError, ValueError, TypeError) as exc:
+            log_exception(logger, "Failed to write status overlay heartbeat", exc)
 
     @staticmethod
     def _get_foreground_hwnd_hex() -> Optional[str]:
@@ -253,8 +256,8 @@ class WindowsDesktopBackend:
                         for w in wins
                         if w.get("hwnd")
                     }
-        except Exception:
-            pass
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            log_exception(logger, "Failed to enumerate window handles via engine IPC", exc)
         return set()
 
     @staticmethod
@@ -266,8 +269,8 @@ class WindowsDesktopBackend:
             data = json.loads(latest.read_text(encoding="utf-8-sig"))
             if isinstance(data, dict) and cm._verify_snapshot_integrity(state_dir, data):
                 return data
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            log_exception(logger, "Failed to load latest snapshot; treating as unavailable", exc)
         return None
 
     def _resolve_ocr_word_span(
@@ -451,8 +454,8 @@ class WindowsDesktopBackend:
                                     last_fg_match = raw_hwnd
                                 if last_existing_match is None:
                                     last_existing_match = raw_hwnd
-            except Exception:
-                pass
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                log_exception(logger, "Window discovery poll failed while resolving launched window", exc)
             if time.time() >= deadline:
                 break
             time.sleep(0.15)
@@ -504,8 +507,8 @@ class WindowsDesktopBackend:
                     apply_pip_validation=not is_browser_snap,
                     apply_blindspot=not is_browser_snap,
                 )
-            except Exception:
-                pass
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                log_exception(logger, "Failed to attach/persist post-action snapshot", exc)
         if not return_state or not isinstance(res, dict) or not res.get("ok"):
             return res
         delay_ms = max(0, min(int(wait_ms or 0), 3000))
@@ -812,9 +815,10 @@ class WindowsDesktopBackend:
                 ):
                     try:
                         stale = max(
-                            abs(int(a) - int(b)) for a, b in zip(current_rect, stored_rect)
+                            abs(int(a) - int(b)) for a, b in zip(current_rect, stored_rect, strict=True)
                         ) > 12
-                    except Exception:
+                    except (TypeError, ValueError) as exc:
+                        log_exception(logger, "Failed to compare cached and current window rects", exc)
                         stale = False
                 if stale:
                     payload = {
@@ -1128,10 +1132,8 @@ class WindowsDesktopBackend:
             self._touch_status_overlay(state_dir, "cm_batch")
             return payload, not ok
         finally:
-            try:
+            with suppress(OSError):
                 tmp_path.unlink(missing_ok=True)
-            except OSError:
-                pass
 
     @_serialized_io
     def crop(self, args: Dict[str, Any]) -> Tuple[Any, bool]:

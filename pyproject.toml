@@ -25,3 +25,67 @@ include-package-data = true
 [tool.setuptools.packages.find]
 include = ["cm_mcp*", "cli*", "daemon*", "mcp*"]
 exclude = ["tests*", "dist*", "benchmarks*", "docs*"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+# scripts/azure_waa/ is an external WAA orchestrator that must never be read, linted or modified.
+extend-exclude = ["scripts/azure_waa"]
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "S", "BLE001"]
+# Script-style sys.path setup is intentional across this repo; line length is not enforced.
+ignore = ["E501", "E402"]
+
+[tool.ruff.lint.per-file-ignores]
+# Legacy modules outside the Phase 3 except-pass cleanup scope still contain broad
+# best-effort handlers (BLE001/S110/S112/B904/B905); S110/S112 are enforced on all
+# cleaned modules and new code. Cleanup is tracked for later refactors.
+"cli/token_telemetry.py" = ["BLE001", "S110"]
+"cm_mcp/lifecycle.py" = ["BLE001", "S110", "S603", "S607"]
+"cm_mcp/registry.py" = ["BLE001", "S110"]
+"cm_mcp/transports/stdio.py" = ["BLE001", "S110"]
+"daemon/tier1_browser/native_host.py" = ["BLE001", "S110", "S112", "B904"]
+"daemon/tier2_vision/detector.py" = ["BLE001", "S110"]
+"daemon/tier2_vision/grounding_vlm.py" = ["BLE001", "S110", "S310"]
+"daemon/tier2_vision/ocr_engine.py" = ["BLE001", "S110", "S603", "S607", "E741", "F841"]
+"daemon/skill_compiler/self_healer.py" = ["B905"]
+"daemon/tier2_vision/word_span.py" = ["B905"]
+"scripts/record_demo.py" = ["BLE001", "S110", "S603", "S607"]
+# Broad fail-closed / best-effort exception boundaries in legacy service modules.
+"cli/app_consent.py" = ["BLE001"]
+"cli/audit_worm.py" = ["BLE001"]
+"cli/cm.py" = ["BLE001", "S603"]
+"cli/policy_profile.py" = ["BLE001"]
+"cm_mcp/autostart.py" = ["BLE001"]
+"cm_mcp/backends/windows.py" = ["BLE001"]
+"cm_mcp/control_center.py" = ["BLE001", "S603"]
+"cm_mcp/protocol.py" = ["BLE001"]
+"cm_mcp/resources.py" = ["BLE001"]
+"cm_mcp/setup_clients.py" = ["BLE001", "S603", "S607"]
+"cm_mcp/skill_sync.py" = ["BLE001"]
+"cm_mcp/updater.py" = ["BLE001", "S603"]
+"daemon/pip_isolation/manager.py" = ["BLE001"]
+"daemon/skill_compiler/compiler.py" = ["BLE001"]
+"daemon/skill_compiler/trace_recorder.py" = ["BLE001"]
+"daemon/tier1_browser/human_takeover.py" = ["BLE001"]
+"daemon/tier2_vision/fusion.py" = ["BLE001"]
+"daemon/tier3_roi/roi_cropper.py" = ["BLE001"]
+"hooks/pre_tool_guard.py" = ["BLE001"]
+"scripts/package_plugin.py" = ["BLE001"]
+# Re-export facade: names are consumed by daemon.tier2_vision imports.
+"daemon/tier2_vision/__init__.py" = ["F401"]
+# Legacy helpers: local stdlib XML parsing and shell-free subprocess calls are intentional.
+"cli/calc_helper.py" = ["S314"]
+"cli/tier0.py" = ["S603", "S607"]
+"cm_mcp/cli.py" = ["S603"]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+follow_imports = "skip"
+explicit_package_bases = true
+namespace_packages = true
+# Legacy dynamic JSON/dict code is gradually typed; keep blocking errors for
+# names, imports, calls and syntax while suppressing the existing union/typing noise.
+disable_error_code = ["union-attr", "arg-type", "operator", "assignment", "no-redef"]

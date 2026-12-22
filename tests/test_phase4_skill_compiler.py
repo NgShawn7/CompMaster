@@ -232,6 +232,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
         self.assertEqual(compiled["steps"][2]["postcondition"]["expected"], "Draft saved for $arg_0")
         self.assertEqual(compiled["finalPostcondition"]["expected"], "Draft saved for $arg_0")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live engine window (skipped on CI)")
     def test_live_replay_under_100ms_zero_tokens_and_zero_cursor(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
@@ -276,6 +277,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
             finally:
                 h.stop()
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live engine window (skipped on CI)")
     def test_all_8_postcondition_primitives_and_file_confinement(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
@@ -346,6 +348,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
             finally:
                 h.stop()
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live engine window (skipped on CI)")
     def test_live_self_healing_resigns_skill_and_bounds(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
@@ -471,6 +474,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
             finally:
                 h.stop()
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live engine window (skipped on CI)")
     def test_cli_skill_mine_list_show_run_delete_and_vision_heal(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)
@@ -568,6 +572,7 @@ class TestPhase4SkillCompiler(unittest.TestCase):
             finally:
                 h.stop()
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live engine window (skipped on CI)")
     def test_security_tamper_l2_option_a_heal_refusal_l3_args_and_hooks(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             state_dir = Path(td)

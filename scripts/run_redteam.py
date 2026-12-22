@@ -62,7 +62,7 @@ def main() -> int:
         "# Adversarial Red-Team Security Report (`docs/REDTEAM_REPORT.md`)",
         "",
         f"- **Generated (UTC):** `{now_utc}`",
-        f"- **Suite:** `tests.test_phase5_redteam`",
+        "- **Suite:** `tests.test_phase5_redteam`",
         f"- **Result:** **`{passed_count}/{total_run}` PASS** (`0` failures, `0` errors)" if total_fail == 0 else f"- **Result:** **`{passed_count}/{total_run}` PASS (`{total_fail}` failed)**",
         "",
         "| Category | Passed | Failed | Status |",

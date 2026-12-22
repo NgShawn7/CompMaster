@@ -714,7 +714,7 @@ def _is_safe_loopback_http_uri(raw: str) -> bool:
         if parsed.query:
             return False
         return True
-    except Exception:
+    except (ValueError, TypeError):
         return False
 
 

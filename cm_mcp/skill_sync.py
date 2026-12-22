@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 import shutil
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Optional, Set, Tuple
 
 from cm_mcp import __version__
 
@@ -25,8 +25,8 @@ SKILL_REL_DIR = Path("skills") / "computer-use"
 SKILL_FILE = "SKILL.md"
 REF_REL_PATH = Path("references") / "cli-and-guardrails.md"
 
-_NAMESPACE_TOKEN = "(server `desktop`, auto-namespaced in Antigravity under `compmaster`)"
-_CMD_TOKEN = r"$env:USERPROFILE\.gemini\config\plugins\compmaster\cm.cmd"
+_NAMESPACE_TOKEN = "(server `desktop`, auto-namespaced in Antigravity under `compmaster`)"  # noqa: S105 - documentation token, not a credential
+_CMD_TOKEN = r"$env:USERPROFILE\.gemini\config\plugins\compmaster\cm.cmd"  # noqa: S105 - command template, not a credential
 
 _UNSUPPORTED_CLIENTS = frozenset(
     {"claude-desktop", "vscode", "zed", "windsurf", "roo-code", "kiro"}

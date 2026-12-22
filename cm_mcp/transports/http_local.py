@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
 from pathlib import Path
 import secrets
@@ -14,8 +15,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from cm_mcp import SERVER_INFO, lifecycle
+from cm_mcp.logging_utils import get_logger, log_exception
 from cm_mcp.paths import get_env
 from cm_mcp.protocol import McpServer, make_error
+
+logger = get_logger(__name__)
 
 _ALLOWED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024  # 2 MB
@@ -34,7 +38,7 @@ def is_allowed_origin(origin: Optional[str]) -> bool:
         parsed = urlparse(origin.strip())
         host = (parsed.hostname or "").lower()
         return host in _ALLOWED_LOOPBACK_HOSTS
-    except Exception:
+    except (ValueError, TypeError, AttributeError):
         return False
 
 
@@ -99,8 +103,13 @@ def create_local_http_server(
     token_path = state_dir / "mcp_http.token"
     try:
         token_path.write_text(eff_token, encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as exc:
+        log_exception(
+            logger,
+            "Failed to persist local HTTP token file; HTTP clients must use the in-memory token",
+            exc,
+            level=logging.WARNING,
+        )
 
     _active_sessions: List[str] = []
     _sessions_lock = threading.Lock()
@@ -225,7 +234,7 @@ def create_local_http_server(
             body = self.rfile.read(clen)
             try:
                 msg = json.loads(body.decode("utf-8"))
-            except Exception as exc:
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 self._send_json(400, make_error(None, -32700, f"Parse error: {exc}"))
                 return
 
@@ -305,7 +314,7 @@ def serve_http(
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        pass
+        logger.debug("Streamable HTTP server interrupted; shutting down cleanly.")
     finally:
         httpd.server_close()
         lifecycle.unregister_client_lease(sd, os.getpid())

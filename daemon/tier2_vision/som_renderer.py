@@ -5,7 +5,7 @@ SoM (Set-of-Mark) overlay renderer using pure stdlib PNG and 5x7 bitmap font.
 import zlib
 import struct
 from pathlib import Path
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, Tuple
 from .detector import read_png_rgba
 
 

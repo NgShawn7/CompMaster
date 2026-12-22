@@ -167,6 +167,7 @@ class TestPhase25SecurityHardening(unittest.TestCase):
                 )
                 self.assertEqual(dec["decision"], "deny", f"Expected deny for {cmd!r}, got {dec}")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live engine window (skipped on CI)")
     def test_vuln2_vuln3_daemon_enforces_policy_and_unspoofable_statedir(self) -> None:
         helper = _p01.TestArea6WormAndNamedPipeIpc()
         with tempfile.TemporaryDirectory() as td, _p01.SelftestSession() as st:

@@ -6,15 +6,25 @@ No third-party dependencies: uses only ``zipfile``, ``xml.etree.ElementTree``,
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import os
 from pathlib import Path
 import posixpath
 import re
+import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 import zipfile
+
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+
+from cm_mcp.logging_utils import get_logger, log_exception
+
+logger = get_logger(__name__)
 
 
 # --- ODF namespaces -------------------------------------------------------
@@ -48,8 +58,8 @@ _ODF_PREFIXES = {
 for _prefix, _uri in _ODF_PREFIXES.items():
     try:
         ET.register_namespace(_prefix, _uri)
-    except ValueError:
-        pass
+    except ValueError as exc:
+        log_exception(logger, f"Failed to register ODF XML namespace prefix {_prefix!r}", exc)
 
 
 def _qn(ns: str, tag: str) -> str:
@@ -411,8 +421,8 @@ def _parse_xlsx_cell(cell: ET.Element, shared_strings: List[str]) -> Any:
             idx = int(raw)
             if 0 <= idx < len(shared_strings):
                 return shared_strings[idx]
-        except (TypeError, ValueError):
-            pass
+        except (TypeError, ValueError) as exc:
+            log_exception(logger, f"Invalid shared string index {raw!r}; using literal cell text", exc)
         return raw
     if ctype == "b":
         return raw.strip().lower() in {"1", "true"}
@@ -770,10 +780,8 @@ def write_ods_cells(
         # Fail-closed: re-check the lock right before replacing the file.
         lock2 = check_spreadsheet_lock(p)
         if lock2 is not None:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp_name)
-            except OSError:
-                pass
             return {
                 "ok": False,
                 "status": "FILE_LOCKED_BY_APP",
@@ -782,16 +790,12 @@ def write_ods_cells(
             }
         os.replace(tmp_name, p)
     except OSError as exc:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         return {"ok": False, "status": "WRITE_FAILED", "detail": f"Failed to write ODS atomically: {exc}"}
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise
 
     return {

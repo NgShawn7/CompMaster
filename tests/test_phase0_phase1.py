@@ -598,6 +598,7 @@ class TestArea1Phase0DeliverablesAndBench(unittest.TestCase):
         for cat, cnt in counts.items():
             self.assertEqual(cnt, 5, f"Category {cat} expected 5 tasks, got {cnt}")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WPF benchmark window (skipped on CI)")
     def test_cmengine_bench_phase0_gates_and_dpi(self) -> None:
         self.assertTrue(ENGINE_EXE.exists(), f"Missing {ENGINE_EXE}")
         proc = subprocess.run(
@@ -640,6 +641,7 @@ class TestArea1Phase0DeliverablesAndBench(unittest.TestCase):
             f"uia2Cached.p95Ms={report['uia2Cached']['p95Ms']}ms must be < 150ms",
         )
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WPF benchmark window (skipped on CI)")
     def test_run_phase0_py_executes_and_validates_phase0_results(self) -> None:
         runner = BENCH_DIR / "run_phase0.py"
         results_path = BENCH_DIR / "phase0_results.json"
@@ -708,6 +710,7 @@ class TestArea1Phase0DeliverablesAndBench(unittest.TestCase):
 # Area 2: Live UIA Patterns (0 Mouse Movement) & cm.py CLI
 # ===========================================================================
 class TestArea2LiveUiaAndCuCli(unittest.TestCase):
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_selftest_e2e_controls_patterns_zero_cursor_movement_and_under_10s(self) -> None:
         t0 = time.perf_counter()
         with SelftestSession() as st:
@@ -771,6 +774,7 @@ class TestArea2LiveUiaAndCuCli(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertLess(elapsed, 10.0, f"Full selftest-e2e sequence took {elapsed:.2f}s (must be < 10.0s)")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_cm_cli_state_diff_and_act_with_isolated_state_dir(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
@@ -822,6 +826,7 @@ class TestArea2LiveUiaAndCuCli(unittest.TestCase):
 # Area 3: wait_for Batch (Wait-Predicate Batch)
 # ===========================================================================
 class TestArea3WaitForBatch(unittest.TestCase):
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_selftest_wait_for_satisfied_and_timeout(self) -> None:
         with SelftestSession() as st:
             snap = st.snapshot()
@@ -846,6 +851,7 @@ class TestArea3WaitForBatch(unittest.TestCase):
             self.assertFalse(w_to["ok"])
             self.assertEqual(w_to["status"], "WAIT_TIMEOUT")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_cm_batch_mixed_steps_wait_for_succeeds(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
@@ -887,6 +893,7 @@ class TestArea3WaitForBatch(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertEqual(res["status"], "INVALID_BATCH")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_cm_batch_halts_at_unapproved_l2_step_without_executing_it(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
@@ -923,6 +930,7 @@ class TestArea3WaitForBatch(unittest.TestCase):
 # Area 4: TOCTOU Atomic Validator & Kill-Switch
 # ===========================================================================
 class TestArea4ToctouAndKillSwitch(unittest.TestCase):
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_toctou_element_drifted_on_move_and_within_threshold(self) -> None:
         with SelftestSession() as st:
             snap = st.snapshot()
@@ -942,6 +950,7 @@ class TestArea4ToctouAndKillSwitch(unittest.TestCase):
             self.assertFalse(r_drift["ok"])
             self.assertEqual(r_drift["status"], "TOCTOU_ELEMENT_DRIFTED")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_toctou_window_swapped_wrong_pid_and_invalid_hwnd(self) -> None:
         with SelftestSession() as st:
             snap = st.snapshot()
@@ -959,6 +968,7 @@ class TestArea4ToctouAndKillSwitch(unittest.TestCase):
             self.assertFalse(r_hwnd["ok"])
             self.assertEqual(r_hwnd["status"], "TOCTOU_WINDOW_SWAPPED")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + foreground focus (skipped on CI)")
     def test_toctou_focus_changed_when_require_foreground_true(self) -> None:
         with SelftestSession() as st1:
             snap1 = st1.snapshot()
@@ -979,6 +989,7 @@ class TestArea4ToctouAndKillSwitch(unittest.TestCase):
                 self.assertFalse(r_fg["ok"])
                 self.assertEqual(r_fg["status"], "TOCTOU_FOCUS_CHANGED")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_kill_switch_aborts_and_resume_restores_execution(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)
@@ -1007,6 +1018,7 @@ class TestArea4ToctouAndKillSwitch(unittest.TestCase):
             self.assertEqual(r_ok.returncode, 0)
             self.assertEqual(json.loads(r_ok.stdout)["status"], "CHANGED")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop window station (skipped on CI)")
     def test_uipi_denied_against_system_integrity_window(self) -> None:
         desk_hwnd = _user32.GetDesktopWindow()
         self.assertTrue(bool(_user32.IsWindow(desk_hwnd)), "Desktop HWND expected to be valid")
@@ -1529,6 +1541,7 @@ class TestArea6WormAndNamedPipeIpc(unittest.TestCase):
             finally:
                 self._stop_daemon(proc)
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live WPF window (skipped on CI)")
     def test_cm_cli_ipc_roundtrip_via_daemon_against_selftest_window(self) -> None:
         with tempfile.TemporaryDirectory() as td, SelftestSession() as st:
             state_dir = Path(td)

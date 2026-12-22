@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 from datetime import datetime, timedelta, timezone
 import json
+import logging
 import os
 from pathlib import Path
+import sys
 import time
 from typing import Any, Dict, Optional
+
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+
+from cm_mcp.logging_utils import get_logger, log_exception
+
+logger = get_logger(__name__)
 
 DEFAULT_GUARD_CONFIG: Dict[str, Any] = {
     "hotkeys": ["Win+Alt+K", "Ctrl+Alt+Pause"],
@@ -105,8 +116,8 @@ def _normalize_input_gap(raw: Any) -> Dict[str, Any]:
                 q = max(50, min(10000, int(env_quiet)))
                 out["activateQuietMs"] = q
                 out["inputQuietMs"] = q
-            except ValueError:
-                pass
+            except ValueError as exc:
+                log_exception(logger, f"Ignoring invalid CM_INPUT_GAP_QUIET_MS value {env_quiet!r}", exc)
 
         env_max_wait = (get_env("CM_INPUT_GAP_MAX_WAIT_MS", "CU_INPUT_GAP_MAX_WAIT_MS") or "").strip()
         if env_max_wait:
@@ -114,8 +125,8 @@ def _normalize_input_gap(raw: Any) -> Dict[str, Any]:
                 mw = max(50, min(15000, int(env_max_wait)))
                 out["activateMaxWaitMs"] = mw
                 out["inputMaxWaitMs"] = mw
-            except ValueError:
-                pass
+            except ValueError as exc:
+                log_exception(logger, f"Ignoring invalid CM_INPUT_GAP_MAX_WAIT_MS value {env_max_wait!r}", exc)
 
     return out
 
@@ -381,8 +392,13 @@ def load_policy_profile(state_dir: Optional[Path] = None) -> Dict[str, Any]:
                             prof.get("inputGap"),
                             prof.get("appRules"),
                         )
-                    except OSError:
-                        pass
+                    except OSError as exc:
+                        log_exception(
+                            logger,
+                            "Failed to persist auto-reverted strict policy profile",
+                            exc,
+                            level=logging.WARNING,
+                        )
                 return prof
             except Exception:
                 return _normalize_profile(None, "default_strict_fallback")
@@ -396,8 +412,13 @@ def _read_valid_profile_file(target: Path) -> Dict[str, Any]:
             parsed = json.loads(target.read_text(encoding="utf-8-sig"))
             if isinstance(parsed, dict):
                 return parsed
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        log_exception(
+            logger,
+            f"Ignoring unreadable or invalid policy profile file {target}",
+            exc,
+            level=logging.WARNING,
+        )
     return {}
 
 
@@ -535,11 +556,9 @@ def _atomic_write_json(target: Path, payload: Dict[str, Any]) -> None:
         tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         os.replace(tmp_path, target)
     finally:
-        try:
+        with contextlib.suppress(OSError):
             if tmp_path.exists():
                 tmp_path.unlink()
-        except OSError:
-            pass
 
 
 def update_local_input_gap(state_dir: Path, input_gap: Dict[str, Any]) -> Dict[str, Any]:

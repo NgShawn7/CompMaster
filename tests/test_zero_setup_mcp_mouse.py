@@ -94,6 +94,7 @@ class TestZeroSetupMcpMouse(unittest.TestCase):
         self.assertTrue(report["rightClickHasRightFlags"])
         self.assertTrue(report["wheelDataSignedInt"])
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + real mouse input (skipped on CI)")
     def test_mouse_engine_actions_and_security_fences(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             sd = Path(td)

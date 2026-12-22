@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -21,9 +23,12 @@ import urllib.request
 import zipfile
 
 from cm_mcp import __version__, ed25519
-from cm_mcp.paths import ROOT_DIR, ensure_sys_paths
+from cm_mcp.logging_utils import get_logger, log_exception
+from cm_mcp.paths import ensure_sys_paths
 
 ensure_sys_paths()
+
+logger = get_logger(__name__)
 
 GITHUB_REPO = "NgShawn7/CompMaster"
 GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/NgShawn7/CompMaster/releases/latest"
@@ -154,8 +159,8 @@ def _build_ssl_context() -> ssl.SSLContext:
     try:
         if int(ctx.cert_store_stats().get("x509_ca", 0) or 0) > 0:
             return ctx
-    except Exception:
-        pass
+    except (ssl.SSLError, OSError, ValueError, AttributeError) as exc:
+        log_exception(logger, "TLS certificate-store probe failed; falling back to CA bundle candidates", exc)
     candidates: List[str] = []
     env_file = os.environ.get("SSL_CERT_FILE")
     if env_file:
@@ -175,7 +180,8 @@ def _build_ssl_context() -> ssl.SSLContext:
                 ctx.load_verify_locations(cafile=candidate)
                 if int(ctx.cert_store_stats().get("x509_ca", 0) or 0) > 0:
                     break
-        except Exception:
+        except (OSError, ssl.SSLError, ValueError) as exc:
+            log_exception(logger, f"Failed to load TLS CA bundle candidate {candidate!r}", exc)
             continue
     return ctx
 
@@ -191,15 +197,22 @@ def has_system_profile() -> bool:
     """Return True if a ProgramData admin system profile locks local policy."""
     try:
         import policy_profile  # type: ignore
-    except Exception:
+    except ImportError as exc:
+        log_exception(logger, "policy_profile unavailable while checking system profile lock", exc)
         policy_profile = None
     if policy_profile is not None:
         direct = getattr(policy_profile, "has_system_profile", None)
         if callable(direct):
             try:
                 return bool(direct())
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - fail closed if the system-lock check errors
+                log_exception(
+                    logger,
+                    "System profile lock check failed; failing closed",
+                    exc,
+                    level=logging.WARNING,
+                )
+                return True
         for attr in (
             "get_system_profile_path",
             "get_primary_system_profile_path",
@@ -211,8 +224,8 @@ def has_system_profile() -> bool:
                     p = fn()
                     if p is not None and Path(p).exists():
                         return True
-                except Exception:
-                    pass
+                except (OSError, ValueError, TypeError, AttributeError) as exc:
+                    log_exception(logger, f"System profile path check {attr} failed", exc)
         return False
     prog = os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
     return any(
@@ -229,11 +242,9 @@ def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, path)
     finally:
-        try:
+        with contextlib.suppress(OSError):
             if tmp.exists():
                 tmp.unlink()
-        except OSError:
-            pass
 
 
 def _safe_read_json(path: Path) -> Optional[Dict[str, Any]]:
@@ -259,12 +270,12 @@ def _http_get_bytes(
 ) -> bytes:
     safe_url = validate_download_url(url)
     opener = _build_opener()
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310 - URL validated by validate_download_url allowlist
         safe_url,
         headers=headers or {"User-Agent": f"CompMaster/{__version__}"},
         method="GET",
     )
-    with opener.open(req, timeout=timeout_sec) as resp:
+    with opener.open(req, timeout=timeout_sec) as resp:  # noqa: S310 - URL validated by validate_download_url allowlist
         status = int(getattr(resp, "status", 200) or 200)
         if status < 200 or status >= 300:
             raise ValueError(f"HTTP {status}")
@@ -409,8 +420,8 @@ def _normalize_cached_update(
     out["currentVersion"] = str(current_version)
     try:
         out["installKind"] = detect_install_kind(root_dir)
-    except Exception:
-        pass
+    except OSError as exc:
+        log_exception(logger, "Failed to detect install kind while normalizing cached update", exc)
     tag = str(out.get("latestTag") or out.get("latestVersion") or "").strip()
     out["updateAvailable"] = bool(is_newer_version(tag, current_version)) if tag else False
     out["cached"] = bool(cached_flag)
@@ -487,8 +498,8 @@ def check_for_updates(
         }
         try:
             _atomic_write_json(cache_path, failed)
-        except Exception:
-            pass
+        except (OSError, TypeError, ValueError) as exc:
+            log_exception(logger, "Failed to persist failed update-check cache", exc, level=logging.WARNING)
         return failed
 
     tag = str(data.get("tag_name") or data.get("name") or "").strip()
@@ -521,8 +532,8 @@ def check_for_updates(
     }
     try:
         _atomic_write_json(cache_path, result)
-    except Exception:
-        pass
+    except (OSError, TypeError, ValueError) as exc:
+        log_exception(logger, "Failed to persist update-check cache", exc, level=logging.WARNING)
     return result
 
 
@@ -694,13 +705,13 @@ def _download_to_file(
         return len(data)
 
     opener = _build_opener()
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310 - URL validated by validate_download_url allowlist
         safe_url,
         headers=headers or {"User-Agent": f"CompMaster/{__version__}"},
         method="GET",
     )
     total = 0
-    with opener.open(req, timeout=timeout_sec) as resp:
+    with opener.open(req, timeout=timeout_sec) as resp:  # noqa: S310 - URL validated by validate_download_url allowlist
         status = int(getattr(resp, "status", 200) or 200)
         if status < 200 or status >= 300:
             raise ValueError(f"HTTP {status}")
@@ -959,7 +970,7 @@ def download_and_verify_release(
                 )
                 top_dir = next(iter(first_parts)) if strip_top else ""
                 payload_root = payload_dir.resolve()
-                for info_m, norm_name in zip(infos, normalized_names):
+                for info_m, norm_name in zip(infos, normalized_names, strict=True):
                     rel = norm_name
                     if strip_top:
                         rel = rel.split("/", 1)[1] if "/" in rel else rel
@@ -983,8 +994,13 @@ def download_and_verify_release(
             try:
                 if staging_dir.exists():
                     shutil.rmtree(staging_dir, ignore_errors=True)
-            except Exception:
-                pass
+            except OSError as cleanup_exc:
+                log_exception(
+                    logger,
+                    "Failed to clean up failed extraction staging directory",
+                    cleanup_exc,
+                    level=logging.WARNING,
+                )
             return {"ok": False, "status": "EXTRACT_FAILED", "detail": str(exc)[:240]}
 
         return {
@@ -1001,15 +1017,11 @@ def download_and_verify_release(
         }
     finally:
         # Always delete temporary downloads immediately on every path.
-        try:
+        with contextlib.suppress(OSError):
             shutil.rmtree(tmpdir, ignore_errors=True)
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(OSError):
             if tmp_root.exists() and not any(tmp_root.iterdir()):
                 tmp_root.rmdir()
-        except Exception:
-            pass
 
 
 _APPLY_UPDATE_SCRIPT = r'''"""Detached CompMaster self-update helper (generated; stdlib only)."""

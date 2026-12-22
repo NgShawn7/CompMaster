@@ -8,6 +8,7 @@ from ctypes import wintypes
 import hashlib
 import hmac
 import json
+import logging
 import os
 from pathlib import Path
 import secrets
@@ -17,10 +18,15 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 _CLI_DIR = Path(__file__).resolve().parent
-if str(_CLI_DIR) not in sys.path:
-    sys.path.insert(0, str(_CLI_DIR))
+_ROOT_DIR = _CLI_DIR.parent
+for _p in (str(_CLI_DIR), str(_ROOT_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from policy_profile import load_policy_profile
+from cm_mcp.logging_utils import get_logger, log_exception
+
+logger = get_logger(__name__)
 
 try:
     import msvcrt  # type: ignore
@@ -83,8 +89,13 @@ def _get_or_create_key(state_dir: Path) -> bytes:
             hx = kp.read_text(encoding="utf-8-sig").strip()
             if len(hx) >= 32:
                 return bytes.fromhex(hx)
-        except Exception:
-            pass
+        except (OSError, ValueError) as exc:
+            log_exception(
+                logger,
+                "Failed to read app consent key; rotating key (existing consent invalidated)",
+                exc,
+                level=logging.WARNING,
+            )
     key = secrets.token_bytes(32)
     kp.write_text(key.hex(), encoding="utf-8")
     return key
@@ -260,12 +271,12 @@ def _state_lock(state_dir: Optional[Any]):
                             msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
                         elif fcntl is not None:
                             fcntl.flock(fd, fcntl.LOCK_UN)
-                except Exception:
-                    pass
+                except OSError as exc:
+                    log_exception(logger, "Failed to release app consent lock", exc)
                 try:
                     os.close(fd)
-                except Exception:
-                    pass
+                except OSError as exc:
+                    log_exception(logger, "Failed to close app consent lock file descriptor", exc)
 
 
 # ---------------------------------------------------------------------------
@@ -286,8 +297,8 @@ def normalize_exe_path(raw: Any) -> str:
     try:
         if os.path.isabs(s) or (len(s) > 1 and s[1] == ":"):
             s = os.path.abspath(s)
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        log_exception(logger, "normalize_exe_path abspath failed; using normalized raw path", exc)
     s = s.replace("/", "\\")
     return s.lower()
 
@@ -402,14 +413,14 @@ def _identity_matches(target: Any, granted: Any) -> bool:
 
 def _pending_live_matches(live: Any, stored: Any) -> bool:
     """Offline re-verification: pin live exe path + sha256 to the pending identity."""
-    l = live if isinstance(live, dict) else {}
-    s = stored if isinstance(stored, dict) else {}
-    live_norm = str(l.get("normalizedExePath") or "").strip().lower()
-    stored_norm = str(s.get("normalizedExePath") or "").strip().lower()
+    live_obj = live if isinstance(live, dict) else {}
+    stored_obj = stored if isinstance(stored, dict) else {}
+    live_norm = str(live_obj.get("normalizedExePath") or "").strip().lower()
+    stored_norm = str(stored_obj.get("normalizedExePath") or "").strip().lower()
     if not live_norm or not stored_norm or live_norm != stored_norm:
         return False
-    live_sha = str(l.get("sha256") or "").strip().lower()
-    stored_sha = str(s.get("sha256") or "").strip().lower()
+    live_sha = str(live_obj.get("sha256") or "").strip().lower()
+    stored_sha = str(stored_obj.get("sha256") or "").strip().lower()
     if live_sha and stored_sha and live_sha != stored_sha:
         return False
     return True
@@ -468,8 +479,8 @@ def _query_process_basics(pid: int) -> Optional[Dict[str, Any]]:
         finally:
             try:
                 k32.CloseHandle(h)
-            except Exception:
-                pass
+            except OSError as exc:
+                log_exception(logger, "Failed to close process handle while querying app consent metadata", exc)
     except Exception:
         return None
 
@@ -551,8 +562,8 @@ def _call_ipc_command(
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
                 return parsed
-        except Exception:
-            pass
+        except (json.JSONDecodeError, ValueError) as exc:
+            log_exception(logger, "Failed to decode IPC resultJson from app consent command", exc)
     err = str(ipc.get("error") or "")
     if "unknown command" in err.lower():
         return None

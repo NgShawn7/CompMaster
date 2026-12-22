@@ -4,6 +4,7 @@ import ctypes
 import hashlib
 import hmac
 import json
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -233,6 +234,7 @@ class TestKeyboardEngine(unittest.TestCase):
                 })
                 self.assertEqual(res.get("decision"), expected_decision, f"Failed for {cmd_line}: {res}")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + keyboard input (skipped on CI)")
     def test_live_desktop_scancode_unicode_and_latency_e2e(self) -> None:
         self.assertTrue(ENGINE_EXE.exists(), "CmEngine.exe must be built before running live tests.")
         with tempfile.TemporaryDirectory() as td:
@@ -329,6 +331,7 @@ class TestKeyboardEngine(unittest.TestCase):
             finally:
                 _stop_wpf_and_daemon(app_proc, daemon_proc)
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + live engine window (skipped on CI)")
     def test_pip_isolation_kill_switch_and_error_codes_native(self) -> None:
         self.assertTrue(ENGINE_EXE.exists())
         with tempfile.TemporaryDirectory() as td:
@@ -376,6 +379,7 @@ class TestKeyboardEngine(unittest.TestCase):
             finally:
                 _stop_wpf_and_daemon(app_proc, daemon_proc)
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + keyboard input (skipped on CI)")
     def test_compiled_skill_replay_with_hotkey_and_l2_heal_refusal(self) -> None:
         self.assertTrue(ENGINE_EXE.exists())
         with tempfile.TemporaryDirectory() as td:

@@ -303,6 +303,8 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        if os.environ.get("CI"):
+            raise unittest.SkipTest("requires interactive Windows desktop + WGC/OCR (skipped on CI)")
         cls._tmp = tempfile.TemporaryDirectory()
         cls._sd = Path(cls._tmp.name) / ".cm_state"
         cls._h = _SelftestHarness(cls._sd).start()
@@ -327,6 +329,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout} stderr={proc.stderr}")
         return json.loads((self._sd / "snapshots" / "latest.json").read_text(encoding="utf-8-sig"))
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WGC/OCR (skipped on CI)")
     def test_1_h2_h4_cold_cli_subprocess_under_500ms_and_zero_raw_png(self) -> None:
         # Clean existing pngs first
         snap_dir = self._sd / "snapshots"
@@ -354,6 +357,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         e_export = next((e for e in snap2["elements"] if e.get("ocrEnriched") and "Export Draft" in e.get("name", "")), None)
         self.assertIsNotNone(e_export)
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WGC/OCR (skipped on CI)")
     def test_2_c2_v2_fingerprint_distinguishes_flat_buttons(self) -> None:
         snap = self._run_cli_state(som=False)
         v_run = next((e for e in snap["elements"] if e.get("source") == "vision" and "Run Analysis" in e.get("name", "")), None)
@@ -370,6 +374,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         self.assertLess(sim_run_ico, 0.40, f"Button vs icon collided: sim={sim_run_ico}")
         self.assertEqual(hash_similarity(v_run["patchHash"], v_run["patchHash"]), 1.0)
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WGC/OCR (skipped on CI)")
     def test_3_c3_crop_confinement_no_overwrite_and_token_savings(self) -> None:
         snap = self._run_cli_state(som=False)
         v_run = next(e for e in snap["elements"] if e.get("source") == "vision" and "Run Analysis" in e.get("name", ""))
@@ -405,6 +410,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         self.assertNotEqual(p3.returncode, 0)
         self.assertFalse(bad_file.exists())
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WGC/OCR (skipped on CI)")
     def test_4_c1_daemon_live_ocr_blocks_spoofed_name_and_hmac_detects_tamper(self) -> None:
         snap = self._run_cli_state(som=False)
         v_del = next(e for e in snap["elements"] if e.get("source") == "vision" and "Delete Workspace" in e.get("name", ""))
@@ -436,6 +442,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         self.assertFalse(res_tamper["ok"])
         self.assertEqual(res_tamper["status"], "SNAPSHOT_TAMPERED")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WGC/OCR (skipped on CI)")
     def test_5_live_l1_click_l2_blind_icon_l2_commit_and_zero_cursor_move(self) -> None:
         audit = cm.WormAuditLog(self._sd)
         snap = self._run_cli_state(som=False)
@@ -470,6 +477,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         self.assertTrue(r_del_ok["ok"], r_del_ok)
         self.assertTrue(audit.verify_chain()["ok"])
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WGC/OCR (skipped on CI)")
     def test_6_patch6_m8_speculative_batch_genuine_canvas_ocr_wait(self) -> None:
         # Reset canvas mode fresh so "Canvas Done" badge is NOT yet rendered
         self.assertTrue(self._h.rpc({"cmd": "enable_canvas_mode"}).get("ok"))
@@ -491,6 +499,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
 
         self.assertEqual(cm.cmd_batch(BatchArgs()), 0)
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WGC/OCR (skipped on CI)")
     def test_7_h4_pixel_redaction_blacks_out_l3_secret_on_disk(self) -> None:
         self.assertTrue(self._h.rpc({"cmd": "show_l3_secret"}).get("ok"))
         snap = self._run_cli_state(som=False)
@@ -512,6 +521,7 @@ class TestArea2Phase3LiveHardeningE2E(unittest.TestCase):
         ocr_saved = run_ocr(out_png, win_b)
         self.assertNotIn("sk-live-secret", ocr_saved.get("rawText", "").lower(), f"L3 secret leaked into PNG pixels: {ocr_saved}")
 
+    @unittest.skipUnless(not os.environ.get("CI"), "requires interactive Windows desktop + WGC/OCR (skipped on CI)")
     def test_8_c2_live_visual_toctou_aborts_on_canvas_mutation_and_m7_explicit_error(self) -> None:
         self.assertTrue(self._h.rpc({"cmd": "enable_canvas_mode"}).get("ok"))
         snap = self._run_cli_state(som=False)
