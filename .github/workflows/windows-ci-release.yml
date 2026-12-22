@@ -47,10 +47,11 @@ jobs:
           .\engine\CmEngine\bin\Release\net9.0-windows\CmEngine.exe selftest-app-identity
           .\engine\CmTray\bin\Release\net9.0-windows\CmTray.exe --self-check
 
-      - name: Run full test suite (24 suites)
+      - name: Run full test suite (25 suites)
         shell: pwsh
         run: |
           python -m unittest `
+            tests.test_v3_2_wave2_core `
             tests.test_v3_1_wave1_reliability `
             tests.test_waa_official_adapter `
             tests.test_benchmarks_v3_safety_and_drift `

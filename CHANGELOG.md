@@ -2,6 +2,15 @@
 
 Release history for CompMaster. Full artifacts and notes are published on [GitHub Releases](https://github.com/NgShawn7/CompMaster/releases).
 
+## [v3.2.0](https://github.com/NgShawn7/CompMaster/releases/tag/v3.2.0) — 2026-12-22
+
+### Highlights
+
+* **Wave 2A — Smarter auto-ROI, hybrid dedup, OCR word-span drag & background-only parity:** Auto-ROI blindspot detection excludes Notepad/text terminals from false `EMPTY_CANVAS_CONTAINER` triggers while escalating for Calc/canvas apps; `overlap_ratio` hybrid dedup suppresses vision candidates overlapping an interactive UIA element by more than 10% only when enabled; `cm_mouse(action="drag")` accepts `start_phrase`/`end_phrase` grounded by WinRT OCR word spans and refuses missing phrases with `PHRASE_NOT_FOUND`; `cm_key` and `cm_batch` honor `background_only=true` with an atomic `NEEDS_FOREGROUND` refusal.
+* **Wave 2B — Pure-stdlib Calc helpers & UIA pattern probing:** Dependency-free ODS/XLSX structural read/write helpers (`cm tier0 calc-read` / `calc-write`) with fail-closed LibreOffice/Excel lock detection (`FILE_LOCKED_BY_APP`) and L3 path enforcement; UIA probes informational `grid`/`table`/`text` patterns while excluding them from interactive/empty-container classification.
+* **Branch B — Azure 4-VM official WAA orchestrator (`scripts/azure_waa/`):** Deterministic round-robin sharding balanced across heavy domains (exact 154-task partition, zero duplicates/drops), SSH-only caller-IP NSGs with closed WAA ports, 4-hour auto-shutdown/deallocate backstop, redacted 0600 runtime secret transfer, and `remote_worker.sh` for Golden-image execution.
+* **Verification & release:** New Suite #25 (`tests/test_v3_2_wave2_core.py`) brings CI to **25 suites / 212 tests**; version `3.2.0` is synced across manifests, docs, and release packaging.
+
 ## [v3.1.0](https://github.com/NgShawn7/CompMaster/releases/tag/v3.1.0) — 2026-12-22
 
 ### Highlights

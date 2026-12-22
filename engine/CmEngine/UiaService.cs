@@ -55,6 +55,18 @@ internal static class UiaService
         return false;
     }
 
+    private static bool HasNonInformationalPattern(IReadOnlyCollection<string> patterns)
+    {
+        foreach (string p in patterns)
+        {
+            if (!string.Equals(p, "grid", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(p, "table", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(p, "text", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     private static bool IsPrunableElement(string role, string name, List<string> patterns, string valPreview)
     {
         if (string.Equals(role, "Text", StringComparison.OrdinalIgnoreCase))
@@ -188,6 +200,9 @@ internal static class UiaService
         req.Add(AutomationElement.IsExpandCollapsePatternAvailableProperty);
         req.Add(AutomationElement.IsScrollPatternAvailableProperty);
         req.Add(AutomationElement.IsScrollItemPatternAvailableProperty);
+        req.Add(AutomationElement.IsGridPatternAvailableProperty);
+        req.Add(AutomationElement.IsTablePatternAvailableProperty);
+        req.Add(AutomationElement.IsTextPatternAvailableProperty);
         req.Add(ValuePattern.ValueProperty);
         req.Add(TogglePattern.ToggleStateProperty);
         return req;
@@ -448,7 +463,7 @@ internal static class UiaService
             bool hasInteractiveChild = false;
             foreach (var e in elements)
             {
-                if (e.Patterns.Count == 0 || e.Bounds.Y < titleCutoffY)
+                if (!HasNonInformationalPattern(e.Patterns) || e.Bounds.Y < titleCutoffY)
                     continue;
                 double cx = e.Bounds.X + e.Bounds.W * 0.5;
                 double cy = e.Bounds.Y + e.Bounds.H * 0.5;
@@ -544,6 +559,12 @@ internal static class UiaService
                         patterns.Add("scroll");
                     if (Equals(el.GetCachedPropertyValue(AutomationElement.IsScrollItemPatternAvailableProperty), true))
                         patterns.Add("scroll_item");
+                    if (Equals(el.GetCachedPropertyValue(AutomationElement.IsGridPatternAvailableProperty), true))
+                        patterns.Add("grid");
+                    if (Equals(el.GetCachedPropertyValue(AutomationElement.IsTablePatternAvailableProperty), true))
+                        patterns.Add("table");
+                    if (Equals(el.GetCachedPropertyValue(AutomationElement.IsTextPatternAvailableProperty), true))
+                        patterns.Add("text");
 
                     bool isPassword = Equals(el.GetCachedPropertyValue(AutomationElement.IsPasswordProperty), true);
                     string valPreview = string.Empty;

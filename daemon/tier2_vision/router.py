@@ -14,6 +14,35 @@ except ImportError:
     def is_l3_window(win: Any) -> bool:
         return False
 
+_TEXT_TERMINAL_EXCLUSIONS = frozenset({
+    "notepad.exe",
+    "notepad",
+    "windowsterminal.exe",
+    "windowsterminal",
+    "powershell.exe",
+    "powershell",
+    "pwsh.exe",
+    "pwsh",
+    "cmd.exe",
+    "cmd",
+    "conhost.exe",
+    "conhost",
+})
+
+# UIA "grid"/"table"/"text" patterns are informational only; they must not be
+# treated as interactive patterns when classifying empty containers or trees.
+_INFORMATIONAL_PATTERNS = frozenset({"grid", "table", "text"})
+
+
+def _process_basename(process_name: Any) -> str:
+    raw = str(process_name or "").strip().replace("\\", "/")
+    return raw.rsplit("/", 1)[-1].lower() if raw else ""
+
+
+def _has_operational_patterns(element: Dict[str, Any]) -> bool:
+    patterns = element.get("patterns") or []
+    return any(str(p).strip().lower() not in _INFORMATIONAL_PATTERNS for p in patterns)
+
 
 def _find_largest_empty_container(
     elements: list[Dict[str, Any]],
@@ -50,7 +79,7 @@ def _find_largest_empty_container(
             cx, cy = float(cb.get("x", 0)), float(cb.get("y", 0))
             cw, ch = float(cb.get("w", 0)), float(cb.get("h", 0))
             if cx >= ex and cy >= ey and (cx + cw) <= (ex + ew) and (cy + ch) <= (ey + eh):
-                if child.get("patterns"):
+                if _has_operational_patterns(child):
                     has_interactive = True
                     break
         if not has_interactive:
@@ -92,8 +121,7 @@ def analyze_uia_blindspot(
     for el in elements:
         bounds = el.get("bounds") or {}
         ey = float(bounds.get("y", 0)) if isinstance(bounds, dict) else 0.0
-        patterns = el.get("patterns")
-        if patterns and (win_h <= 0 or ey >= win_y + title_cutoff):
+        if _has_operational_patterns(el) and (win_h <= 0 or ey >= win_y + title_cutoff):
             interactive_count += 1
 
     client_rect: Optional[Dict[str, int]] = None
@@ -107,6 +135,7 @@ def analyze_uia_blindspot(
 
     hwnd = str(window.get("hwnd") or "").strip()
     proc = str(window.get("processName") or "").strip()
+    is_text_terminal = _process_basename(proc) in _TEXT_TERMINAL_EXCLUSIONS
     target_arg = f'hwnd="{hwnd}"' if hwnd else (f'app="{proc}"' if proc else "")
 
     code = "SUFFICIENT_UIA_COVERAGE"
@@ -117,7 +146,7 @@ def analyze_uia_blindspot(
         code = "VISION_LOW_COVERAGE"
         reason = f"Tier 2 OCR/Sobel found 0 vision elements on {proc or 'window'}"
         focus_rect = empty_rect or client_rect
-    elif max_empty_ratio > 0.40:
+    elif (not is_text_terminal) and max_empty_ratio > 0.40:
         code = "EMPTY_CANVAS_CONTAINER"
         pct = int(round(max_empty_ratio * 100))
         reason = f"Empty canvas/Pane covers {pct}% of {int(win_w)}x{int(win_h)} window"
@@ -186,8 +215,7 @@ def should_trigger_tier2(snapshot: Dict[str, Any], force_vision: bool = False) -
     for el in elements:
         bounds = el.get("bounds", {})
         ey = float(bounds.get("y", 0))
-        patterns = el.get("patterns")
-        if patterns and ey >= win_y + title_cutoff:
+        if _has_operational_patterns(el) and ey >= win_y + title_cutoff:
             interactive_count += 1
 
     if win_w > 300 and win_h > 300 and interactive_count < 3:

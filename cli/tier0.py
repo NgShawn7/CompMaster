@@ -8,6 +8,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from policy import is_l3_sensitive_text
 from policy_profile import get_env, load_policy_profile
+try:
+    import calc_helper
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import calc_helper
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -102,6 +106,55 @@ def csv_summary(target_file: str, sample_rows: int = 3, state_dir: Optional[Path
         "row_count": len(data_rows),
         "sample": data_rows[:sample_rows],
     }
+
+
+def calc_read(
+    target_file: str,
+    max_rows: int = 100,
+    max_cols: int = 26,
+    state_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    p, err = _validate_tier0_path(target_file, state_dir=state_dir)
+    if err is not None or p is None:
+        return err or {"ok": False, "status": "L3_DENIED", "error": "Sensitive file blocked by L3 policy."}
+    if not p.exists() or not p.is_file():
+        return {"ok": False, "status": "NOT_FOUND", "error": f"Spreadsheet not found: {p}"}
+    suffix = p.suffix.lower()
+    if suffix == ".ods":
+        return calc_helper.read_ods_summary(p, max_rows=max_rows, max_cols=max_cols)
+    if suffix == ".xlsx":
+        return calc_helper.read_xlsx_summary(p, max_rows=max_rows, max_cols=max_cols)
+    return {
+        "ok": False,
+        "status": "UNSUPPORTED_FORMAT",
+        "error": f"Unsupported spreadsheet format '{suffix or '(none)'}'. Supported: .ods, .xlsx.",
+    }
+
+
+def calc_write(
+    target_file: str,
+    updates: Dict[str, Any],
+    sheet: Optional[str] = None,
+    state_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    p, err = _validate_tier0_path(target_file, state_dir=state_dir)
+    if err is not None or p is None:
+        return err or {"ok": False, "status": "L3_DENIED", "error": "Sensitive file blocked by L3 policy."}
+    if not p.exists() or not p.is_file():
+        return {"ok": False, "status": "NOT_FOUND", "error": f"Spreadsheet not found: {p}"}
+    if p.suffix.lower() != ".ods":
+        return {
+            "ok": False,
+            "status": "UNSUPPORTED_FORMAT",
+            "error": "Structural calc write currently supports .ods only.",
+        }
+    if not isinstance(updates, dict) or not updates:
+        return {
+            "ok": False,
+            "status": "INVALID_ARGS",
+            "error": "updates must be a non-empty object mapping cell refs to values.",
+        }
+    return calc_helper.write_ods_cells(p, sheet, updates)
 
 
 def com_probe(prog_id: str) -> Dict[str, Any]:

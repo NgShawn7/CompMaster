@@ -35,7 +35,7 @@ from daemon.skill_compiler import (  # noqa: E402
     validate_skill_id,
 )
 from daemon.tier1_browser.human_takeover import clear_paused_for_human, get_paused_for_human  # noqa: E402
-from daemon.tier2_vision import get_grounding_status_public  # noqa: E402
+from daemon.tier2_vision import get_grounding_status_public, resolve_word_span_drag  # noqa: E402
 import app_consent  # noqa: E402
 from policy_profile import load_policy_profile, write_local_policy_profile  # noqa: E402
 from token_telemetry import (  # noqa: E402
@@ -87,6 +87,7 @@ _ACTION_HINTS: Dict[str, str] = {
     "UIPI_DENIED": "Target window runs at higher integrity (Admin). Ask the user before calling cm_control(action='elevate', approved=true).",
     "LAYOUT_STALE": "Target window moved, resized, or closed since the last visual snapshot/crop. Call cm_state or cm_crop before using cm_mouse.",
     "INVALID_SCROLL_DIRECTION": "Valid scroll directions: down, up, left, right, page_down, page_up, page_left, page_right.",
+    "PHRASE_NOT_FOUND": "OCR could not locate the start/end phrase. Refresh with cm_state(vision=true, som=true) or cm_crop and verify exact visible text before retrying.",
 }
 
 _LOOP_BREAKER_HINT = (
@@ -268,6 +269,58 @@ class WindowsDesktopBackend:
         except Exception:
             pass
         return None
+
+    def _resolve_ocr_word_span(
+        self,
+        state_dir: Path,
+        start_phrase: str,
+        end_phrase: str,
+        hwnd: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Resolve OCR word-span drag coordinates for the target window (mockable)."""
+        snap = self._load_latest_snapshot(state_dir)
+        target_hwnd = str(hwnd or ((snap or {}).get("window") or {}).get("hwnd") or "").strip()
+        ocr_boxes: Any = []
+        if target_hwnd and not target_hwnd.lower().startswith("tab:"):
+            try:
+                payload = {
+                    "hwnd": target_hwnd,
+                    "outPath": None,
+                    "detectBoxes": False,
+                    "includeOcr": True,
+                    "redactL3Pixels": True,
+                    "stateDir": str(state_dir),
+                }
+                ipc = cm._try_ipc(state_dir, "vision_scan", payload, timeout_s=10.0)
+                cap_res: Optional[Dict[str, Any]] = None
+                if ipc and ipc.get("resultJson") and ipc["resultJson"] != "{}":
+                    parsed = json.loads(ipc["resultJson"])
+                    if isinstance(parsed, dict):
+                        cap_res = parsed
+                if not (isinstance(cap_res, dict) and cap_res.get("ok")):
+                    cap_res = cm._run_engine(
+                        ["capture", "--hwnd", target_hwnd, "--include-ocr", "--state-dir", str(state_dir)]
+                    )
+                if isinstance(cap_res, dict) and cap_res.get("ok"):
+                    raw_phrases = cap_res.get("ocrPhrases")
+                    if isinstance(raw_phrases, list) and raw_phrases:
+                        ocr_boxes = raw_phrases
+            except Exception:
+                ocr_boxes = []
+        if not ocr_boxes and isinstance(snap, dict):
+            # Fallback: cached vision snapshot elements already carry screen-space bounds.
+            ocr_boxes = [
+                {"text": str(el.get("name") or ""), "bounds": el.get("bounds")}
+                for el in (snap.get("elements") or [])
+                if isinstance(el, dict)
+                and str(el.get("source") or "") == "vision"
+                and el.get("bounds")
+                and str(el.get("name") or "").strip()
+            ]
+        try:
+            return resolve_word_span_drag(ocr_boxes, start_phrase, end_phrase)
+        except Exception as exc:
+            return {"ok": False, "status": "PHRASE_NOT_FOUND", "detail": f"OCR word-span resolution failed: {exc}"}
 
     def _record_visual_layout(
         self,
@@ -780,6 +833,58 @@ class WindowsDesktopBackend:
                     return payload, True
                 layout["dirty"] = False
 
+        mouse_action = str(args.get("action") or "click")
+        mouse_x = int(args.get("x", 0))
+        mouse_y = int(args.get("y", 0))
+        mouse_end_x = int(args.get("end_x", 0))
+        mouse_end_y = int(args.get("end_y", 0))
+        start_phrase = str(args.get("start_phrase") or "")
+        end_phrase = str(args.get("end_phrase") or "")
+        if mouse_action.strip().lower() == "drag" and start_phrase.strip() and end_phrase.strip():
+            span = self._resolve_ocr_word_span(
+                state_dir,
+                start_phrase,
+                end_phrase,
+                hwnd=args.get("hwnd"),
+            )
+            if not isinstance(span, dict) or not span.get("ok"):
+                detail = (
+                    str(span.get("detail") or "Phrase not found in OCR.")
+                    if isinstance(span, dict)
+                    else "Phrase not found in OCR."
+                )
+                payload = attach_action_hint(
+                    {
+                        "ok": False,
+                        "status": "PHRASE_NOT_FOUND",
+                        "effect": "refused",
+                        "verifiedBy": "none",
+                        "escalation": {"recommended": "vision", "reason": detail},
+                        "detail": detail,
+                    }
+                )
+                self._touch_status_overlay(state_dir, "cm_mouse")
+                return payload, True
+            try:
+                mouse_x = int(span["start"]["x"])
+                mouse_y = int(span["start"]["y"])
+                mouse_end_x = int(span["end"]["x"])
+                mouse_end_y = int(span["end"]["y"])
+            except (KeyError, TypeError, ValueError) as exc:
+                detail = f"Invalid OCR word-span result: {exc}"
+                payload = attach_action_hint(
+                    {
+                        "ok": False,
+                        "status": "PHRASE_NOT_FOUND",
+                        "effect": "refused",
+                        "verifiedBy": "none",
+                        "escalation": {"recommended": "vision", "reason": detail},
+                        "detail": detail,
+                    }
+                )
+                self._touch_status_overlay(state_dir, "cm_mouse")
+                return payload, True
+
         return_state = bool(args.get("return_state", True))
         prev_snapshot = self._load_latest_snapshot(state_dir) if return_state else None
         buf = io.StringIO()
@@ -787,11 +892,11 @@ class WindowsDesktopBackend:
             res = cm._execute_mouse_action(
                 state_dir=state_dir,
                 audit=audit,
-                action=str(args.get("action") or "click"),
-                x=int(args.get("x", 0)),
-                y=int(args.get("y", 0)),
-                end_x=int(args.get("end_x", 0)),
-                end_y=int(args.get("end_y", 0)),
+                action=mouse_action,
+                x=mouse_x,
+                y=mouse_y,
+                end_x=mouse_end_x,
+                end_y=mouse_end_y,
                 delta=int(args.get("delta", -3)),
                 horizontal=bool(args.get("horizontal", False)),
                 steps=int(args.get("steps", 10)),
@@ -822,6 +927,20 @@ class WindowsDesktopBackend:
     @_serialized_io
     def key(self, args: Dict[str, Any]) -> Tuple[Any, bool]:
         is_browser = bool(args.get("browser", False))
+        if bool(args.get("background_only", False)) and not is_browser:
+            return attach_action_hint(
+                {
+                    "ok": False,
+                    "status": "NEEDS_FOREGROUND",
+                    "effect": "refused",
+                    "verifiedBy": "none",
+                    "escalation": {
+                        "recommended": "foreground",
+                        "reason": "Desktop keyboard input requires foreground focus.",
+                    },
+                    "detail": "cm_key with background_only=true refused for desktop window (only Chrome CDP background tabs support background key input).",
+                }
+            ), True
         if not is_browser:
             state_dir, boot_err = self.ensure_ready(True)
             if boot_err is not None:
@@ -939,6 +1058,44 @@ class WindowsDesktopBackend:
             return attach_action_hint(
                 {"ok": False, "status": "INVALID_BATCH", "detail": "'actions' must be a non-empty list."}
             ), True
+        batch_background_only = bool(args.get("background_only", False))
+        if batch_background_only:
+            blocked_reason = ""
+            for step in actions:
+                if not isinstance(step, dict):
+                    continue
+                step_type = str(step.get("type") or "").strip().lower()
+                is_key_step = (
+                    "key" in step
+                    or step_type == "key"
+                    or "keys_or_text" in step
+                )
+                if step_type == "mouse":
+                    blocked_reason = "cm_batch with background_only=true refused: mouse steps require foreground physical input."
+                    break
+                if is_key_step and not bool(step.get("browser", False)):
+                    blocked_reason = "cm_batch with background_only=true refused: desktop keyboard steps require foreground focus."
+                    break
+            if blocked_reason:
+                payload = attach_action_hint(
+                    {
+                        "ok": False,
+                        "status": "NEEDS_FOREGROUND",
+                        "effect": "refused",
+                        "verifiedBy": "none",
+                        "escalation": {
+                            "recommended": "foreground",
+                            "reason": "Batch contains mouse or desktop keyboard input requiring foreground focus.",
+                        },
+                        "detail": blocked_reason,
+                    }
+                )
+                self._touch_status_overlay(state_dir, "cm_batch")
+                return payload, True
+            actions = [
+                ({**step, "background_only": True} if isinstance(step, dict) else step)
+                for step in actions
+            ]
         with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tf:
             tf.write(json.dumps(actions, ensure_ascii=False))
             tmp_path = Path(tf.name)

@@ -867,6 +867,9 @@ def _capture_and_fuse_tier2(
             if client_top is not None:
                 snap["window"]["clientTopOffset"] = client_top
 
+        fusion_kwargs: Dict[str, Any] = {}
+        if render_som:
+            fusion_kwargs["uia_overlap_threshold"] = 0.10
         fused = fuse_uia_and_vision(
             snap,
             ocr_phrases,
@@ -874,6 +877,7 @@ def _capture_and_fuse_tier2(
             str(cap_png) if (cap_png is not None and cap_png.exists()) else None,
             vision_reason=reason,
             client_top_offset=client_top,
+            **fusion_kwargs,
         )
         fused["visionMs"] = round((time.perf_counter() - t0) * 1000.0, 2)
         fused["visionStatus"] = "OK"
@@ -2298,6 +2302,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
             step.get("val"),
             args.approved,
             step.get("require_foreground", False),
+            background_only=bool(step.get("background_only", False)),
         )
         results.append({"step": idx, **res})
         if not res.get("ok") or res.get("status") == "BLOCKED_MODAL":
@@ -2326,6 +2331,89 @@ def cmd_tier0(args: argparse.Namespace) -> int:
         res = tier0.csv_summary(args.rest[0], state_dir=state_dir)
     elif sub == "com-probe":
         res = tier0.com_probe(args.rest[0])
+    elif sub == "calc-read":
+        target = None
+        max_rows = 100
+        max_cols = 26
+        rest = list(args.rest or [])
+        i = 0
+        while i < len(rest):
+            token = str(rest[i])
+            if token == "--max-rows" and i + 1 < len(rest):
+                try:
+                    max_rows = int(rest[i + 1])
+                except (TypeError, ValueError):
+                    max_rows = 100
+                i += 2
+            elif token.startswith("--max-rows="):
+                try:
+                    max_rows = int(token.split("=", 1)[1])
+                except (TypeError, ValueError):
+                    max_rows = 100
+                i += 1
+            elif token == "--max-cols" and i + 1 < len(rest):
+                try:
+                    max_cols = int(rest[i + 1])
+                except (TypeError, ValueError):
+                    max_cols = 26
+                i += 2
+            elif token.startswith("--max-cols="):
+                try:
+                    max_cols = int(token.split("=", 1)[1])
+                except (TypeError, ValueError):
+                    max_cols = 26
+                i += 1
+            else:
+                if target is None:
+                    target = token
+                i += 1
+        if not target:
+            res = {"ok": False, "status": "INVALID_ARGS", "detail": "Usage: cm tier0 calc-read <file.ods|file.xlsx>"}
+        else:
+            res = tier0.calc_read(target, max_rows=max_rows, max_cols=max_cols, state_dir=state_dir)
+    elif sub == "calc-write":
+        target = None
+        updates_raw = None
+        sheet_name = None
+        rest = list(args.rest or [])
+        i = 0
+        while i < len(rest):
+            token = str(rest[i])
+            if token in ("--sheet", "--sheet-name") and i + 1 < len(rest):
+                sheet_name = str(rest[i + 1])
+                i += 2
+            elif token.startswith("--sheet="):
+                sheet_name = token.split("=", 1)[1]
+                i += 1
+            elif token.startswith("--sheet-name="):
+                sheet_name = token.split("=", 1)[1]
+                i += 1
+            elif token in ("--updates", "--json") and i + 1 < len(rest):
+                updates_raw = str(rest[i + 1])
+                i += 2
+            elif token.startswith("--updates=") or token.startswith("--json="):
+                updates_raw = token.split("=", 1)[1]
+                i += 1
+            else:
+                if target is None:
+                    target = token
+                elif updates_raw is None:
+                    updates_raw = token
+                elif sheet_name is None:
+                    sheet_name = token
+                i += 1
+        if not target or updates_raw is None:
+            res = {"ok": False, "status": "INVALID_ARGS", "detail": "Usage: cm tier0 calc-write <file.ods> '<json cell updates>' [sheet]"}
+        else:
+            try:
+                updates = json.loads(updates_raw)
+            except json.JSONDecodeError as exc:
+                res = {"ok": False, "status": "INVALID_ARGS", "detail": f"Invalid updates JSON: {exc}"}
+            else:
+                if not isinstance(updates, dict):
+                    res = {"ok": False, "status": "INVALID_ARGS", "detail": "Updates JSON must be an object mapping cell refs to values."}
+                else:
+                    res = tier0.calc_write(target, updates, sheet=sheet_name, state_dir=state_dir)
     else:
         res = {"ok": False, "status": "UNKNOWN_TIER0", "detail": sub}
 
@@ -2750,7 +2838,7 @@ def main() -> int:
     p_batch.set_defaults(func=cmd_batch)
 
     p_t0 = sub.add_parser("tier0")
-    p_t0.add_argument("tier0_cmd", choices=["fs-list", "fs-read", "csv-summary", "com-probe"])
+    p_t0.add_argument("tier0_cmd", choices=["fs-list", "fs-read", "csv-summary", "com-probe", "calc-read", "calc-write"])
     p_t0.add_argument("rest", nargs="*")
     p_t0.set_defaults(func=cmd_tier0)
 

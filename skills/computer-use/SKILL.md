@@ -51,5 +51,7 @@ Always **prefer calling the bundled MCP tools directly** (server `desktop`, auto
 - **Wait for modal/dialog dismissal in 1 turn:** Use `{"wait_for": {"gone": true, "timeoutMs": 2000}}` (or with `nameContains`) inside `cm_batch` right after clicking Save/OK/Close.
 - **Multi-field web forms (`state_diff: true`):** Fill text/checkbox/select controls together in one `cm_batch` (1..5 steps) with `state_diff: true`, then verify the submitted state instead of single-stepping.
 - **Reacting to `loopWarning` / `LAYOUT_STALE`:** If a response carries `loopWarning: true`, stop repeating the same UIA call — escalate to `cm_crop`/OCR, a `cm_key` shortcut, or check whether the goal is infeasible; if `cm_mouse` returns `LAYOUT_STALE`, refresh with `cm_state` or `cm_crop` before clicking.
+- **LibreOffice Calc / Spreadsheets:** Check if the file is closed to edit structurally via `cm tier0` (`calc-read` / `calc-write`), or while Calc is open use the **Name Box** (`Ctrl+Shift+T` → cell ref like `B5` → `Enter` → type value/formula → `Enter`) instead of clicking blind grid pixels.
+- **Text selection without `TextPattern` (Writer/PDF):** Use `cm_mouse(action="drag", x=0, y=0, start_phrase="...", end_phrase="...")` to drag-select exact text spans grounded by WinRT OCR.
 
 See [cli-and-guardrails.md](./references/cli-and-guardrails.md) for CLI fallback flags, snapshot schema, and status codes.

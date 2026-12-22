@@ -65,6 +65,28 @@ def containment_ratio(inner: Dict[str, Any], outer: Dict[str, Any]) -> float:
     return inter_area / max(1.0, inner_area)
 
 
+def overlap_ratio(box_a: Dict[str, Any], box_b: Dict[str, Any]) -> float:
+    """Intersection area divided by the smaller box area (0.0 when either box is degenerate)."""
+    ax, ay, aw, ah = float(box_a.get("x", 0)), float(box_a.get("y", 0)), float(box_a.get("w", 0)), float(box_a.get("h", 0))
+    bx, by, bw, bh = float(box_b.get("x", 0)), float(box_b.get("y", 0)), float(box_b.get("w", 0)), float(box_b.get("h", 0))
+
+    area_a = aw * ah
+    area_b = bw * bh
+    if area_a <= 0.0 or area_b <= 0.0:
+        return 0.0
+
+    inter_x1 = max(ax, bx)
+    inter_y1 = max(ay, by)
+    inter_x2 = min(ax + aw, bx + bw)
+    inter_y2 = min(ay + ah, by + bh)
+
+    if inter_x2 <= inter_x1 or inter_y2 <= inter_y1:
+        return 0.0
+
+    inter_area = (inter_x2 - inter_x1) * (inter_y2 - inter_y1)
+    return inter_area / min(area_a, area_b)
+
+
 def fuse_uia_and_vision(
     snapshot: Dict[str, Any],
     ocr_phrases: List[Dict[str, Any]],
@@ -72,6 +94,7 @@ def fuse_uia_and_vision(
     image_path: Optional[str] = None,
     vision_reason: str = "",
     client_top_offset: Optional[int] = None,
+    uia_overlap_threshold: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Fuse UIA elements with OCR phrases and detector boxes.
@@ -205,6 +228,7 @@ def fuse_uia_and_vision(
 
     vision_elements = []
     idx = 1
+    deduped_by_overlap = 0
 
     for cand in deduped_candidates:
         cand_bounds = cand.get("bounds", {})
@@ -239,6 +263,17 @@ def fuse_uia_and_vision(
                 if cand.get("patchHash") and cand.get("patchHash") != "0000000000000000" and not matched_uia.get("patchHash"):
                     matched_uia["patchHash"] = cand.get("patchHash")
             if uia_name or cand_text or matched_uia.get("patterns"):
+                continue
+
+        if uia_overlap_threshold is not None:
+            threshold = float(uia_overlap_threshold)
+            suppressed = False
+            for uia in uia_elements:
+                if _is_interactive_uia(uia) and overlap_ratio(cand_bounds, uia.get("bounds", {})) > threshold:
+                    suppressed = True
+                    break
+            if suppressed:
+                deduped_by_overlap += 1
                 continue
 
         patch_hash = cand.get("patchHash", "")
@@ -303,6 +338,8 @@ def fuse_uia_and_vision(
     out_snap["visionTriggered"] = True
     out_snap["visionReason"] = vision_reason
     out_snap["visionCount"] = len(vision_elements)
+    out_snap["deduped_by_overlap"] = deduped_by_overlap
+    out_snap["dedupedByOverlap"] = deduped_by_overlap
     if image_path:
         out_snap["captureImagePath"] = str(image_path)
     return out_snap
