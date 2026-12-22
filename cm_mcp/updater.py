@@ -50,9 +50,8 @@ MAX_ZIP_BYTES = 100 * 1024 * 1024
 MAX_RELEASE_NOTES_CHARS = 1200
 
 # Ed25519 public key (64 hex characters) used to verify SHA256SUMS.txt.sig.
-# Intentionally empty until the release signing keypair is provisioned; an empty
-# or malformed key always fails closed (SIGNATURE_INVALID), never bypassed.
-UPDATER_SIGNING_PUBKEY_HEX = ""
+# An empty or malformed key always fails closed (SIGNATURE_INVALID), never bypassed.
+UPDATER_SIGNING_PUBKEY_HEX = "4040677b05cdbfe7515a96abaeea340d19497fa3ba013c58882485200d57a975"
 
 _FORBIDDEN_ZIP_SEGMENTS = frozenset(
     {
