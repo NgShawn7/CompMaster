@@ -36,6 +36,34 @@ FORBIDDEN_PATH_PARTS = {
 FORBIDDEN_SUFFIXES = (".pyc", ".pyo", ".sqlite", ".sqlite-wal", ".sqlite-shm", ".tmp")
 FORBIDDEN_FILENAMES = {"session.key", ".env", "worm_anchor.sha256", "daemon_audit.jsonl", "pip_session.json", "policy_profile.json", "watchdog.pid", "guard.pid", "daemon.heartbeat", "token_metrics.jsonl", "token_dashboard.html", "control_center.json", "mcp_http.token", "status_overlay.json", "aura_state.json"}
 
+CONTROL_CENTER_PACKAGE_REQUIRED = (
+    "cm_mcp/control_center/__init__.py",
+    "cm_mcp/control_center/server.py",
+    "cm_mcp/control_center/auth.py",
+    "cm_mcp/control_center/common.py",
+    "cm_mcp/control_center/settings.py",
+    "cm_mcp/control_center/state.py",
+    "cm_mcp/control_center/diagnostics.py",
+    "cm_mcp/control_center/renderer.py",
+    "cm_mcp/control_center/routes/__init__.py",
+    "cm_mcp/control_center/routes/state.py",
+    "cm_mcp/control_center/routes/policy.py",
+    "cm_mcp/control_center/routes/clients.py",
+    "cm_mcp/control_center/routes/updates.py",
+    "cm_mcp/control_center/routes/skills.py",
+    "cm_mcp/control_center/routes/apps.py",
+    "cm_mcp/control_center/routes/system.py",
+    "cm_mcp/control_center/static/index.html",
+    "cm_mcp/control_center/static/styles.css",
+    "cm_mcp/control_center/static/app.js",
+    "cm_mcp/control_center/static/locked.html",
+    "cm_mcp/control_center/i18n/__init__.py",
+    "cm_mcp/control_center/i18n/loader.py",
+    "cm_mcp/control_center/i18n/en.json",
+    "cm_mcp/control_center/i18n/vi.json",
+    "cm_mcp/control_center/i18n/zh.json",
+)
+
 
 def _is_forbidden(rel: Path) -> bool:
     parts_low = {p.lower() for p in rel.parts}
@@ -91,7 +119,7 @@ def validate_plugin_package(zip_path: Path) -> Dict[str, Any]:
             "hooks/pre_tool_guard.py",
             "cm_mcp/__init__.py",
             "cm_mcp/cli.py",
-            "cm_mcp/control_center.py",
+            *CONTROL_CENTER_PACKAGE_REQUIRED,
             "cm_mcp/protocol.py",
             "cm_mcp/lifecycle.py",
             "cm_mcp/registry.py",
@@ -341,7 +369,7 @@ def build_mcp_bundle(out_dir: Path, source_root: Path = ROOT_DIR) -> Dict[str, A
             "cm.cmd",
             "cli/cm.py",
             "cm_mcp/cli.py",
-            "cm_mcp/control_center.py",
+            *CONTROL_CENTER_PACKAGE_REQUIRED,
             "cm_mcp/protocol.py",
             "engine/CmEngine/bin/Release/net9.0-windows/CmEngine.exe",
             "engine/CmGuard/bin/Release/net9.0-windows/CmGuard.exe",

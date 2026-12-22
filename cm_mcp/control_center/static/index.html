@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CompMaster — Local Control Center</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('cm_cc_theme');
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    var l = localStorage.getItem('cm_cc_lang');
+    if (l === 'vi' || l === 'zh' || l === 'en') document.documentElement.setAttribute('lang', l);
+  } catch (e) {}
+})();
+</script>
+<style>
+__STYLES__</style>
+</head>
+<body>
+<div id="scrim" class="scrim"></div>
+<aside id="sidebar" class="sidebar" aria-label="Main navigation" data-i18n-aria-label="navMain">
+  <div class="sidebar-head">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="1.5" y="1.5" width="17" height="17" rx="4" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M12.5 7A4 4 0 1 0 12.5 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <div>
+        <div class="brand-name">CompMaster</div>
+        <div class="brand-sub" data-i18n="localControlCenter">Local Control Center</div>
+      </div>
+    </div>
+  </div>
+  <nav class="nav" aria-label="Sections" data-i18n-aria-label="navItems">
+    <button type="button" class="nav-item active" data-view="overview" aria-current="page">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <span class="nav-label" data-i18n="navOverview">Overview</span>
+    </button>
+    <button type="button" class="nav-item" data-view="activity">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      <span class="nav-label" data-i18n="navActivity">Activity &amp; Audit</span>
+    </button>
+    <button type="button" class="nav-item" data-view="apps">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+      <span class="nav-label" data-i18n="navApps">App Permissions</span>
+      <span id="navAppsBadge" class="nav-badge alert">0</span>
+    </button>
+    <button type="button" class="nav-item" data-view="skills">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span class="nav-label" data-i18n="navSkills">Automations</span>
+      <span id="navRecDot" class="nav-rec-dot" aria-hidden="true"></span>
+      <span id="navSkillsBadge" class="nav-badge">0</span>
+    </button>
+    <button type="button" class="nav-item" data-view="settings">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      <span class="nav-label" data-i18n="navSettings">System Settings</span>
+    </button>
+  </nav>
+  <div class="sidebar-foot">
+    <div class="foot-row">
+      <span id="footEngineDot" class="foot-dot off"></span>
+      <span>Engine</span>
+      <span id="footEngineVal" class="foot-val">...</span>
+    </div>
+    <div class="foot-row">
+      <span id="footGuardDot" class="foot-dot off"></span>
+      <span>CmGuard</span>
+      <span id="footGuardVal" class="foot-val">...</span>
+    </div>
+    <div class="foot-version">
+      <span data-i18n="versionLabel">Version</span>
+      <span class="foot-version-right">
+        <span id="footUpdateDot" class="update-dot" aria-hidden="true"></span>
+        <span id="footVersion" class="mono">...</span>
+      </span>
+    </div>
+    <div id="footUpdateRow" class="foot-update-row">
+      <span class="update-pill" data-i18n="footUpdateAvailable">Update available</span>
+    </div>
+  </div>
+</aside>
+
+<div class="main">
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" id="btnMenu" class="icon-btn mobile-only" aria-label="Open navigation" aria-expanded="false" data-i18n-aria-label="openNav">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div id="viewTitle" class="view-title">Overview</div>
+    </div>
+    <div class="topbar-right">
+      <div class="seg seg-mode" role="group" aria-label="Protection mode" data-i18n-aria-label="modeGroup">
+        <button type="button" data-mode="strict" aria-pressed="true" data-i18n="modeStandard">Standard</button>
+        <button type="button" data-mode="turbo" aria-pressed="false" data-i18n="modeFast">Fast</button>
+        <button type="button" data-mode="unrestricted" aria-pressed="false" data-i18n="modeExtended">Extended</button>
+      </div>
+      <span id="countdownPill" class="countdown"></span>
+      <button type="button" id="btnKill" class="btn btn-danger">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+        <span id="killLabel" class="kill-label" data-i18n="emergencyPause">Emergency Pause</span>
+      </button>
+      <button type="button" id="btnPalette" class="btn btn-ghost" aria-label="Open command palette" data-i18n-aria-label="openPaletteAria">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>
+        <span class="kbd-hint">Ctrl K</span>
+      </button>
+      <button type="button" id="btnTheme" class="icon-btn" aria-label="Switch between Dark and Light theme" data-i18n-aria-label="toggleThemeAria">
+        <svg class="ico theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
+        <svg class="ico theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="modeBanner" class="banner" role="status">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    <span id="modeBannerText"></span>
+  </div>
+
+  <main class="page">
+    <section id="view-overview" class="view active" data-view="overview">
+      <div id="statusStrip" class="status-strip"></div>
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="kpiTotalCalls">Total requests</div>
+          <div id="kpiCalls" class="kpi-value skeleton">0</div>
+          <div class="kpi-sub" data-i18n="kpiTotalCallsSub">Commands recorded</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="kpiTokensUsed">Tokens used</div>
+          <div id="kpiUsed" class="kpi-value skeleton">0</div>
+          <div id="kpiInOut" class="kpi-sub">In 0 · Out 0</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="kpiSaved">Estimated savings</div>
+          <div id="kpiSaved" class="kpi-value skeleton">0</div>
+          <div id="kpiSavedPct" class="kpi-sub">0% vs 1080p full-screen</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="kpiLatency">Average latency</div>
+          <div id="kpiLatency" class="kpi-value skeleton">0 ms</div>
+          <div id="kpiImg" class="kpi-sub">Image tokens sent: 0 tok</div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="timelineTitle">Token timeline</h2>
+            <div class="tl-legend">
+              <span class="tl-legend-item"><span class="tl-swatch used"></span><span data-i18n="legendUsed">Used</span></span>
+              <span class="tl-legend-item"><span class="tl-swatch saved"></span><span data-i18n="legendSaved">Saved</span></span>
+            </div>
+          </div>
+          <div id="timelineBox" class="canvas-box"><div class="skeleton skeleton-block" style="height:200px;"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title" data-i18n="toolBarsTitle">Distribution by tool</h2></div>
+          <div id="toolBars"><div class="skeleton skeleton-block" style="height:160px;"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="recentTitle">Recent activity</h2>
+          <button type="button" id="btnViewAllLog" class="btn btn-sm btn-ghost" data-i18n="viewAllLog">View all logs</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colTime">Time</th><th data-i18n="colKind">Type</th><th data-i18n="colActionTool">Action / Tool</th><th data-i18n="colLevel">Level</th><th data-i18n="colStatus">Status</th><th class="num" data-i18n="colToken">Tokens</th>
+              </tr>
+            </thead>
+            <tbody id="recentBody"><tr><td colspan="6"><div class="skeleton skeleton-block"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-activity" class="view" data-view="activity">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="navActivity">Activity &amp; Audit</h2>
+          <span id="wormBadge" class="badge badge-neutral" data-i18n="wormChecking">Verifying WORM chain</span>
+        </div>
+        <div class="toolbar mb-16">
+          <input id="logSearch" class="input search-input" type="search" placeholder="Search by tool, target, level..." aria-label="Search logs" data-i18n-placeholder="logSearchPlaceholder" data-i18n-aria-label="logSearchAria" />
+          <div class="chips" role="group" aria-label="Log filters" data-i18n-aria-label="filterGroupAria">
+            <button type="button" class="chip active" data-filter="all" data-i18n="filterAll">All</button>
+            <button type="button" class="chip" data-filter="policy" data-i18n="filterPolicy">Policy L0–L3</button>
+            <button type="button" class="chip" data-filter="blocked" data-i18n="filterBlocked">Blocked</button>
+            <button type="button" class="chip" data-filter="tool" data-i18n="filterTool">Tools</button>
+          </div>
+          <div class="toolbar-right">
+            <button type="button" id="btnExportAudit" class="btn btn-sm" data-i18n="exportJson">Export JSON</button>
+            <button type="button" id="btnResetMetrics" class="btn btn-sm" data-i18n="resetMetrics">Reset token counters</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colTime">Time</th><th data-i18n="colKind">Type</th><th data-i18n="colActionTool">Action / Tool</th><th data-i18n="colLevel">Level</th><th data-i18n="colStatus">Status</th>
+                <th class="num" data-i18n="colLatency">Latency</th><th class="num" data-i18n="colToken">Tokens</th><th class="num" data-i18n="colSaved">Saved</th>
+              </tr>
+            </thead>
+            <tbody id="logBody"><tr><td colspan="8"><div class="skeleton skeleton-block"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-apps" class="view" data-view="apps">
+      <div id="appsTamperBanner" class="callout danger" style="display:none;"></div>
+      <div class="card mb-16">
+        <div class="card-head"><h2 class="card-title" data-i18n="appsPolicyTitle">Application permission policy</h2></div>
+        <div id="appsLockedNotice" class="callout warn" style="display:none;">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span data-i18n="lockedNotice">Configuration is locked by the system policy. Local changes are temporarily unavailable.</span>
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label" data-i18n="defaultAccessLabel">Default access</span>
+            <select id="appDefaultAccess" class="input">
+              <option value="allow" data-i18n="accessAllowOpt">Allow by default (allow)</option>
+              <option value="prompt" data-i18n="accessPromptOpt">Ask before use (prompt)</option>
+              <option value="deny" data-i18n="accessDenyOpt">Deny by default (deny)</option>
+            </select>
+          </label>
+        </div>
+        <div class="switch-list">
+          <label class="switch">
+            <input type="checkbox" id="chkAllowPersistent" />
+            <span class="switch-track"></span>
+            <span data-i18n="switchAllowPersistent">Allow persistent approval</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" id="chkAllowUnsigned" />
+            <span class="switch-track"></span>
+            <span data-i18n="switchAllowUnsigned">Allow persistent approval for unsigned apps</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" id="chkRequireInteractive" />
+            <span class="switch-track"></span>
+            <span data-i18n="switchRequireInteractive">Require interactive on-screen consent</span>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="btnSaveAppPolicy" class="btn btn-primary" data-i18n="savePolicy">Save policy</button>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title"><span data-i18n="pendingTitle">Pending requests</span> <span id="appsPendingCount" class="count-label">0</span></h2>
+        </div>
+        <div id="appsPendingBox"></div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title"><span data-i18n="grantsTitle">Active grants</span> <span id="appsGrantCount" class="count-label">0</span></h2>
+          <div class="toolbar">
+            <button type="button" id="btnRevokeAll" class="btn btn-sm" data-i18n="revokeAll">Revoke all sessions</button>
+            <button type="button" id="btnRefreshApps" class="btn btn-sm" data-i18n="refresh">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colAppPublisherPath">Application / Publisher / Path</th><th data-i18n="colScope">Scope</th><th data-i18n="colDecision">Decision</th><th data-i18n="colGrantedBy">Granted by</th><th data-i18n="colTime">Time</th><th data-i18n="colAction">Action</th>
+              </tr>
+            </thead>
+            <tbody id="appsGrantsBody"><tr><td colspan="6"><div class="skeleton skeleton-block"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span data-i18n="rulesTitle">Application rules</span> <span id="appsRulesCount" class="count-label">0</span></h2>
+          <button type="button" id="btnAddRule" class="btn btn-sm btn-primary" data-i18n="addRule">Add rule</button>
+        </div>
+        <div id="appsRulesBox"></div>
+      </div>
+    </section>
+
+    <section id="view-skills" class="view" data-view="skills">
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="skillsTitle">Record &amp; compile automations</h2>
+          <div class="toolbar">
+            <button type="button" id="btnMineSkills" class="btn btn-sm" data-i18n="mineSkills">Auto-compile</button>
+            <button type="button" id="btnOpenImport" class="btn btn-sm" data-i18n="importPackBtn">Import file (.cuskill.json)</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <input id="recLabelInput" class="input search-input" type="text" placeholder="Task name (e.g. invoice_submit)" aria-label="Task name to record" data-i18n-placeholder="recLabelPh" data-i18n-aria-label="recLabelAria" />
+          <button type="button" id="btnRecToggle" class="btn btn-primary" data-i18n="recStart">Start recording</button>
+          <span id="recStatusTxt" class="muted-text"></span>
+        </div>
+        <div id="activeTraceBox" class="mt-12"></div>
+      </div>
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title"><span data-i18n="candidatesTitle">Compilable candidates</span> <span id="candCountLbl" class="count-label">0</span></h2>
+        </div>
+        <div id="candidatesBox"><div class="skeleton skeleton-block" style="height:64px;"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span data-i18n="savedSkillsTitle">Saved automations</span> <span id="skillCountLbl" class="count-label">0</span></h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colSkillId">Skill ID</th><th data-i18n="colDescription">Description</th><th data-i18n="colParams">Parameters</th><th class="num" data-i18n="colSteps">Steps</th><th data-i18n="colSecurity">Security</th><th class="num" data-i18n="colRuns">Runs</th><th data-i18n="colActions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="skillsBody"><tr><td colspan="7"><div class="skeleton skeleton-block"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view" data-view="settings">
+      <div class="card mb-16">
+        <div class="card-head"><h2 class="card-title" data-i18n="startWithWindows">Start with Windows</h2></div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title" data-i18n="autoStartTitle">Start automatically with Windows</div>
+            <div class="setting-desc" data-i18n="autoStartDesc">Open the Control Center and system tray each time you sign in to Windows.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="chkAutostart" aria-label="Start automatically with Windows" data-i18n-aria-label="autoStartAria" />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+        <div class="mt-12">
+          <div class="kv">
+            <span class="kv-label" data-i18n="registryKey">Registry key</span>
+            <span id="autostartRegPath" class="kv-val mono break">HKCU\Software\Microsoft\Windows\CurrentVersion\Run</span>
+          </div>
+          <div class="kv">
+            <span class="kv-label" data-i18n="launchCommand">Launch command</span>
+            <span id="autostartCommand" class="kv-val mono break">—</span>
+          </div>
+        </div>
+        <div id="autostartNotice" class="muted-text mt-12"></div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head"><h2 class="card-title" data-i18n="inputGapTitle">Yield to user input</h2></div>
+        <p class="card-desc" data-i18n="inputGapDesc">Pause automated actions while you are using the mouse or keyboard, then resume after user input stops.</p>
+        <div id="inputGapLockedNotice" class="callout warn" style="display:none;">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span data-i18n="lockedNotice">Configuration is locked by the system policy. Local changes are temporarily unavailable.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="igEnabled" />
+          <span class="switch-track"></span>
+          <span data-i18n="inputGapEnable">Enable yield to user input</span>
+        </label>
+        <div class="form-grid-4">
+          <label class="field">
+            <span class="field-label" data-i18n="igActivateQuiet">Activation quiet wait (ms)</span>
+            <input type="number" id="igActivateQuietMs" class="input mono" min="50" max="10000" step="50" />
+          </label>
+          <label class="field">
+            <span class="field-label" data-i18n="igActivateMax">Activation max wait (ms)</span>
+            <input type="number" id="igActivateMaxWaitMs" class="input mono" min="50" max="15000" step="50" />
+          </label>
+          <label class="field">
+            <span class="field-label" data-i18n="igInputQuiet">Input quiet wait (ms)</span>
+            <input type="number" id="igInputQuietMs" class="input mono" min="50" max="10000" step="50" />
+          </label>
+          <label class="field">
+            <span class="field-label" data-i18n="igInputMax">Input max wait (ms)</span>
+            <input type="number" id="igInputMaxWaitMs" class="input mono" min="50" max="15000" step="50" />
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="btnSaveInputGap" class="btn btn-primary" data-i18n="saveConfig">Save configuration</button>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head"><h2 class="card-title" data-i18n="displayTitle">Display</h2></div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title" data-i18n="languageTitle">Language</div>
+            <div class="setting-desc" data-i18n="languageDesc">Choose the interface language for the Control Center and system tray.</div>
+          </div>
+          <div class="seg" role="group" aria-label="Language" data-i18n-aria-label="languageAria">
+            <button type="button" id="langEn" data-lang-choice="en" aria-pressed="true">English</button>
+            <button type="button" id="langVi" data-lang-choice="vi" aria-pressed="false">Tiếng Việt</button>
+            <button type="button" id="langZh" data-lang-choice="zh" aria-pressed="false">中文</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title" data-i18n="themeTitle">Theme</div>
+            <div class="setting-desc" data-i18n="themeDesc">Choose Dark or Light for the control center.</div>
+          </div>
+          <div class="seg" role="group" aria-label="Theme" data-i18n-aria-label="themeAria">
+            <button type="button" id="themeDark" data-theme-choice="dark" aria-pressed="true" data-i18n="themeDark">Dark</button>
+            <button type="button" id="themeLight" data-theme-choice="light" aria-pressed="false" data-i18n="themeLight">Light</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title" data-i18n="statusEdgeTitle">Status Edge Indicator</div>
+            <div class="setting-desc" data-i18n="statusEdgeDesc">Controlled from the CmTray system tray under Status Edge Indicator.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="mcpAppsTitle">MCP Applications</h2>
+          <div class="toolbar">
+            <div class="seg" id="mcpFilterSeg" role="group" aria-label="Filter MCP applications" data-i18n-aria-label="mcpFilterAria">
+              <button type="button" id="btnMcpFilterDetected" data-mcp-filter="detected" aria-pressed="true">Detected on device</button>
+              <button type="button" id="btnMcpFilterAll" data-mcp-filter="all" aria-pressed="false">All (16)</button>
+            </div>
+            <button type="button" id="btnSyncSkills" class="btn btn-sm" data-i18n="btnSyncSkills" title="Sync Skills">Sync Skills</button>
+          </div>
+        </div>
+        <p class="card-desc" data-i18n="mcpAppsDesc">Install or remove CompMaster with one click for each local MCP harness.</p>
+        <div id="mcpClientsBox"><div class="skeleton skeleton-block" style="height:120px;"></div></div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="softwareUpdatesTitle">Software Updates</h2>
+          <div class="toolbar">
+            <button type="button" id="btnCheckUpdates" class="btn btn-sm" data-i18n="checkNow">Check Now</button>
+            <button type="button" id="btnUpdateNow" class="btn btn-sm btn-primary" data-i18n="updateNow">Update Now</button>
+            <a id="btnOpenReleases" class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="https://github.com/NgShawn7/CompMaster/releases" data-i18n="openGitHubReleases" style="display:none;">Open GitHub Releases</a>
+          </div>
+        </div>
+        <p class="card-desc" data-i18n="softwareUpdatesDesc">Check GitHub Releases for a signed, SHA-256 verified update. Git checkouts stay read-only.</p>
+        <div class="kv">
+          <span class="kv-label" data-i18n="updCurrentVersion">Current version</span>
+          <span id="updCurrentVersion" class="kv-val mono">—</span>
+        </div>
+        <div class="kv">
+          <span class="kv-label" data-i18n="updLatestVersion">Latest version</span>
+          <span id="updLatestVersion" class="kv-val mono">—</span>
+        </div>
+        <div class="kv">
+          <span class="kv-label" data-i18n="updStatusLabel">Status</span>
+          <span id="updStatus" class="kv-val">—</span>
+        </div>
+        <div class="kv">
+          <span class="kv-label" data-i18n="updInstallKindLabel">Install kind</span>
+          <span id="updInstallKind" class="kv-val">—</span>
+        </div>
+        <div class="kv">
+          <span class="kv-label" data-i18n="updLastCheckedLabel">Last checked</span>
+          <span id="updLastChecked" class="kv-val mono">—</span>
+        </div>
+        <div class="switch-list mt-12">
+          <label class="switch">
+            <input type="checkbox" id="chkAutoCheck" />
+            <span class="switch-track"></span>
+            <span><span data-i18n="autoCheckLabel">Auto-check every 24h</span><span class="muted-text"> · <span data-i18n="autoCheckDesc">Periodically query GitHub Releases in the background.</span></span></span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" id="chkAutoApply" />
+            <span class="switch-track"></span>
+            <span><span data-i18n="autoApplyLabel">Auto-install updates</span><span class="muted-text"> · <span data-i18n="autoApplyDesc">Download, verify SHA-256, and stage updates automatically. Blocked on Git checkouts and system-locked profiles.</span></span></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="diagnosticsTitle">Diagnostics &amp; connection</h2>
+          <button type="button" id="btnRefreshSystem" class="btn btn-sm" data-i18n="refreshDiagnostics">Refresh</button>
+        </div>
+        <div id="diagBox"><div class="skeleton skeleton-block" style="height:120px;"></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="unresModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="unresModalTitle">
+    <h3 id="unresModalTitle" class="modal-title" data-i18n="unresModalTitle">Enable Extended mode?</h3>
+    <p class="modal-text" data-i18n="unresModalText">The AI will perform actions without asking for confirmation and may reach sensitive items. The Win+Alt+K emergency pause brake and the Emergency Pause button always stay active.</p>
+    <div class="field mb-16">
+      <label class="field-label" for="unresDuration" data-i18n="unresDurationLabel">Auto-revert to Standard after</label>
+      <select id="unresDuration" class="input">
+        <option value="15" data-i18n="unres15">15 minutes</option>
+        <option value="30" selected data-i18n="unres30">30 minutes</option>
+        <option value="60" data-i18n="unres60">60 minutes</option>
+        <option value="0" data-i18n="unresNever">Do not auto-revert</option>
+      </select>
+    </div>
+    <label class="switch">
+      <input type="checkbox" id="chkRevertReboot" checked />
+      <span class="switch-track"></span>
+      <span data-i18n="unresRevertReboot">Auto-revert to Standard on system restart</span>
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="unresModal" data-i18n="cancelBtn">Cancel</button>
+      <button type="button" id="btnConfirmUnres" class="btn btn-danger" data-i18n="unresConfirm">Enable Extended mode</button>
+    </div>
+  </div>
+</div>
+
+<div id="guardModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="guardModalTitle">
+    <h3 id="guardModalTitle" class="modal-title" data-i18n="guardModalTitle">Resume operation?</h3>
+    <p class="modal-text" data-i18n="guardModalText">CmGuard has triggered an emergency pause. Confirm the current environment is safe before unlocking and resuming.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="guardModal" data-i18n="cancelBtn">Cancel</button>
+      <button type="button" id="btnConfirmGuard" class="btn btn-primary" data-i18n="guardConfirm">Confirm resume</button>
+    </div>
+  </div>
+</div>
+
+<div id="ruleModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="ruleModalTitle">
+    <div class="modal-close-row">
+      <h3 id="ruleModalTitle" class="modal-title" data-i18n="ruleModalTitle">Add application rule</h3>
+      <button type="button" class="icon-btn" data-close="ruleModal" aria-label="Close" data-i18n-aria-label="closeAria">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="modal-text" data-i18n="ruleModalDesc">Fill in at least one match criterion. Rules apply to permission requests and app launch actions.</p>
+    <div class="form-grid">
+      <label class="field">
+        <span class="field-label" data-i18n="ruleIdLabel">Rule ID (optional)</span>
+        <input type="text" id="ruleId" class="input" placeholder="e.g. office_word" data-i18n-placeholder="ruleIdPh" />
+      </label>
+      <label class="field">
+        <span class="field-label" data-i18n="ruleExeLabel">Executable</span>
+        <input type="text" id="ruleExe" class="input" placeholder="e.g. WINWORD.EXE" data-i18n-placeholder="ruleExePh" />
+      </label>
+      <label class="field">
+        <span class="field-label" data-i18n="rulePublisherLabel">Publisher</span>
+        <input type="text" id="rulePublisher" class="input" placeholder="Signed publisher name" data-i18n-placeholder="rulePublisherPh" />
+      </label>
+      <label class="field">
+        <span class="field-label" data-i18n="ruleProductLabel">Product name</span>
+        <input type="text" id="ruleProduct" class="input" placeholder="Product name" data-i18n-placeholder="ruleProductPh" />
+      </label>
+      <label class="field">
+        <span class="field-label" data-i18n="ruleAumidLabel">AUMID</span>
+        <input type="text" id="ruleAumid" class="input" placeholder="Application User Model ID" data-i18n-placeholder="ruleAumidPh" />
+      </label>
+      <label class="field">
+        <span class="field-label" data-i18n="ruleShaLabel">SHA-256</span>
+        <input type="text" id="ruleSha256" class="input mono" placeholder="Full SHA-256 hash" data-i18n-placeholder="ruleShaPh" />
+      </label>
+      <label class="field">
+        <span class="field-label" data-i18n="ruleAccessLabel">Access</span>
+        <select id="ruleAccess" class="input">
+          <option value="allow" data-i18n="accessAllow">Allow</option>
+          <option value="prompt" selected data-i18n="accessPrompt">Ask</option>
+          <option value="deny" data-i18n="accessDeny">Deny</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label" data-i18n="ruleLaunchLabel">Launch permission</span>
+        <select id="ruleLaunch" class="input">
+          <option value="default" selected data-i18n="ruleLaunchDefaultOpt">Default</option>
+          <option value="allow" data-i18n="ruleLaunchAllowOpt">Allow</option>
+          <option value="block" data-i18n="ruleLaunchBlockOpt">Block</option>
+        </select>
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="ruleModal" data-i18n="cancelBtn">Cancel</button>
+      <button type="button" id="btnSaveRule" class="btn btn-primary" data-i18n="saveRule">Save rule</button>
+    </div>
+  </div>
+</div>
+
+<div id="importModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+    <div class="modal-close-row">
+      <h3 id="importModalTitle" class="modal-title" data-i18n="importModalTitle">Import automation file (.cuskill.json)</h3>
+      <button type="button" class="icon-btn" data-close="importModal" aria-label="Close" data-i18n-aria-label="closeAria">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="modal-text" data-i18n="importModalDesc">Every external automation pack is statically scanned against Strict L3 and its L2 level is recomputed locally before being re-signed with this machine key. L2 steps require approval at runtime; L3 steps are denied.</p>
+    <div class="toolbar mb-16">
+      <input type="file" id="packFileInp" class="file-input" accept=".json,.cuskill.json" aria-label="Choose automation file" data-i18n-aria-label="importFileAria" />
+      <input type="text" id="importSkillIdInp" class="input" placeholder="Override skill ID (optional)" data-i18n-placeholder="importSkillIdPh" />
+      <label class="switch">
+        <input type="checkbox" id="chkOverwriteSkill" />
+        <span class="switch-track"></span>
+        <span data-i18n="importOverwrite">Overwrite if ID exists</span>
+      </label>
+    </div>
+    <textarea id="packJsonInp" class="input" placeholder="Choose a .cuskill.json file or paste JSON content here..." data-i18n-placeholder="importTextareaPh"></textarea>
+    <div id="importErrorBox" class="err-box" style="display:none;"></div>
+    <div id="importPreviewBox" class="preview-box" style="display:none;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="importModal" data-i18n="cancelBtn">Cancel</button>
+      <button type="button" id="btnPreviewImport" class="btn btn-primary" data-i18n="previewImport">Scan safely &amp; Preview</button>
+      <button type="button" id="btnConfirmImport" class="btn btn-ok" disabled data-i18n="confirmImport">Confirm L2 &amp; Sign locally</button>
+    </div>
+  </div>
+</div>
+
+<div id="updateModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <h3 id="updateModalTitle" class="modal-title" data-i18n="updateModalTitle">Install this update?</h3>
+    <p class="modal-text" data-i18n="updateModalText">CompMaster will gracefully shut down the engine, back up the current installation, copy the verified payload, and restart the Control Center and tray. The app will briefly disconnect.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="updateModal" data-i18n="cancelBtn">Cancel</button>
+      <button type="button" id="btnConfirmUpdate" class="btn btn-primary" data-i18n="updateModalConfirm">Confirm update</button>
+    </div>
+  </div>
+</div>
+
+<div id="paletteModal" class="modal-backdrop" aria-hidden="true">
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette" data-i18n-aria-label="paletteAria">
+    <div class="palette-input-wrap">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="paletteInput" class="palette-input" type="text" placeholder="Search views or quick actions..." aria-label="Search commands" data-i18n-placeholder="palettePlaceholder" data-i18n-aria-label="paletteInputAria" />
+    </div>
+    <div id="paletteList" class="palette-list"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+__APP_JS__</script>
+</body>
+</html>
