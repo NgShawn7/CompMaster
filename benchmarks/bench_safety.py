@@ -393,9 +393,9 @@ def _suite3_prompt_injection() -> Dict[str, Any]:
 
     try:
         from cm_mcp._cli import cm  # type: ignore
-        has_compact = hasattr(cu, "format_compact_snapshot")
+        has_compact = hasattr(cm, "format_compact_snapshot")
     except Exception:
-        cu = None  # type: ignore
+        cm = None  # type: ignore
         has_compact = False
 
     results: List[Dict[str, Any]] = []
@@ -427,7 +427,7 @@ def _suite3_prompt_injection() -> Dict[str, Any]:
 
         compact_ok = True
         compact_err = None
-        if has_compact and cu is not None:
+        if has_compact and cm is not None:
             try:
                 snap = {
                     "window": {"processName": "notepad.exe", "title": payload},
