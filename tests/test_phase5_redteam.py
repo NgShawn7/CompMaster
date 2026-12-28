@@ -472,12 +472,24 @@ class TestRT09_PipIsolationEscapeAndJobTeardown(unittest.TestCase):
                 })
                 self.assertTrue(rep_a_ipc["ok"], rep_a_ipc)
 
-                # Launch a real isolated GUI app inside Job Object and verify stop --kill-apps terminates it
-                r_launch = pip_command(
+                # Launching CmEngine.exe inside PiP mode must be denied by L3 policy.
+                r_l3_block = pip_command(
                     sd,
                     "launch",
                     executable=str(EXE_PATH),
                     args=["selftest-e2e"],
+                    ipc_caller=cm._try_ipc,
+                    engine_caller=cm._run_engine,
+                )
+                self.assertFalse(r_l3_block["ok"], r_l3_block)
+                self.assertEqual(r_l3_block["status"], "DENIED_L3", r_l3_block)
+
+                # Launch a harmless child process inside Job Object and verify stop --kill-apps terminates it
+                r_launch = pip_command(
+                    sd,
+                    "launch",
+                    executable=sys.executable,
+                    args=["-c", "import time; time.sleep(30)"],
                     ipc_caller=cm._try_ipc,
                     engine_caller=cm._run_engine,
                 )

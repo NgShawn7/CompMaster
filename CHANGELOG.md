@@ -2,7 +2,15 @@
 
 Release history for CompMaster. Full artifacts and notes are published on [GitHub Releases](https://github.com/NgShawn7/CompMaster/releases).
 
-## [Unreleased]
+## [v3.2.1](https://github.com/NgShawn7/CompMaster/releases/tag/v3.2.1) — 2026-12-28
+
+### Wave 1–4 Fixes & Hardening
+
+* **Vision fusion & auto-ROI fixes:** Aligned `fusion.py` interactive pattern checks with `UiaService.cs` (`invoke`/`value`/`toggle`/`select`/`expand`), stopped UIA containers (`Document`/`Pane`/`Table`/`List`/`Custom` etc.) from swallowing inner OCR in both containment and overlap checks, raised default `som=true` `uia_overlap_threshold` from `0.10` to `0.35`, and applied `_TEXT_TERMINAL_EXCLUSIONS` in `router.should_trigger_tier2()`.
+* **Action safety & input validation:** Blocked implicit mouse steps (`{"action":"click","x":...,"y":...}`) in `cm_batch(background_only=true)`; required valid integer `x`/`y` (rejecting booleans including `end_x`/`end_y`) in `cm_mouse` unless phrase-drag; fixed SendKeys `{^}`/`{%}`/`{+}` parsing order in `policy.py`.
+* **OCR words & engine reliability:** Added opt-in `IncludeOcrWords` / `--include-ocr-words` (zero JSON overhead when disabled, L3-redacted) for pixel-accurate `cm_mouse(drag, start_phrase, end_phrase)`; stopped `DaemonServer.cs` from forcing `DetectBoxes=true` on `vision_scan` and added `--no-boxes` to CLI fallback; replaced permanent Named Pipe circuit-breaker exit with a 15 s fail-closed cooldown/retry; synced `grid`/`table`/`text` probing into `UiaService` fallback walk.
+* **ODS formula & guard hardening:** Fixed `calc_helper.py` ODS formula conversion to preserve string literals, function names (e.g. `LOG10`), sheet refs, and `$` absolute refs, omit `office:value-type="string"`/`<text:p>` on formula cells, and decode `of:=` on read-back. Tightened `hooks/pre_tool_guard.py` to block `cm_mcp._cli`/`_daemon` private imports and protect `<cwd>/.cm_state/control_center.json` ports when `CM_STATE_DIR` differs.
+* **Tests & namespace cleanup:** Fixed `CM_STATE_DIR` leak in `tests/test_phase3_vision.py`, updated legacy imports across `benchmarks/` (including leftover `cu` refs in `bench_safety.py`), and fixed PiP redteam test `TestRT09` to assert `CmEngine.exe` launch is `DENIED_L3` while testing Job Object teardown with a safe child process.
 
 ### Security, Architecture & CI Hardening (Phases 1–5)
 

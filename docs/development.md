@@ -79,11 +79,11 @@ dotnet build engine/CompMaster.sln -c Release -t:Rebuild -p:IncludeTestBench=fal
 python scripts/package_plugin.py --target all --out-dir dist
 
 # Verify downloaded release archive integrity on Windows
-Get-FileHash .\compmaster-v3.2.0.zip -Algorithm SHA256
+Get-FileHash .\compmaster-v3.2.1.zip -Algorithm SHA256
 Select-String -Path .\SHA256SUMS.txt -Pattern 'compmaster.*\.zip$'
 ```
 
-Release artifacts are `compmaster-v3.2.0.zip` (Antigravity Plugin) and `compmaster-mcp-v3.2.0.zip` (Universal MCP for the 16 supported harnesses), published with `SHA256SUMS.txt` and `SHA256SUMS.txt.sig` (Ed25519). Automated lint/typecheck, builds, full Windows `unittest discover`, native selftests, and release zip packaging run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](../.github/workflows/windows-ci-release.yml). See [release.md](release.md) for the mandatory pre-tag release checklist.
+Release artifacts are `compmaster-v3.2.1.zip` (Antigravity Plugin) and `compmaster-mcp-v3.2.1.zip` (Universal MCP for the 16 supported harnesses), published with `SHA256SUMS.txt` and `SHA256SUMS.txt.sig` (Ed25519). Automated lint/typecheck, builds, full Windows `unittest discover`, native selftests, and release zip packaging run on GitHub Actions (`windows-latest`) via [`.github/workflows/windows-ci-release.yml`](../.github/workflows/windows-ci-release.yml). See [release.md](release.md) for the mandatory pre-tag release checklist.
 
 ## Notes & Troubleshooting
 
