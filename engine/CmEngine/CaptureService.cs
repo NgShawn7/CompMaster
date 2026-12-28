@@ -775,11 +775,13 @@ public static class CaptureService
             : new List<DetectedBoxDto>();
 
         List<OcrPhraseDto>? ocrPhrases = null;
-        bool needOcr = req.IncludeOcr || (!string.IsNullOrWhiteSpace(req.OutPath) && req.RedactL3Pixels);
+        List<OcrPhraseDto>? ocrWords = null;
+        bool needOcr = req.IncludeOcr || req.IncludeOcrWords || (!string.IsNullOrWhiteSpace(req.OutPath) && req.RedactL3Pixels);
         if (needOcr)
         {
             byte[] pngInRam = OcrWorkerService.EncodeBgraToPngBytes(bgra, imgW, imgH, 0, 0, imgW, imgH);
-            ocrPhrases = OcrWorkerService.RecognizePngBytes(pngInRam, winRect, out _, out _);
+            ocrPhrases = OcrWorkerService.RecognizePngBytes(pngInRam, winRect, out _, out _, out var rawWordDtos);
+            if (req.IncludeOcrWords) ocrWords = rawWordDtos;
         }
 
         int outW = imgW;
@@ -807,9 +809,16 @@ public static class CaptureService
                     ? p with { Text = "[REDACTED_L3_SENSITIVE_ELEMENT]" }
                     : p).ToList();
         }
+        if (ocrWords != null)
+        {
+            ocrWords = ocrWords.Select(w =>
+                PolicyGuard.IsL3SensitiveText(w.Text)
+                    ? w with { Text = "[REDACTED_L3_SENSITIVE_ELEMENT]" }
+                    : w).ToList();
+        }
 
         sw.Stop();
-        return new CaptureResultDto(true, "OK", winDto, backend, borderlessApplied, outW, outH, savedPath, winHash, boxes, Math.Round(sw.Elapsed.TotalMilliseconds, 2), null, ocrPhrases, clientTopOffset, wgcDiag);
+        return new CaptureResultDto(true, "OK", winDto, backend, borderlessApplied, outW, outH, savedPath, winHash, boxes, Math.Round(sw.Elapsed.TotalMilliseconds, 2), null, ocrPhrases, clientTopOffset, wgcDiag, ocrWords);
     }
 
     private static bool OcrTextMatchesClaimed(string claimed, string liveOcr)

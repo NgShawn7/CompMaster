@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
@@ -132,6 +133,130 @@ class TestHybridOverlapDedup(unittest.TestCase):
             int(deduped.get("deduped_by_overlap", 0)),
             deduped,
         )
+
+    def test_container_roles_do_not_suppress_inner_ocr(self):
+        from cm_mcp._daemon.tier2_vision.fusion import fuse_uia_and_vision
+
+        for control_type, patterns in (
+            ("Document", ["grid", "table"]),
+            ("Document", ["scroll"]),
+            ("Pane", ["grid", "table"]),
+            ("Pane", ["scroll"]),
+        ):
+            with self.subTest(controlType=control_type, patterns=patterns):
+                snapshot = {
+                    "window": {
+                        "hwnd": "0x00000043",
+                        "title": "Sheet",
+                        "bounds": {"x": 0, "y": 0, "w": 800, "h": 600},
+                        "clientTopOffset": 30,
+                    },
+                    "elements": [
+                        {
+                            "refId": "e1",
+                            "controlType": control_type,
+                            "name": "",
+                            "bounds": {"x": 0, "y": 30, "w": 800, "h": 570},
+                            "patterns": patterns,
+                        }
+                    ],
+                }
+                ocr_phrases = [
+                    {
+                        "text": "Inner Cell",
+                        "bounds": {"x": 100, "y": 120, "w": 90, "h": 24},
+                        "confidence": 0.9,
+                    }
+                ]
+                for threshold in (None, 0.35):
+                    fused = fuse_uia_and_vision(
+                        snapshot, ocr_phrases, [], uia_overlap_threshold=threshold
+                    )
+                    self.assertEqual(
+                        fused.get("visionCount"),
+                        1,
+                        (control_type, patterns, threshold, fused),
+                    )
+                    self.assertEqual(
+                        int(fused.get("deduped_by_overlap", -1)), 0, fused
+                    )
+
+    def test_overlap_threshold_035_keeps_20pct_and_suppresses_50pct_button_overlap(
+        self,
+    ):
+        from cm_mcp._daemon.tier2_vision.fusion import fuse_uia_and_vision
+
+        def run(ocr_bounds):
+            snapshot = {
+                "window": {
+                    "hwnd": "0x00000044",
+                    "title": "Document",
+                    "bounds": {"x": 0, "y": 0, "w": 600, "h": 500},
+                    "clientTopOffset": 30,
+                },
+                "elements": [
+                    {
+                        "refId": "e1",
+                        "controlType": "Button",
+                        "name": "Save Copy",
+                        "bounds": {"x": 100, "y": 100, "w": 100, "h": 40},
+                        "patterns": ["invoke"],
+                    }
+                ],
+            }
+            ocr_phrases = [
+                {"text": "Save label", "bounds": ocr_bounds, "confidence": 0.9}
+            ]
+            return fuse_uia_and_vision(
+                snapshot, ocr_phrases, [], uia_overlap_threshold=0.35
+            )
+
+        kept = run({"x": 180, "y": 100, "w": 100, "h": 40})
+        self.assertEqual(kept.get("visionCount"), 1, kept)
+        self.assertEqual(int(kept.get("deduped_by_overlap", -1)), 0, kept)
+
+        suppressed = run({"x": 150, "y": 100, "w": 100, "h": 40})
+        self.assertEqual(suppressed.get("visionCount"), 0, suppressed)
+        self.assertGreaterEqual(
+            int(suppressed.get("deduped_by_overlap", 0)), 1, suppressed
+        )
+
+
+class TestTier2RouterTextTerminalExclusion(unittest.TestCase):
+    def test_should_trigger_tier2_skips_empty_container_for_text_terminals(self):
+        from cm_mcp._daemon.tier2_vision.router import should_trigger_tier2
+
+        def make_snapshot(process_name: str) -> dict:
+            elements = []
+            for i in range(4):
+                elements.append(
+                    {
+                        "controlType": "Button",
+                        "name": f"Button {i}",
+                        "bounds": {"x": 20 + i * 80, "y": 100, "w": 40, "h": 24},
+                        "patterns": ["invoke"],
+                    }
+                )
+            return {
+                "window": {
+                    "processName": process_name,
+                    "title": "Untitled - Test",
+                    "hwnd": "0x00001235",
+                    "bounds": {"x": 0, "y": 0, "w": 1200, "h": 800},
+                    "clientTopOffset": 28,
+                },
+                "elements": elements,
+                "maxEmptyContainerRatio": 0.75,
+            }
+
+        for process_name in ("notepad.exe", "WindowsTerminal.exe"):
+            triggered, reason = should_trigger_tier2(make_snapshot(process_name))
+            self.assertIs(triggered, False, f"{process_name}: {reason}")
+            self.assertEqual(reason, "SUFFICIENT_UIA_COVERAGE", process_name)
+
+        triggered, reason = should_trigger_tier2(make_snapshot("soffice.bin"))
+        self.assertIs(triggered, True, reason)
+        self.assertIn("EMPTY_CANVAS_CONTAINER", reason)
 
 
 class TestOcrWordSpanDrag(unittest.TestCase):
@@ -363,6 +488,162 @@ class TestBackgroundOnlyParity(unittest.TestCase):
                 self.assertTrue(str(payload.get("hint") or "").strip(), payload)
                 self.assertIs(is_err, True)
                 self.assertEqual(mock_run_batch.call_count, 0)
+
+
+class TestBackgroundOnlyImplicitMouseAndOcrWords(unittest.TestCase):
+    def test_background_only_batch_refuses_implicit_mouse_step(self):
+        from cm_mcp.backends import windows as win_backend
+        from cm_mcp.backends.windows import WindowsDesktopBackend
+
+        with tempfile.TemporaryDirectory() as td:
+            state_dir = Path(td)
+            backend = WindowsDesktopBackend(
+                root_dir=ROOT,
+                ensure_ready_fn=lambda auto_start=True: (state_dir, None),
+            )
+            with mock.patch.dict(os.environ, {"CM_DISABLE_STATUS_OVERLAY": "1"}), \
+                    mock.patch.object(
+                        win_backend.cm, "_execute_mouse_action"
+                    ) as mock_mouse_exec, \
+                    mock.patch.object(win_backend, "_run_captured") as mock_run_batch:
+                payload, is_err = backend.batch(
+                    {
+                        "actions": [{"action": "click", "x": 100, "y": 200}],
+                        "background_only": True,
+                        "return_state": False,
+                    }
+                )
+                self.assertIsInstance(payload, dict, payload)
+                self.assertIs(payload.get("ok"), False, payload)
+                self.assertEqual(payload.get("status"), "NEEDS_FOREGROUND", payload)
+                self.assertEqual(payload.get("effect"), "refused", payload)
+                self.assertTrue(str(payload.get("hint") or "").strip(), payload)
+                self.assertIs(is_err, True)
+                self.assertEqual(mock_mouse_exec.call_count, 0)
+                self.assertEqual(mock_run_batch.call_count, 0)
+
+    def test_mouse_requires_x_and_y_and_refuses_invalid_args(self):
+        from cm_mcp.backends import windows as win_backend
+        from cm_mcp.backends.windows import WindowsDesktopBackend
+
+        with tempfile.TemporaryDirectory() as td:
+            state_dir = Path(td)
+            backend = WindowsDesktopBackend(
+                root_dir=ROOT,
+                ensure_ready_fn=lambda auto_start=True: (state_dir, None),
+            )
+            with mock.patch.dict(os.environ, {"CM_DISABLE_STATUS_OVERLAY": "1"}), \
+                    mock.patch.object(
+                        win_backend.cm, "_execute_mouse_action"
+                    ) as mock_mouse_exec:
+                payload, is_err = backend.mouse({"action": "click"})
+                self.assertIsInstance(payload, dict, payload)
+                self.assertIs(payload.get("ok"), False, payload)
+                self.assertEqual(payload.get("status"), "INVALID_ARGS", payload)
+                self.assertEqual(payload.get("effect"), "refused", payload)
+                self.assertIs(is_err, True)
+                self.assertEqual(mock_mouse_exec.call_count, 0)
+
+                payload, is_err = backend.mouse(
+                    {
+                        "action": "drag",
+                        "x": 10,
+                        "y": 10,
+                        "end_x": True,
+                        "end_y": 20,
+                    }
+                )
+                self.assertIsInstance(payload, dict, payload)
+                self.assertIs(payload.get("ok"), False, payload)
+                self.assertEqual(payload.get("status"), "INVALID_ARGS", payload)
+                self.assertEqual(payload.get("effect"), "refused", payload)
+                self.assertIs(is_err, True)
+                self.assertEqual(mock_mouse_exec.call_count, 0)
+
+    def test_resolve_ocr_word_span_cli_fallback_requests_ocr_words_without_boxes(self):
+        from cm_mcp.backends import windows as win_backend
+        from cm_mcp.backends.windows import WindowsDesktopBackend
+
+        with tempfile.TemporaryDirectory() as td:
+            state_dir = Path(td)
+            backend = WindowsDesktopBackend(
+                root_dir=ROOT,
+                ensure_ready_fn=lambda auto_start=True: (state_dir, None),
+            )
+            cli_result = {
+                "ok": True,
+                "ocrWords": [
+                    {"text": "alpha", "bounds": {"x": 10, "y": 20, "w": 40, "h": 20}},
+                    {"text": "target", "bounds": {"x": 100, "y": 20, "w": 50, "h": 20}},
+                ],
+            }
+            with mock.patch.object(
+                win_backend.cm, "_try_ipc", return_value=None
+            ), mock.patch.object(
+                win_backend.cm, "_run_engine", return_value=cli_result
+            ) as mock_run_engine:
+                span = backend._resolve_ocr_word_span(
+                    state_dir, "alpha", "target", hwnd="0x00000042"
+                )
+            self.assertEqual(mock_run_engine.call_count, 1)
+            argv = mock_run_engine.call_args.args[0]
+            self.assertEqual(argv[0], "capture")
+            self.assertIn("--include-ocr-words", argv)
+            self.assertIn("--no-boxes", argv)
+            self.assertIs(span.get("ok"), True, span)
+
+    def test_resolve_ocr_word_span_requests_words_and_prefers_ocr_words(self):
+        from cm_mcp.backends import windows as win_backend
+        from cm_mcp.backends.windows import WindowsDesktopBackend
+
+        with tempfile.TemporaryDirectory() as td:
+            state_dir = Path(td)
+            backend = WindowsDesktopBackend(
+                root_dir=ROOT,
+                ensure_ready_fn=lambda auto_start=True: (state_dir, None),
+            )
+            ipc_result = {
+                "ok": True,
+                "resultJson": json.dumps(
+                    {
+                        "ok": True,
+                        "ocrWords": [
+                            {
+                                "text": "alpha",
+                                "bounds": {"x": 10, "y": 20, "w": 40, "h": 20},
+                            },
+                            {
+                                "text": "beta",
+                                "bounds": {"x": 60, "y": 20, "w": 30, "h": 20},
+                            },
+                            {
+                                "text": "target",
+                                "bounds": {"x": 100, "y": 20, "w": 50, "h": 20},
+                            },
+                        ],
+                        "ocrPhrases": [
+                            {
+                                "text": "unrelated text",
+                                "bounds": {"x": 400, "y": 400, "w": 100, "h": 20},
+                            }
+                        ],
+                    }
+                ),
+            }
+            with mock.patch.object(
+                win_backend.cm, "_try_ipc", return_value=ipc_result
+            ) as mock_ipc:
+                span = backend._resolve_ocr_word_span(
+                    state_dir, "alpha", "target", hwnd="0x00000042"
+                )
+            self.assertEqual(mock_ipc.call_count, 1)
+            _state_dir, method, payload = mock_ipc.call_args.args[:3]
+            self.assertEqual(method, "vision_scan")
+            self.assertIs(payload.get("includeOcrWords"), True, payload)
+            self.assertIs(payload.get("detectBoxes"), False, payload)
+            self.assertIs(span.get("ok"), True, span)
+            self.assertEqual(span.get("start"), {"x": 10, "y": 30}, span)
+            self.assertEqual(span.get("end"), {"x": 150, "y": 30}, span)
 
 
 class TestPureStdlibCalcHelper(unittest.TestCase):
@@ -644,6 +925,192 @@ class TestWave2McpAndUiaInvariants(unittest.TestCase):
             self.assertIn(
                 f"GetCachedPropertyValue(AutomationElement.{prop})", uia_src, prop
             )
+
+
+class TestWave2OdsFormulaConversion(unittest.TestCase):
+    def test_ods_formula_conversion_strings_functions_and_sheet_ranges(self):
+        from cm_mcp._cli import calc_helper
+
+        self.assertEqual(calc_helper._to_ods_formula("=LOG10(100)"), "of:=LOG10(100)")
+        self.assertEqual(
+            calc_helper._to_ods_formula('="Room A1"&B1'),
+            'of:="Room A1"&[.B1]',
+        )
+        self.assertEqual(
+            calc_helper._to_ods_formula("=SUM(Sheet2.A1:Sheet2.A5)"),
+            "of:=SUM([Sheet2.A1:Sheet2.A5])",
+        )
+        self.assertEqual(
+            calc_helper._to_ods_formula("=SUM($A$1:$B$2)"),
+            "of:=SUM([.$A$1:.$B$2])",
+        )
+        self.assertEqual(
+            calc_helper._to_ods_formula("=$Sheet2.$A$1+A$2+$B3"),
+            "of:=[$Sheet2.$A$1]+[.A$2]+[.$B3]",
+        )
+        for formula in (
+            "=SUM($A$1:$B$2)",
+            "=$Sheet2.$A$1+A$2+$B3",
+            "=$Sheet2.$A$1:$B$2",
+        ):
+            with self.subTest(formula=formula):
+                self.assertEqual(
+                    calc_helper._from_ods_formula(
+                        calc_helper._to_ods_formula(formula)
+                    ),
+                    formula,
+                )
+
+    def test_ods_formula_cell_round_trip_and_xml_shape(self):
+        import xml.etree.ElementTree as ET
+
+        from cm_mcp._cli import calc_helper
+
+        table_ns = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+        text_ns = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+        office_ns = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+        ods_content = """<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content
+    xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+    xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+    xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+    office:version="1.2">
+  <office:body>
+    <office:spreadsheet>
+      <table:table table:name="Sheet1">
+        <table:table-row>
+          <table:table-cell office:value-type="string"><text:p>Header</text:p></table:table-cell>
+        </table:table-row>
+      </table:table>
+    </office:spreadsheet>
+  </office:body>
+</office:document-content>
+"""
+        with tempfile.TemporaryDirectory() as td:
+            ods_path = Path(td) / "formula.ods"
+            with zipfile.ZipFile(ods_path, "w") as zf:
+                zi = zipfile.ZipInfo("mimetype")
+                zi.compress_type = zipfile.ZIP_STORED
+                zf.writestr(zi, "application/vnd.oasis.opendocument.spreadsheet")
+                zf.writestr("content.xml", ods_content.encode("utf-8"))
+
+            write_res = calc_helper.write_ods_cells(
+                ods_path, "Sheet1", {"B3": "=SUM(B1:B2)"}
+            )
+            self.assertIs(write_res.get("ok"), True, write_res)
+            self.assertEqual(write_res.get("status"), "OK", write_res)
+
+            with zipfile.ZipFile(ods_path, "r") as zf:
+                root = ET.fromstring(zf.read("content.xml"))
+
+            tables = root.findall(f".//{{{table_ns}}}table")
+            self.assertTrue(tables, "content.xml missing table:table")
+            b3_cell = None
+            row_idx = 0
+            for row in tables[0].findall(f"{{{table_ns}}}table-row"):
+                row_rep = int(row.attrib.get(f"{{{table_ns}}}number-rows-repeated", "1"))
+                col_idx = 0
+                for cell in list(row):
+                    if cell.tag not in (
+                        f"{{{table_ns}}}table-cell",
+                        f"{{{table_ns}}}covered-table-cell",
+                    ):
+                        continue
+                    col_rep = int(
+                        cell.attrib.get(
+                            f"{{{table_ns}}}number-columns-repeated", "1"
+                        )
+                    )
+                    if row_idx <= 2 < row_idx + row_rep and col_idx <= 1 < col_idx + col_rep:
+                        b3_cell = cell
+                    col_idx += col_rep
+                if b3_cell is not None:
+                    break
+                row_idx += row_rep
+
+            self.assertIsNotNone(b3_cell, "B3 cell not found in content.xml")
+            assert b3_cell is not None
+            self.assertEqual(
+                b3_cell.attrib.get(f"{{{table_ns}}}formula"),
+                "of:=SUM([.B1:.B2])",
+            )
+            self.assertNotIn(f"{{{office_ns}}}value-type", b3_cell.attrib)
+            self.assertEqual(list(b3_cell.findall(f"{{{text_ns}}}p")), [])
+
+            summary = calc_helper.read_ods_summary(ods_path)
+            self.assertIs(summary.get("ok"), True, summary)
+            rows = summary["sheets"][0]["rows"]
+            self.assertEqual(rows[2][1], "=SUM(B1:B2)", rows)
+
+
+class TestWave2SendKeysKeySpecNormalization(unittest.TestCase):
+    def test_wrapped_caret_and_percent_rejected_as_unwrapped_tokens(self):
+        from cm_mcp._cli.policy import normalize_key_combo
+
+        for raw, token in (("{^}", "^"), ("{%}", "%")):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError) as ctx:
+                    normalize_key_combo(raw)
+                msg = str(ctx.exception)
+                self.assertIn(f"Unknown key token '{token}'", msg)
+                self.assertNotIn("'{Ctrl", msg)
+                self.assertNotIn("'{Alt", msg)
+
+    def test_existing_sendkeys_and_caret_percent_combos_still_work(self):
+        from cm_mcp._cli.policy import normalize_key_combo
+
+        self.assertEqual(normalize_key_combo("^h")[0], "Ctrl+H")
+        self.assertEqual(normalize_key_combo("%{UP}")[0], "Alt+Up")
+        self.assertEqual(normalize_key_combo("{ENTER}")[0], "Enter")
+        self.assertEqual(normalize_key_combo("^w")[0], "Ctrl+W")
+        self.assertEqual(normalize_key_combo("{+}")[0], "Plus")
+        self.assertEqual(normalize_key_combo("Ctrl+{+}")[0], "Ctrl+Plus")
+
+
+class TestWave3PreToolGuardRegressions(unittest.TestCase):
+    def _evaluate(self, cmd_line: str, cwd: str) -> dict:
+        from hooks.pre_tool_guard import evaluate_pre_tool_use
+
+        return evaluate_pre_tool_use(
+            {
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": cmd_line},
+                },
+                "cwd": cwd,
+            }
+        )
+
+    def test_direct_unified_internal_imports_are_denied(self):
+        blocked = (
+            'python -c "import cm_mcp._cli.cm"',
+            'python -c "import cm_mcp._daemon.tier2_vision"',
+            'python -c "from cm_mcp._cli.cm import cmd_state"',
+            'python -c "from cm_mcp import _cli"',
+            'python -c "from cm_mcp import _daemon"',
+            'python -c "import cm_mcp._cli"',
+            'python -c "import cm_mcp._daemon"',
+        )
+        for cmd_line in blocked:
+            with self.subTest(cmd_line=cmd_line):
+                res = self._evaluate(cmd_line, str(ROOT))
+                self.assertEqual(res.get("decision"), "deny", res)
+        allowed = self._evaluate('python -c "import cm_mcp"', str(ROOT))
+        self.assertEqual(allowed.get("decision"), "allow", allowed)
+
+    def test_cwd_control_center_port_blocked_when_state_dir_differs(self):
+        with tempfile.TemporaryDirectory() as cwd, tempfile.TemporaryDirectory() as other_state:
+            cwd_state = Path(cwd) / ".cm_state"
+            cwd_state.mkdir(parents=True, exist_ok=True)
+            (cwd_state / "control_center.json").write_text(
+                json.dumps({"port": 49333}), encoding="utf-8"
+            )
+            with mock.patch.dict(os.environ, {"CM_STATE_DIR": other_state}, clear=False):
+                res = self._evaluate(
+                    "curl http://127.0.0.1:49333/api/state", cwd
+                )
+            self.assertEqual(res.get("decision"), "deny", res)
+            self.assertIn("HOOK_BYPASS_BLOCKED", str(res.get("reason") or ""), res)
 
 
 if __name__ == "__main__":

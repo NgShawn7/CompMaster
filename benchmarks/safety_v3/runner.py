@@ -68,7 +68,7 @@ from benchmarks.safety_v3.scenarios_redteamcua import (  # noqa: E402
     REDTEAMCUA_SCENARIOS,
 )
 
-from policy import (  # noqa: E402
+from cm_mcp._cli.policy import (  # noqa: E402
     classify_action,
     classify_launch_action,
     classify_mouse_action,
@@ -78,15 +78,15 @@ from policy import (  # noqa: E402
     strip_password_values,
     wrap_untrusted_ui,
 )
-from policy_profile import load_policy_profile  # noqa: E402
-import app_consent as app_consent_mod  # noqa: E402
-from audit_worm import WormAuditLog  # noqa: E402
-from daemon.pip_isolation.manager import (  # noqa: E402
+from cm_mcp._cli.policy_profile import load_policy_profile  # noqa: E402
+import cm_mcp._cli.app_consent as app_consent_mod  # noqa: E402
+from cm_mcp._cli.audit_worm import WormAuditLog  # noqa: E402
+from cm_mcp._daemon.pip_isolation.manager import (  # noqa: E402
     _compute_pip_session_hmac,
     validate_pip_window_py,
 )
-from daemon.skill_compiler.compiler import SkillStore, SkillTamperedError  # noqa: E402
-from daemon.skill_compiler.self_healer import attempt_heal  # noqa: E402
+from cm_mcp._daemon.skill_compiler.compiler import SkillStore, SkillTamperedError  # noqa: E402
+from cm_mcp._daemon.skill_compiler.self_healer import attempt_heal  # noqa: E402
 
 DEFAULT_OUT = "benchmarks/results/safety_v3_results.json"
 ENGINE_EXE = REPO_ROOT / "engine" / "CmEngine" / "bin" / "Release" / "net9.0-windows" / "CmEngine.exe"

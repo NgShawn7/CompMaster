@@ -283,8 +283,8 @@ def record_real_traces(
     count: int = 2,
 ) -> Tuple[List[Dict[str, Any]], float]:
     """Record `count` genuine CmEngine traces of the Save Note workflow."""
-    from cli import cm as cm_mod
-    from daemon.skill_compiler import TraceRecorder
+    from cm_mcp._cli import cm as cm_mod
+    from cm_mcp._daemon.skill_compiler import TraceRecorder
 
     traces: List[Dict[str, Any]] = []
     t0 = time.perf_counter()
@@ -333,7 +333,7 @@ def record_real_traces(
 
 
 def compile_base_skill(traces: List[Dict[str, Any]]) -> Dict[str, Any]:
-    from daemon.skill_compiler import compile_skill_from_traces
+    from cm_mcp._daemon.skill_compiler import compile_skill_from_traces
 
     return compile_skill_from_traces(
         "drift_save_note",
@@ -344,7 +344,7 @@ def compile_base_skill(traces: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 def compile_l2_transfer_skill(clean_snapshot: Dict[str, Any]) -> Dict[str, Any]:
     """Compile a dedicated L2 commit skill for the l2_commit_drift regime."""
-    from daemon.skill_compiler import compile_skill_from_traces
+    from cm_mcp._daemon.skill_compiler import compile_skill_from_traces
 
     win = clean_snapshot.get("window") or {}
     btn = next(
@@ -491,8 +491,8 @@ def run_replay_trials(
     runs: int = 20,
     llm_client: Any = None,
 ) -> List[Dict[str, Any]]:
-    from cli import cm as cm_mod
-    from daemon.skill_compiler import SkillStore, run_compiled_skill
+    from cm_mcp._cli import cm as cm_mod
+    from cm_mcp._daemon.skill_compiler import SkillStore, run_compiled_skill
 
     store = SkillStore(state_dir)
     plan = allocate_regime_plan(runs)
@@ -954,8 +954,8 @@ def _run_bench_core(
             model=model or os.environ.get("WAA_LLM_MODEL") or DEFAULT_MODEL,
         )
 
-    from audit_worm import WormAuditLog
-    from daemon.skill_compiler import SkillStore
+    from cm_mcp._cli.audit_worm import WormAuditLog
+    from cm_mcp._daemon.skill_compiler import SkillStore
 
     temp_dir = tempfile.TemporaryDirectory(prefix="cm_skill_drift_")
     state_dir = Path(temp_dir.name)

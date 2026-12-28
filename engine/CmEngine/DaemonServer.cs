@@ -33,6 +33,7 @@ internal static class DaemonServer
     private const int PipeMaxBackoffMs = 2000;
     private const int PipeMaxConsecutiveFailures = 20;
     private const int PipeFailureLogIntervalMs = 5000;
+    private const int PipeCircuitCooldownMs = 15_000;
     private static string s_lastAuditHash = new('0', 64);
     private static bool s_supervisedByGuard;
     private static CancellationTokenSource? s_shutdownCts;
@@ -440,7 +441,7 @@ internal static class DaemonServer
                         ? new CaptureRequest()
                         : (JsonSerializer.Deserialize<CaptureRequest>(env.PayloadJson, JsonOpts) ?? new CaptureRequest());
                     var reqWithState = env.Command == "vision_scan"
-                        ? req with { StateDir = stateDir, IncludeOcr = true, DetectBoxes = true }
+                        ? req with { StateDir = stateDir, IncludeOcr = true }
                         : req with { StateDir = stateDir };
                     var capWinEl = UiaService.ResolveWindow(reqWithState.Hwnd, reqWithState.App);
                     if (capWinEl != null)
@@ -669,8 +670,10 @@ internal static class DaemonServer
                 {
                     Console.Error.WriteLine(
                         $"[ERROR] DAEMON_PIPE_CIRCUIT_OPEN: {consecutiveFailures} consecutive failures; " +
-                        $"stopping named-pipe listener. last={kind}: {detail}");
-                    return false;
+                        $"cooling down {PipeCircuitCooldownMs}ms before retrying. last={kind}: {detail}");
+                    consecutiveFailures = 0;
+                    nextBackoffMs = PipeInitialBackoffMs;
+                    return !token.WaitHandle.WaitOne(PipeCircuitCooldownMs);
                 }
                 long nowMs = Environment.TickCount64;
                 if (consecutiveFailures == 1 || nowMs - lastFailureLogTickMs >= PipeFailureLogIntervalMs)

@@ -55,30 +55,34 @@ class _SelftestHarness:
         self.prev_state_dir = os.environ.get("CM_STATE_DIR")
 
     def start(self) -> "_SelftestHarness":
-        os.environ["CM_STATE_DIR"] = str(self.state_dir)
-        self.daemon_proc = subprocess.Popen(
-            [str(EXE_PATH), "daemon", "--state-dir", str(self.state_dir)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        ready_d = self.daemon_proc.stdout.readline().strip()
-        info_d = json.loads(ready_d)
-        assert info_d.get("status") == "DAEMON_READY", f"Daemon failed: {ready_d}"
+        try:
+            os.environ["CM_STATE_DIR"] = str(self.state_dir)
+            self.daemon_proc = subprocess.Popen(
+                [str(EXE_PATH), "daemon", "--state-dir", str(self.state_dir)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            ready_d = self.daemon_proc.stdout.readline().strip()
+            info_d = json.loads(ready_d)
+            assert info_d.get("status") == "DAEMON_READY", f"Daemon failed: {ready_d}"
 
-        self.win_proc = subprocess.Popen(
-            [str(EXE_PATH), "selftest-e2e"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        ready_w = self.win_proc.stdout.readline().strip()
-        info_w = json.loads(ready_w)
-        assert info_w.get("ready"), f"selftest-e2e failed: {ready_w}"
-        self.hwnd = info_w["hwnd"]
-        self.pid = int(info_w["pid"])
-        return self
+            self.win_proc = subprocess.Popen(
+                [str(EXE_PATH), "selftest-e2e"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            ready_w = self.win_proc.stdout.readline().strip()
+            info_w = json.loads(ready_w)
+            assert info_w.get("ready"), f"selftest-e2e failed: {ready_w}"
+            self.hwnd = info_w["hwnd"]
+            self.pid = int(info_w["pid"])
+            return self
+        except Exception:
+            self.stop()
+            raise
 
     def stop(self) -> None:
         if self.win_proc is not None:

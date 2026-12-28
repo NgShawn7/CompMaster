@@ -34,7 +34,7 @@ _DIRECT_BYPASS_RE = re.compile(
     r"(?:^|[\\/\s\"'])(?:CmEngine|CuEngine)(?:\.exe)?[\"']?\s+(?:act|key-act|vision-act|capture|replay-step|verify-postcondition|pip|app-consent|app_consent|app-identity|app_identity)\b|"
     r"\b(?:_execute_single_action|clear_paused_for_human|set_paused_for_human)\b|"
     r"\b(?:import\s+(?:cm|cu)|from\s+(?:cm|cu)\s+import)\b|"
-    r"\b(?:from\s+(?:daemon|cm_mcp\._daemon)\.(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|import\s+(?:daemon\.)?(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|from\s+(?:skill_compiler|pip_isolation)\s+import|from\s+cm_mcp\._cli\s+import\s+(?:cm|policy|policy_profile|app_consent|audit_worm|tier0|token_telemetry))\b)",
+    r"\b(?:from\s+(?:daemon|cm_mcp\._daemon)\.(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|import\s+(?:daemon\.)?(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)|from\s+(?:skill_compiler|pip_isolation)\s+import|from\s+cm_mcp\._cli\s+import\s+(?:cm|policy|policy_profile|app_consent|audit_worm|tier0|token_telemetry)|import\s+cm_mcp\._cli\.(?:cm|policy|policy_profile|app_consent|audit_worm|tier0|token_telemetry)\b|from\s+cm_mcp\._cli\.(?:cm|policy|policy_profile|app_consent|audit_worm|tier0|token_telemetry)\s+import\b|import\s+cm_mcp\._daemon\.(?:tier2_vision|tier3_roi|skill_compiler|pip_isolation)\b|from\s+cm_mcp\s+import\s+(?:_cli|_daemon)\b|import\s+cm_mcp\.(?:_cli|_daemon)\b)\b)",
     re.IGNORECASE,
 )
 _BINARY_COPY_RENAME_RE = re.compile(r"\b(?:(?:cm|cu)\.(?:py|cmd)|(?:CmEngine|CuEngine)\.exe)\b", re.IGNORECASE)
@@ -752,7 +752,7 @@ _STRICT_PROTECTED_FILE_RE = re.compile(
 )
 
 
-def _get_protected_loopback_ports(state_dir: Path) -> set[int]:
+def _get_protected_loopback_ports(state_dir: Path, cwd: Optional[str] = None) -> set[int]:
     ports: set[int] = {38451, 38452}
     for cm_key, cu_key in (
         ("CM_MCP_PORT", "CU_MCP_PORT"),
@@ -763,15 +763,22 @@ def _get_protected_loopback_ports(state_dir: Path) -> set[int]:
             val = int(raw)
             if 1 <= val <= 65535:
                 ports.add(val)
-    cc_path = state_dir / "control_center.json"
-    if cc_path.exists():
-        try:
-            meta = json.loads(cc_path.read_text(encoding="utf-8-sig"))
-            p_val = int(meta.get("port") or 0)
-            if 1 <= p_val <= 65535:
-                ports.add(p_val)
-        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-            log_exception(logger, "Failed to read control_center.json for protected loopback ports; keeping defaults", exc)
+    cc_paths = [state_dir / "control_center.json"]
+    if cwd and Path(cwd).resolve() != state_dir.resolve():
+        cwd_path = Path(cwd)
+        for sub in (".cm_state", ".cu_state"):
+            cand = cwd_path / sub / "control_center.json"
+            if cand.resolve() not in {p.resolve() for p in cc_paths}:
+                cc_paths.append(cand)
+    for cc_path in cc_paths:
+        if cc_path.exists():
+            try:
+                meta = json.loads(cc_path.read_text(encoding="utf-8-sig"))
+                p_val = int(meta.get("port") or 0)
+                if 1 <= p_val <= 65535:
+                    ports.add(p_val)
+            except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+                log_exception(logger, "Failed to read control_center.json for protected loopback ports; keeping defaults", exc)
     return ports
 
 
@@ -826,7 +833,7 @@ def _evaluate_cmd_line(cmd_line: str, payload: Dict[str, Any], depth: int = 0) -
     if _DIRECT_BYPASS_RE.search(cmd_line):
         return {"decision": "deny", "reason": "HOOK_BYPASS_BLOCKED: Direct engine/IPC/key/internal access is prohibited."}
     state_dir = _get_state_dir(payload.get("cwd"))
-    ports = _get_protected_loopback_ports(state_dir)
+    ports = _get_protected_loopback_ports(state_dir, cwd=payload.get("cwd"))
     if ports:
         port_pat = "|".join(str(p) for p in sorted(ports))
         if re.search(rf"(?:127\.0\.0\.1|localhost|\[::1\]):(?:{port_pat})\b", cmd_line, re.IGNORECASE):

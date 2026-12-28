@@ -218,7 +218,7 @@ def _parse_ods_cell(cell: ET.Element) -> Any:
         return text
     formula = cell.attrib.get(_A_TABLE_FORMULA)
     if formula:
-        return formula
+        return _from_ods_formula(formula)
     string_val = cell.attrib.get(_A_STRING_VALUE)
     if string_val is not None:
         return string_val
@@ -622,21 +622,79 @@ def _ensure_ods_cell(row_el: ET.Element, target_col_0: int) -> ET.Element:
     return cell
 
 
+_STRING_LIT_RE = re.compile(r'"(?:""|[^"])*"')
+_CELL_ATOM = r"\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}"
+_SHEET_ATOM = r"\$?[A-Za-z_][A-Za-z0-9_]*"
+_ODS_RANGE_RE = re.compile(
+    rf"(?<![.\[A-Za-z0-9_:$])({_CELL_ATOM}):({_CELL_ATOM})(?![\].A-Za-z0-9_($])"
+)
+_ODS_SHEET_RANGE_RE = re.compile(
+    rf"(?<![\[A-Za-z0-9_:$])({_SHEET_ATOM})\.({_CELL_ATOM}):(?:({_SHEET_ATOM})\.)?({_CELL_ATOM})(?![\].A-Za-z0-9_($])"
+)
+_ODS_SHEET_CELL_RE = re.compile(
+    rf"(?<![\[A-Za-z0-9_:$])({_SHEET_ATOM})\.({_CELL_ATOM})(?![\].A-Za-z0-9_:($])"
+)
+_ODS_CELL_RE = re.compile(
+    rf"(?<![.\[A-Za-z0-9_:$])({_CELL_ATOM})(?![\].A-Za-z0-9_:($])"
+)
+
+
+def _convert_formula_chunk(chunk: str) -> str:
+    chunk = _ODS_SHEET_RANGE_RE.sub(
+        lambda m: f"[{m.group(1)}.{m.group(2)}:{m.group(3) or ''}.{m.group(4)}]",
+        chunk,
+    )
+    chunk = _ODS_RANGE_RE.sub(lambda m: f"[.{m.group(1)}:.{m.group(2)}]", chunk)
+    chunk = _ODS_SHEET_CELL_RE.sub(lambda m: f"[{m.group(1)}.{m.group(2)}]", chunk)
+    chunk = _ODS_CELL_RE.sub(lambda m: f"[.{m.group(1)}]", chunk)
+    return chunk
+
+
 def _to_ods_formula(formula: str) -> str:
     expr = formula[1:] if formula.startswith("=") else formula
-    # Convert A1:B2 ranges first.
-    expr = re.sub(
-        r"\b([A-Za-z]{1,3}[0-9]{1,7}):([A-Za-z]{1,3}[0-9]{1,7})\b",
-        lambda m: f"[.{m.group(1)}:.{m.group(2)}]",
-        expr,
+    out: List[str] = []
+    pos = 0
+    for m in _STRING_LIT_RE.finditer(expr):
+        if m.start() > pos:
+            out.append(_convert_formula_chunk(expr[pos : m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    if pos < len(expr):
+        out.append(_convert_formula_chunk(expr[pos:]))
+    return "of:=" + "".join(out)
+
+
+def _strip_ods_brackets(chunk: str) -> str:
+    chunk = re.sub(
+        rf"\[\.({_CELL_ATOM}):\.({_CELL_ATOM})\]",
+        r"\1:\2",
+        chunk,
     )
-    # Then convert standalone cell refs not already inside an ODS reference.
-    expr = re.sub(
-        r"(?<![.\[A-Za-z0-9_:])([A-Za-z]{1,3}[0-9]{1,7})(?![\].A-Za-z0-9_])",
-        lambda m: f"[.{m.group(1)}]",
-        expr,
+    chunk = re.sub(rf"\[\.({_CELL_ATOM})\]", r"\1", chunk)
+    chunk = re.sub(
+        rf"\[({_SHEET_ATOM}\.{_CELL_ATOM}(?::(?:{_SHEET_ATOM})?\.{_CELL_ATOM})?)\]",
+        lambda m: m.group(1).replace(":.", ":"),
+        chunk,
     )
-    return "of:=" + expr
+    return chunk
+
+
+def _from_ods_formula(raw: str) -> str:
+    text = str(raw or "").strip()
+    if text.lower().startswith("of:="):
+        text = text[3:]
+    elif text.lower().startswith("oooc:="):
+        text = text[5:]
+    out: List[str] = []
+    pos = 0
+    for m in _STRING_LIT_RE.finditer(text):
+        if m.start() > pos:
+            out.append(_strip_ods_brackets(text[pos : m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    if pos < len(text):
+        out.append(_strip_ods_brackets(text[pos:]))
+    return "".join(out)
 
 
 def _set_ods_cell_value(cell: ET.Element, value: Any) -> None:
@@ -668,9 +726,10 @@ def _set_ods_cell_value(cell: ET.Element, value: Any) -> None:
         p.text = text
         return
     text = str(value)
-    cell.attrib[_A_VALUE_TYPE] = "string"
     if text.startswith("=") and len(text) > 1:
         cell.attrib[_A_TABLE_FORMULA] = _to_ods_formula(text)
+        return
+    cell.attrib[_A_VALUE_TYPE] = "string"
     p = ET.SubElement(cell, _TAG_P)
     p.text = text
 

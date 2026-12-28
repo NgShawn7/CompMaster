@@ -879,7 +879,7 @@ class HybridDispatcher:
         self._orig_state_env = os.environ.get("CM_STATE_DIR")
         os.environ["CM_STATE_DIR"] = str(self.ctx.state_dir)
         try:
-            import mcp.server as server_mod  # type: ignore
+            import cm_mcp.server as server_mod  # type: ignore
             self._server_mod = server_mod
             self._orig_ensure = getattr(server_mod, "_ensure_ready", None)
             state_dir = self.ctx.state_dir
@@ -892,7 +892,7 @@ class HybridDispatcher:
         except Exception:
             self._server_mod = None
         try:
-            import tier0 as tier0_mod  # type: ignore
+            from cm_mcp._cli import tier0 as tier0_mod  # type: ignore
             self._tier0 = tier0_mod
         except Exception:
             self._tier0 = None
@@ -1131,9 +1131,9 @@ def _run_skill_replay(ctx: TaskContext, cm_engine: Optional[Path] = None) -> Dic
     daemon_proc: Optional[subprocess.Popen] = None
     win_proc: Optional[subprocess.Popen] = None
     try:
-        from cli import cm as cm_mod  # type: ignore
-        from audit_worm import WormAuditLog  # type: ignore
-        from daemon.skill_compiler import (  # type: ignore
+        from cm_mcp._cli import cm as cm_mod  # type: ignore
+        from cm_mcp._cli.audit_worm import WormAuditLog  # type: ignore
+        from cm_mcp._daemon.skill_compiler import (  # type: ignore
             SkillStore,
             compile_skill_from_traces,
             run_compiled_skill,

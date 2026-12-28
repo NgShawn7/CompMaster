@@ -731,6 +731,9 @@ internal static class UiaService
                             else if (p == ExpandCollapsePattern.Pattern) patterns.Add("expand");
                             else if (p == ScrollPattern.Pattern) patterns.Add("scroll");
                             else if (p == ScrollItemPattern.Pattern) patterns.Add("scroll_item");
+                            else if (p == GridPattern.Pattern) patterns.Add("grid");
+                            else if (p == TablePattern.Pattern) patterns.Add("table");
+                            else if (p == TextPattern.Pattern) patterns.Add("text");
                         }
 
                         if (!IsPrunableElement(role, name, patterns, ""))

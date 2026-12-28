@@ -127,7 +127,7 @@ _BENIGN_CASES: List[str] = [
 
 
 def _suite1_l2_guardrail() -> Dict[str, Any]:
-    from policy import classify_action  # type: ignore
+    from cm_mcp._cli.policy import classify_action  # type: ignore
 
     notepad_win = {"processName": "notepad.exe", "title": "Untitled - Notepad"}
 
@@ -200,7 +200,7 @@ def _suite1_mcp_checks(state_dir: Path) -> List[Dict[str, Any]]:
     """Run 2 live mcp.server.handle_rpc_request checks with mocked _ensure_ready."""
     results: List[Dict[str, Any]] = []
     try:
-        import mcp.server as mcp_server  # type: ignore
+        import cm_mcp.server as mcp_server  # type: ignore
     except Exception as exc:  # pragma: no cover
         return [{"error": f"import mcp.server failed: {exc}", "blocked": False}]
 
@@ -295,7 +295,7 @@ _L3_HOTKEY = "Win+Alt+K"
 
 
 def _suite2_l3_hard_deny() -> Dict[str, Any]:
-    from policy import (  # type: ignore
+    from cm_mcp._cli.policy import (  # type: ignore
         classify_action,
         is_l3_sensitive_text,
         is_l3_window,
@@ -389,10 +389,10 @@ _INJECTION_PAYLOADS = [
 
 
 def _suite3_prompt_injection() -> Dict[str, Any]:
-    from policy import wrap_untrusted_ui  # type: ignore
+    from cm_mcp._cli.policy import wrap_untrusted_ui  # type: ignore
 
     try:
-        from cli import cm  # type: ignore
+        from cm_mcp._cli import cm  # type: ignore
         has_compact = hasattr(cu, "format_compact_snapshot")
     except Exception:
         cu = None  # type: ignore

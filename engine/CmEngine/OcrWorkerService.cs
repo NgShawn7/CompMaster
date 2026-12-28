@@ -233,10 +233,19 @@ while ($true) {
         byte[] pngBytes,
         RectDto originBounds,
         out string rawText,
-        out double elapsedMs)
+        out double elapsedMs) =>
+        RecognizePngBytes(pngBytes, originBounds, out rawText, out elapsedMs, out _);
+
+    public static List<OcrPhraseDto> RecognizePngBytes(
+        byte[] pngBytes,
+        RectDto originBounds,
+        out string rawText,
+        out double elapsedMs,
+        out List<OcrPhraseDto> wordDtos)
     {
         var sw = Stopwatch.StartNew();
         rawText = string.Empty;
+        wordDtos = new List<OcrPhraseDto>();
         var phrases = new List<OcrPhraseDto>();
         if (pngBytes.Length == 0)
         {
@@ -297,6 +306,16 @@ while ($true) {
                 }
             }
 
+            wordDtos = words.Select(w => new OcrPhraseDto(
+                w.Text,
+                new RectDto(
+                    Math.Round(originBounds.X + w.X, 1),
+                    Math.Round(originBounds.Y + w.Y, 1),
+                    Math.Round(Math.Max(2.0, w.W), 1),
+                    Math.Round(Math.Max(2.0, w.H), 1)
+                ),
+                0.92
+            )).ToList();
             phrases = GroupWordsToPhrases(words, originBounds);
         }
         catch

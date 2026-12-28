@@ -871,7 +871,7 @@ def _capture_and_fuse_tier2(
 
         fusion_kwargs: Dict[str, Any] = {}
         if render_som:
-            fusion_kwargs["uia_overlap_threshold"] = 0.10
+            fusion_kwargs["uia_overlap_threshold"] = 0.35
         fused = fuse_uia_and_vision(
             snap,
             ocr_phrases,

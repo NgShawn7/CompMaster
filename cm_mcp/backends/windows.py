@@ -93,6 +93,11 @@ _ACTION_HINTS: Dict[str, str] = {
     "PHRASE_NOT_FOUND": "OCR could not locate the start/end phrase. Refresh with cm_state(vision=true, som=true) or cm_crop and verify exact visible text before retrying.",
 }
 
+_IMPLICIT_MOUSE_ACTIONS = frozenset({
+    "move", "hover", "click", "left_click", "right_click",
+    "double_click", "middle_click", "drag", "scroll",
+})
+
 _LOOP_BREAKER_HINT = (
     "Repeated identical action with no UI state change. Switch tier (try cm_crop/OCR, "
     "cm_key hotkey, or cm_state(diff=False)) or verify whether the task precondition is infeasible."
@@ -291,6 +296,7 @@ class WindowsDesktopBackend:
                     "outPath": None,
                     "detectBoxes": False,
                     "includeOcr": True,
+                    "includeOcrWords": True,
                     "redactL3Pixels": True,
                     "stateDir": str(state_dir),
                 }
@@ -302,11 +308,14 @@ class WindowsDesktopBackend:
                         cap_res = parsed
                 if not (isinstance(cap_res, dict) and cap_res.get("ok")):
                     cap_res = cm._run_engine(
-                        ["capture", "--hwnd", target_hwnd, "--include-ocr", "--state-dir", str(state_dir)]
+                        ["capture", "--hwnd", target_hwnd, "--include-ocr", "--include-ocr-words", "--no-boxes", "--state-dir", str(state_dir)]
                     )
                 if isinstance(cap_res, dict) and cap_res.get("ok"):
+                    raw_words = cap_res.get("ocrWords")
                     raw_phrases = cap_res.get("ocrPhrases")
-                    if isinstance(raw_phrases, list) and raw_phrases:
+                    if isinstance(raw_words, list) and raw_words:
+                        ocr_boxes = raw_words
+                    elif isinstance(raw_phrases, list) and raw_phrases:
                         ocr_boxes = raw_phrases
             except Exception:
                 ocr_boxes = []
@@ -838,13 +847,47 @@ class WindowsDesktopBackend:
                 layout["dirty"] = False
 
         mouse_action = str(args.get("action") or "click")
-        mouse_x = int(args.get("x", 0))
-        mouse_y = int(args.get("y", 0))
-        mouse_end_x = int(args.get("end_x", 0))
-        mouse_end_y = int(args.get("end_y", 0))
         start_phrase = str(args.get("start_phrase") or "")
         end_phrase = str(args.get("end_phrase") or "")
-        if mouse_action.strip().lower() == "drag" and start_phrase.strip() and end_phrase.strip():
+        is_phrase_drag = (
+            mouse_action.strip().lower() == "drag"
+            and bool(start_phrase.strip())
+            and bool(end_phrase.strip())
+        )
+        if is_phrase_drag:
+            mouse_x = mouse_y = mouse_end_x = mouse_end_y = 0
+        else:
+            raw_x = args.get("x")
+            raw_y = args.get("y")
+            raw_end_x = args.get("end_x", 0)
+            raw_end_y = args.get("end_y", 0)
+            try:
+                if (
+                    raw_x is None
+                    or raw_y is None
+                    or isinstance(raw_x, bool)
+                    or isinstance(raw_y, bool)
+                    or isinstance(raw_end_x, bool)
+                    or isinstance(raw_end_y, bool)
+                ):
+                    raise ValueError("coordinates must be integers, not booleans or null")
+                mouse_x = int(raw_x)
+                mouse_y = int(raw_y)
+                mouse_end_x = 0 if raw_end_x is None else int(raw_end_x)
+                mouse_end_y = 0 if raw_end_y is None else int(raw_end_y)
+            except (TypeError, ValueError) as exc:
+                payload = attach_action_hint(
+                    {
+                        "ok": False,
+                        "status": "INVALID_ARGS",
+                        "effect": "refused",
+                        "verifiedBy": "none",
+                        "detail": f"cm_mouse requires integer x and y coordinates: {exc}",
+                    }
+                )
+                self._touch_status_overlay(state_dir, "cm_mouse")
+                return payload, True
+        if is_phrase_drag:
             span = self._resolve_ocr_word_span(
                 state_dir,
                 start_phrase,
@@ -1069,12 +1112,19 @@ class WindowsDesktopBackend:
                 if not isinstance(step, dict):
                     continue
                 step_type = str(step.get("type") or "").strip().lower()
+                step_action = str(step.get("action") or "").strip().lower()
                 is_key_step = (
                     "key" in step
                     or step_type == "key"
                     or "keys_or_text" in step
                 )
-                if step_type == "mouse":
+                is_mouse_step = step_type == "mouse" or (
+                    "ref" not in step
+                    and "x" in step
+                    and "y" in step
+                    and step_action in _IMPLICIT_MOUSE_ACTIONS
+                )
+                if is_mouse_step:
                     blocked_reason = "cm_batch with background_only=true refused: mouse steps require foreground physical input."
                     break
                 if is_key_step and not bool(step.get("browser", False)):

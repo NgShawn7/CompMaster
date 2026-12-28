@@ -162,7 +162,8 @@ public sealed record CaptureRequest(
     bool DetectBoxes = true,
     string? StateDir = null,
     bool IncludeOcr = false,
-    bool RedactL3Pixels = true
+    bool RedactL3Pixels = true,
+    bool IncludeOcrWords = false
 );
 
 public sealed record DetectedBoxDto(
@@ -187,7 +188,8 @@ public sealed record CaptureResultDto(
     string? Detail = null,
     List<OcrPhraseDto>? OcrPhrases = null,
     int ClientTopOffset = 0,
-    string? WgcDiagnostic = null
+    string? WgcDiagnostic = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<OcrPhraseDto>? OcrWords = null
 );
 
 public sealed record VisionActionRequest(

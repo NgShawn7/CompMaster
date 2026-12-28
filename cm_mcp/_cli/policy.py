@@ -428,6 +428,41 @@ def _canonicalize_main_key(tok: str) -> Optional[str]:
     return None
 
 
+def _normalize_sendkeys_key_spec(spec: str) -> str:
+    """Translate common SendKeys prefixes (^ = Ctrl, % = Alt) and {KEY} wrappers.
+
+    Only used for hotkey/press_key specs; type_text never calls this helper so
+    literal '%' or '^' characters in typed text remain untouched.
+    """
+    if not any(ch in spec for ch in ("^", "%", "{", "}")):
+        return spec
+    parts: List[str] = []
+    i = 0
+    n = len(spec)
+    while i < n:
+        ch = spec[i]
+        if ch == "{":
+            end = spec.find("}", i + 1)
+            if end == -1:
+                parts.append(spec[i:])
+                break
+            inner = spec[i + 1 : end]
+            if inner in ("^", "%", "+") or (inner and inner.isascii() and inner.isalnum()):
+                parts.append(inner)
+            else:
+                parts.append(spec[i : end + 1])
+            i = end + 1
+            continue
+        if ch == "^":
+            parts.append("Ctrl+")
+        elif ch == "%":
+            parts.append("Alt+")
+        else:
+            parts.append(ch)
+        i += 1
+    return "".join(parts)
+
+
 def normalize_key_combo(raw: str) -> Tuple[str, List[str], str]:
     """Normalize key combo aliases into (canonical, ordered_modifiers, main_key) or raise ValueError."""
     if raw == " ":
@@ -436,6 +471,7 @@ def normalize_key_combo(raw: str) -> Tuple[str, List[str], str]:
     if not trimmed:
         raise ValueError("INVALID_KEY_SPEC: Empty key specification.")
 
+    trimmed = _normalize_sendkeys_key_spec(trimmed)
     if trimmed == "+":
         raw_tokens = ["+"]
     else:

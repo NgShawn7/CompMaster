@@ -213,9 +213,18 @@ def fuse_uia_and_vision(
         "button", "checkbox", "radiobutton", "edit", "combobox",
         "hyperlink", "menuitem", "tabitem", "listitem", "treeitem", "slider",
     }
+    interactive_patterns = {"invoke", "value", "toggle", "select", "expand"}
+    container_roles = {
+        "document", "pane", "group", "window", "custom",
+        "table", "datagrid", "list", "tree", "scrollbar",
+    }
+
+    def _is_container_uia(u: Dict[str, Any]) -> bool:
+        return str(u.get("controlType", "")).strip().lower() in container_roles
 
     def _is_interactive_uia(u: Dict[str, Any]) -> bool:
-        if u.get("patterns"):
+        patterns = u.get("patterns") or []
+        if any(str(p).strip().lower() in interactive_patterns for p in patterns):
             return True
         return str(u.get("controlType", "")).strip().lower() in interactive_roles
 
@@ -243,7 +252,7 @@ def fuse_uia_and_vision(
             iou = compute_iou(cand_bounds, ub)
             cont = containment_ratio(cand_bounds, ub)
 
-            if iou >= 0.6 or cont >= 0.80:
+            if iou >= 0.6 or (cont >= 0.80 and not _is_container_uia(uia)):
                 if _is_interactive_uia(uia):
                     matched_uia = uia
                     break
@@ -268,6 +277,8 @@ def fuse_uia_and_vision(
             threshold = float(uia_overlap_threshold)
             suppressed = False
             for uia in uia_elements:
+                if _is_container_uia(uia):
+                    continue
                 if _is_interactive_uia(uia) and overlap_ratio(cand_bounds, uia.get("bounds", {})) > threshold:
                     suppressed = True
                     break

@@ -224,7 +224,8 @@ def should_trigger_tier2(snapshot: Dict[str, Any], force_vision: bool = False) -
         if computed_ratio > 0.40:
             max_empty_ratio = max(computed_ratio, 0.45)
 
-    if max_empty_ratio > 0.40:
+    is_text_terminal = _process_basename(window.get("processName")) in _TEXT_TERMINAL_EXCLUSIONS
+    if (not is_text_terminal) and max_empty_ratio > 0.40:
         return (True, f"EMPTY_CANVAS_CONTAINER ({max_empty_ratio:.2f} > 0.40)")
 
     return (False, "SUFFICIENT_UIA_COVERAGE")

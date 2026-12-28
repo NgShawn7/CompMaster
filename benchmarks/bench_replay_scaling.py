@@ -73,9 +73,9 @@ def run_live_replay_trials(runs: int = 10) -> Dict[str, Any]:
     if cm_engine is None:
         return {"ok": False, "error": "CmEngine.exe not found", "runs": runs, "passedRuns": 0}
 
-    from cli import cm as cm_mod  # type: ignore
-    from audit_worm import WormAuditLog  # type: ignore
-    from daemon.skill_compiler import (  # type: ignore
+    from cm_mcp._cli import cm as cm_mod  # type: ignore
+    from cm_mcp._cli.audit_worm import WormAuditLog  # type: ignore
+    from cm_mcp._daemon.skill_compiler import (  # type: ignore
         SkillStore,
         compile_skill_from_traces,
         run_compiled_skill,

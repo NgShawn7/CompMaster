@@ -175,6 +175,7 @@ internal static class Program
                 int maxDim = int.TryParse(GetArg(args, "--max-dim"), out int mVal) ? mVal : 0;
                 bool detectBoxes = !HasFlag(args, "--no-boxes");
                 bool includeOcr = HasFlag(args, "--include-ocr");
+                bool includeOcrWords = HasFlag(args, "--include-ocr-words");
 
                 RectDto? cropRect = null;
                 if (!string.IsNullOrWhiteSpace(cropArg))
@@ -192,7 +193,7 @@ internal static class Program
                     cropRect = new RectDto(cx, cy, cw, ch);
                 }
 
-                var capReq = new CaptureRequest(hwnd, app, outPath, cropRect, pad, maxDim, detectBoxes, stateDir, includeOcr);
+                var capReq = new CaptureRequest(hwnd, app, outPath, cropRect, pad, maxDim, detectBoxes, stateDir, includeOcr, IncludeOcrWords: includeOcrWords);
                 var capRes = CaptureService.CaptureWindow(capReq);
                 Console.WriteLine(JsonSerializer.Serialize(capRes, JsonOpts));
                 OcrWorkerService.Shutdown();
